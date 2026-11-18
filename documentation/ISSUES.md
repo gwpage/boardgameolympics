@@ -82,16 +82,17 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 027 | Admin — bulk emails | 020, 022 |
 | 028 | Admin — Start New Year | 016, 018, 021 |
 | 029 | Responsive design & accessibility pass | 010, 013–019 |
-| 030 | Production deployment | 001–029, 032 |
+| 030 | Production deployment | 001–029, 032, 033 |
 | 031 | Supabase keep-alive | 003, 032 |
 | 032 | Switch to publishable and secret API keys | 001 |
+| 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011 |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
 2. 003, 004, 005 (after 002) · 006, 008, 032 (after 001) · 007 (after 032)
 3. 009 · 022 · 031 (after 003)
 4. 010, 011, 013, 018, 019
-5. 012
+5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
 8. 023, 024, 026, 028, 029
@@ -1636,3 +1637,89 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 - The Postgres roles are unchanged. A publishable-key request runs as `anon` when signed out and as `authenticated` when signed in. A secret-key request runs as `service_role`. RLS policies and grants (ISSUE-002/003) need no change.
 - **Boss action (dashboard, before the end of 2026):** on dev, and on prod once it exists, create the new keys if they're missing, then deactivate the legacy keys (SETUP_SUPABASE.md Step 3). Nothing in the repo uses the legacy keys, so deactivating them breaks nothing.
 - Verified: `tests/run.sh` passes 34/34. The manual `git grep` finds only historical notes and explanations of the legacy keys. No SQL changed, so the DB tests are unaffected.
+
+---
+
+## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
+
+- **Type:** Enhancement
+- **Status:** Blocked
+- **Branch:** `issue/033-same-origin-api-proxy`
+- **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
+- **PR:** —
+
+### Description
+Some ad blockers filter traffic at the system level. AdGuard is one: its Mac, Windows and Android apps have a **Block third-party Authorization header** option. A blocker like that removes the `Authorization` header from the browser's requests to `<ref>.supabase.co`, because that is a different site from the page. Sign-in still works, but every database request after it runs as signed out (`anon`). So a signed-in guest sees "Can't reach Board Game Olympics", and Try again doesn't help. This was found on 2026-11-17 during ISSUE-011's manual test. Guests are likely to run blockers like this, and they shouldn't have to turn them off to use the site.
+
+Two parts:
+1. **Proxy.** A Cloudflare Pages Function on the site's own domain, at `/api/*`, passes requests on to Supabase. The browser only ever talks to its own origin, so nothing is third-party and nothing gets stripped.
+2. **Message.** If a signed-in visitor's request still comes back as signed out, the site says that something on their device, probably an ad blocker, is the likely cause, and how to fix it. Today it just says "Can't reach…".
+
+### Acceptance Criteria
+- [ ] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations.
+- [ ] The proxy:
+  - forwards only Supabase's API paths (`auth/v1`, `rest/v1`, `storage/v1`, `functions/v1`), to the project named in the Pages env var `SUPABASE_URL`. Anything else gets a 404 without Supabase being contacted, so it is not an open proxy;
+  - keeps the method, path, query string, body and request headers. The exceptions are `Cookie`, because the site's own session cookies must never leave it, and hop-by-hop headers;
+  - returns Supabase's status, headers and body unchanged, including redirects (OAuth's 302 to Google), and caches nothing;
+  - never logs request headers or bodies;
+  - has no dependencies and no build step of ours.
+- [ ] With AdGuard's **Block third-party Authorization header** on, Google and magic-link sign-ins on the deployed site end on the right view: "not on the guest list", or the dashboard for a linked profile.
+- [ ] A signed-in visitor whose membership check is answered with HTTP 401 and code `42501` sees a dedicated message. It says something on this device, probably an ad blocker, is stopping the site from working, says what to allow, and offers Try again. A 403, a network failure or any other error still shows "Can't reach…".
+- [ ] Docs:
+  - SPEC: § Design Principles, § Configuration, and § Project Structure, which gains `functions/`;
+  - ADR-026, plus ADR-021's note that session cookies never reach Supabase;
+  - README: local dev and the new message;
+  - SETUP_CLOUDFLARE.md: the function and its env var.
+
+### Tests
+- **Test file(s):** `tests/js/test_033_api_proxy.js`, `tests/js/test_033_blocked_token.js`, `tests/deploy/test_033_api_proxy.sh`, `tests/manual/test_033_ad_blocker.md`
+- [ ] Proxy, with a fake `fetch`:
+  - each allowed prefix is forwarded to the right upstream URL, with method, query, body and headers intact, and without `Cookie`;
+  - a disallowed path, a path-traversal attempt (`..`, `%2e%2e`) and a missing `SUPABASE_URL` never reach the fake `fetch`;
+  - a 302 comes back with its `Location` untouched;
+  - an upstream network failure gives 502.
+- [ ] Config: in production mode the client's URL resolves to the site's own `/api`. `validateConfig` accepts both that and a direct `https://<ref>.supabase.co`.
+- [ ] Blocked token: `loadAccount` with a session and a membership check answered 401 + 42501 returns the new state, and its view shows the message. A 403 + 42501, a network error and a signed-out visitor don't.
+- [ ] Deploy (`bash` and `curl` against a deployed URL):
+  - `POST /api/rest/v1/rpc/get_public_event_info` returns 200;
+  - `/api/elsewhere` returns 404;
+  - no response carries `Set-Cookie`.
+- [ ] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears.
+
+### Tasks
+- [ ] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code
+- [ ] Write tests
+- [ ] Blocked-token state and message (`app.js`)
+- [ ] Pages Function `functions/api/[[path]].js`
+- [ ] Client URL and config (`supabase.js`, `config.example.js`, and `scripts/write-config.sh` if ISSUE-030 hasn't written it yet)
+- [ ] Docs: SPEC, ADR-021, README, SETUP_CLOUDFLARE.md, and the SETUP_SUPABASE.md Step 3 fixes in the Notes
+- [ ] Deploy to a Pages preview and run the deploy and manual tests (Boss)
+
+### Notes
+- Depends on: 007, 009, 011. ISSUE-011's PR #13 isn't merged yet, and this issue changes `app.js`'s account loading, which 011 also changed. ISSUE-012 replaces the membership check with `claim_membership`. Whichever of 012 and 033 lands second keeps the 401 + 42501 check on the new call.
+- **How it was found (2026-11-17).** Signed-in calls failed with `permission denied for function current_member_id` (42501, HTTP 401). The grants were fine, and so was the token (`role: authenticated`, ES256, signed by the current key). supabase-js and dev's settings were fine too. A temporary `debug_whoami()` RPC showed PostgREST receiving no `Authorization` header, and claims of just `{"role":"anon"}`. curl from the same Mac always got the token through; Firefox, Safari and Chrome never did. The Boss's AdGuard was removing it.
+- **Telltale.** A refused signed-in caller gets **403**. A 401 with 42501 means the request arrived with no token at all, and that's what the message keys on. supabase-js returns the status next to the error (`{ data, error, status }`).
+- **Why not the alternatives:**
+  - A Supabase custom domain does the same job with no code, but needs a paid plan plus the custom-domain add-on.
+  - Email sign-in doesn't help. Every sign-in method ends with the same kind of token, sent the same way.
+  - Other blockers (uBlock Origin, Brave, Pi-hole) don't change request headers, so this mainly affects HTTPS-filtering apps like AdGuard.
+- **Proposed config shape** (to settle in ADR-026):
+  - `config.js`'s `SUPABASE_URL` keeps meaning "where the browser sends Supabase requests".
+  - In production, `write-config.sh` writes the same-origin path `'/api'`, and `supabase.js` resolves it against `location.origin`. It can't be written out in full, because preview deployments have their own hostnames.
+  - The function reads the real project URL from the Pages env var.
+  - On dev, `config.js` keeps the direct `https://<ref>.supabase.co`.
+- **Cost.** Pages Functions use Cloudflare's free Workers allowance (100,000 requests a day). Each Supabase call becomes one function request, and so does each flag image served from `getPublicUrl()`.
+- **Risks to check on the preview:**
+  - Supabase Auth's per-IP rate limits. Through the proxy, Supabase may see Cloudflare's address instead of the guest's, which would put every guest in one bucket. Check the IP in the Auth logs. If it's shared, raise the limits (Authentication → Rate Limits), or forward the client's address if Supabase honours it.
+  - The free plan's CPU limit per request. Streaming bodies straight through should stay well under it. A 2 MB flag upload is the case to try.
+  - Session cookies, a few KB, now reach the function on every `/api` request, because it's the same origin. The function drops them, and nothing else changes.
+- **Local dev.** `python3 -m http.server` can't run Pages Functions, and Cloudflare's `wrangler pages dev` would need npm. Proposed: dev keeps talking to Supabase directly. A developer with such a blocker allowlists `*.supabase.co`, and the new message tells them to.
+- **Cloudflare Pages must exist** before the proxy can be tested; preview deployments get their own URL. Today, setting up Pages is part of ISSUE-030.
+- Changes for other issues once this lands:
+  - 030: the CSP can tighten to `connect-src 'self'` and `img-src 'self'`, since flags come through the proxy. Add 033's deploy test to the smoke run.
+  - 015: flag URLs from `getPublicUrl()` point at `/api/storage/v1/…`.
+  - 022: `functions.invoke('invite-user')` goes through the proxy. Nothing to change.
+  - 011's manual checklist: under "Before you start", add that anyone with an OS-level ad blocker should allowlist `*.supabase.co` on dev.
+- Also fix SETUP_SUPABASE.md Step 3, found during the investigation:
+  - "Supabase rejects a new-style key there as 'Invalid JWT'" is wrong. Dev treats a publishable key sent as `Bearer` as signed out (42501), not as an invalid JWT.
+  - "Your users' sessions are still signed with the project's legacy JWT secret" is wrong. Dev signs them with the newer signing keys (ES256), and recently created projects start that way. Amend ADR-014's matching consequence too.
