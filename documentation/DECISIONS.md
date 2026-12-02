@@ -558,3 +558,22 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Link previews point at production even from a local or preview copy of the site, which is what they're for. `og-image.png` only resolves once ISSUE-030 has deployed it.
   - Placeholder text is visible on the page in square brackets, so nobody mistakes it for final copy.
   - When final artwork arrives, the two derived images must be regenerated, or replaced with supplied ones.
+
+---
+
+## [ADR-028] Activity feed: a security_invoker view, and a feed that scrolls in its own box
+- **Date:** 2026-12-02
+- **Status:** Accepted
+- **Context:** The dashboard's feed mixes two tables, country claims and messages, newest first, with infinite scroll (SPEC § Activity Feed). On phones it sits above the message board (SPEC § Responsive Design). Nothing yet stopped a view's infinite scroll when the member left the page (ISSUE-009's note under ISSUE-016).
+- **Decision:**
+  - **One view, `public.activity_feed`** (`db/migrations/004_activity_feed.sql`), a `union all` of both tables. One keyset cursor then pages the mix (ADR-022). Merging two separately paged lists in the browser would be far more code.
+  - **`security_invoker = true`**, so the caller's grants and RLS apply: strangers and deactivated people get no rows. Every privilege is revoked, then only `select` is granted, to `authenticated` alone. The view also filters on the current event year itself, so the indexes are used and the table owner sees the same feed.
+  - **Left joins** to `users`. A removed member's items stay, with a null name that the page shows as "Former member". The admin, who can read deactivated profiles, still sees the name.
+  - **Message previews are cut in the database**: 140 characters, then "…". The feed never downloads whole messages.
+  - **The feed scrolls inside its own box** (20rem on phones, 40rem from 64rem up), and the infinite scroll watches that box. If the page scrolled instead, a phone's feed would keep growing ahead of the reader and the message board below would stay out of reach. The box is focusable, so a keyboard can scroll it. Tabs, which the issue also allowed, would hide one half.
+  - **`onLeave(callback)`** joins the context every view gets. `app.js` runs the callbacks before it replaces a view, and when the app stops. ISSUE-016 uses it too.
+- **Consequences:**
+  - The migration must be applied before this code is used, or the feed says it couldn't load. The rest of the page still works.
+  - A new kind of activity means a new `union all` branch and a new case in `describeActivity()`, which throws on a kind it doesn't know.
+  - A message you post doesn't appear in the feed until you next open the dashboard.
+  - If the dashboard is left open, "5 minutes ago" goes stale. The exact time is on hover.
