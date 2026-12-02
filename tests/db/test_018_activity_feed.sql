@@ -292,13 +292,9 @@ do $check$
 begin
   perform pg_temp.expect_rows('prior-year-member', pg_temp.fx('a_auth'),
     $$select 1 from public.activity_feed where message_preview = 'T018 last year' or country = 'T018 Old Bree'$$, 0);
-  do $$
-  begin
-    assert not exists (
-      select 1 from public.activity_feed where message_preview = 'T018 last year' or country = 'T018 Old Bree'
-    ), '[prior-year-owner] the view itself must filter on the current event year';
-  end
-  $$;
+  assert not exists (
+    select 1 from public.activity_feed where message_preview = 'T018 last year' or country = 'T018 Old Bree'
+  ), '[prior-year-owner] the view itself must filter on the current event year';
 end
 $check$;
 
