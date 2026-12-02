@@ -1175,7 +1175,7 @@ Generate shareable invite links, list all invitations, revoke unused ones, and s
 - **Status:** In Progress
 - **Branch:** `issue/022-email-delivery`
 - **Spec Reference:** SPEC.md § Email (Invitations, Magic Links & Reminders), § Email Actions; SETUP_SUPABASE.md § Configure Email for Invitations; DECISIONS.md ADR-002
-- **PR:** —
+- **PR:** #18
 
 ### Description
 Supabase's custom SMTP setting only powers **Auth** emails, so a static site needs a server-side piece to send invitations. Per ADR-002:
