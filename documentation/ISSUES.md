@@ -1026,7 +1026,7 @@ A meeple "like" toggle on each message, with a count and a list of who liked it.
 - **Status:** Complete
 - **Branch:** `issue/018-activity-feed`
 - **Spec Reference:** SPEC.md § Activity Feed, § Message Board (Pagination)
-- **PR:** —
+- **PR:** #17
 
 ### Description
 A reverse-chronological feed of country claims and new messages, which gives the event a sense of momentum.
