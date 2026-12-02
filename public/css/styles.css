@@ -574,7 +574,52 @@ h1[tabindex="-1"]:focus {
 
 /* === Profile & flag upload (ISSUE-014, ISSUE-015) === */
 
-/* === Rules (ISSUE-019) === */
+/* === Rules (ISSUE-019) ===
+ *
+ * js/rules.js renders #/rules as a column of cards, one per section.
+ */
+
+.rules {
+  display: grid;
+  gap: 1.5rem;
+}
+
+/* The grid gap already spaces the heading. */
+.rules h1 {
+  margin-bottom: 0;
+}
+
+.rules-section {
+  padding: 1rem 1.25rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.rules-section h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.rules-section h3 {
+  margin: 1.25rem 0 0;
+  font-size: 1rem;
+}
+
+.rules-section h3 + p {
+  margin-top: 0.25rem;
+}
+
+.rules-section > :last-child {
+  margin-bottom: 0;
+}
+
+/* Copy still waiting for CONTENT_CHECKLIST.md (it also reads "[Placeholder: …]"). */
+.rules-section[data-placeholder] p {
+  color: var(--text-secondary);
+  font-style: italic;
+}
 
 /* === Admin panel (ISSUE-020 to ISSUE-028) === */
 
