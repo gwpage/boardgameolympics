@@ -1066,7 +1066,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
 ## [ISSUE-019] Rules page
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/019-rules-page`
 - **Spec Reference:** SPEC.md § Page Structure (Rules); CONTENT_CHECKLIST.md § Rules Page
 - **PR:** —
@@ -1075,24 +1075,30 @@ A reverse-chronological feed of country claims and new messages, which gives the
 `#/rules`: event rules, format, conduct, FAQ, and a link to the Google Sheet game list.
 
 ### Acceptance Criteria
-- [ ] Renders rules, schedule/format, code of conduct, and FAQ sections, with placeholder copy until delivered.
-- [ ] The Google Sheet link is a named constant and opens in a new tab with `rel="noopener noreferrer"`.
-- [ ] While the sheet URL is still a placeholder, shows "Game list coming soon" instead of a broken link.
+- [x] Renders rules, schedule/format, code of conduct, and FAQ sections, with placeholder copy until delivered.
+- [x] The Google Sheet link is a named constant and opens in a new tab with `rel="noopener noreferrer"`.
+- [x] While the sheet URL is still a placeholder, shows "Game list coming soon" instead of a broken link.
 
 ### Tests
 - **Test file(s):** `tests/js/test_019_rules.js`
-- [ ] All section headings render.
-- [ ] The sheet link has the constant `href`, `target="_blank"`, and `rel="noopener noreferrer"`.
-- [ ] A placeholder URL shows the "coming soon" text.
+- [x] All section headings render.
+- [x] The sheet link has the constant `href`, `target="_blank"`, and `rel="noopener noreferrer"`.
+- [x] A placeholder URL shows the "coming soon" text.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/rules.js`
+- [x] Write tests
+- [x] `public/js/rules.js`
 
 ### Notes
 - Depends on: 009.
 - From ISSUE-009 (ADR-023): replace the `VIEW.RULES` placeholder in `app.js`'s `VIEWS`. Keep an `<h1 tabindex="-1">`: focus moves to it when a member opens the page from the nav.
 - If the sheet changes every year, move its URL into `event_settings` later.
+- As built:
+  - `public/js/rules.js` exports `renderRules(context)`, `RULES_SECTIONS` (event rules, schedule and format, code of conduct, FAQ) and `GAME_LIST` (the sheet's URL and link text). It makes no database calls.
+  - Placeholder copy follows ADR-024: "[Placeholder: …]" on the page, `data-placeholder` on the section, `placeholder: true` in the source. The `grep` in README § Placeholder content finds it.
+  - The sheet link shows only once `GAME_LIST.placeholder` is false. A test then requires a `https://docs.google.com/spreadsheets/` address. It also tells screen readers that it opens in a new tab.
+  - The rules text is in a file anyone can download. The page itself is members-only, but nothing private should go in the copy (noted in CONTENT_CHECKLIST.md).
+- Results: `tests/run.sh` PASS 237/237 (9 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 12 deliberate breaks to `rules.js` and `app.js` were all caught. Checked by eye at 360 px and on desktop, in both themes, against a fake client.
 
 ---
 
