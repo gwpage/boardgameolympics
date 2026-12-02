@@ -830,7 +830,7 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 ## [ISSUE-013] Sidebar — event date & yearly theme
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/013-sidebar-theme`
 - **Spec Reference:** SPEC.md § Sidebar — Yearly Theme, § Responsive Design
 - **PR:** —
@@ -839,28 +839,34 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 A sidebar on every authenticated page with the event date (prominent), theme title, and description.
 
 ### Acceptance Criteria
-- [ ] Shows date, title, and description for the current event year on every authenticated page.
-- [ ] Collapses to a top banner or expandable section on small screens.
-- [ ] Re-fetched on each page load (A9). Shows an empty state if no settings exist.
+- [x] Shows date, title, and description for the current event year on every authenticated page.
+- [x] Collapses to a top banner or expandable section on small screens.
+- [x] Re-fetched on each page load (A9). Shows an empty state if no settings exist.
 
 ### Tests
 - **Test file(s):** `tests/js/test_013_sidebar.js`
-- [ ] Renders date, title, and description.
-- [ ] Escapes HTML in title and description.
-- [ ] Shows the empty state when there are no settings.
-- [ ] Preserves line breaks in the description.
-- [ ] The collapse toggle flips `aria-expanded`.
+- [x] Renders date, title, and description.
+- [x] Escapes HTML in title and description.
+- [x] Shows the empty state when there are no settings.
+- [x] Preserves line breaks in the description.
+- [x] The collapse toggle flips `aria-expanded`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Sidebar render and fetch
-- [ ] Responsive collapse
+- [x] Write tests
+- [x] Sidebar render and fetch
+- [x] Responsive collapse
 
 ### Notes
 - Depends on: 003, 008, 009.
 - From ISSUE-003: members can read every `event_settings` row. Fetch the current one with `select('event_date,theme_title,theme_desc').order('year', {ascending: false}).limit(1).maybeSingle()`.
 - From ISSUE-008 (ADR-022): show the date with `formatEventDate(settings.event_date)`, which gives "Saturday, February 15, 2025" in every time zone. Never use `new Date(event_date)`, which is the day before in the Americas. Escape title and description with `escapeHtml`, or set `textContent`.
 - From ISSUE-009 (ADR-023): the sidebar is `<aside id="sidebar" class="sidebar" aria-label="This year's event">`, built in `showInMemberLayout()` in `app.js`; replace its placeholder there. The layout is built once per sign-in and kept while the member moves between pages, so a fetch started there runs once per page load (A9). On narrow screens it already sits above the page (`.member-layout`); add the collapse.
+- As built (ADR-027):
+  - `public/js/sidebar.js` exports `renderSidebar({ doc, client })` and `SIDEBAR_TEXT`. `showInMemberLayout()` in `app.js` now takes the client too.
+  - On phones the date and title always show, and "About this year's theme" opens the description. With no description there's no button.
+  - `test_009`'s fake client gained `order`, `limit` and an empty `event_settings` answer. Its checks are unchanged.
+- For ISSUE-025: a saved change shows on the next page load. To show it to the admin at once, replace `#sidebar` with a new `renderSidebar()`.
+- Results: `tests/run.sh` PASS 240/240 (12 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 13 deliberate breaks to `sidebar.js`, `styles.css` and `app.js` were all caught. Checked by eye at 360 px and on desktop against a fake client; not checked signed in on dev.
 
 ---
 
