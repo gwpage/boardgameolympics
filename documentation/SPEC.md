@@ -348,7 +348,8 @@ board-game-olympics/
 │   ├── db/                     ← SQL tests (run in Supabase SQL Editor)
 │   └── deploy/                 ← bash/curl deploy checks
 ├── scripts/
-│   └── write-config.sh         ← Pages build command: writes public/config.js from env vars
+│   ├── write-config.sh         ← Pages build command: writes public/config.js from env vars
+│   └── keepalive.sh            ← The ping that keepalive.yml runs
 ├── .github/
 │   └── workflows/
 │       └── keepalive.yml       ← Pings Supabase every 3 days so the free tier doesn't pause

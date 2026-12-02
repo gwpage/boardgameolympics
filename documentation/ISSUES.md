@@ -1558,7 +1558,7 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 ## [ISSUE-031] Supabase keep-alive
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/031-supabase-keepalive`
 - **Spec Reference:** SETUP_SUPABASE.md § Project Pausing; SPEC.md § Design Principles (Cheap to run); DECISIONS.md ADR-004
 - **PR:** —
@@ -1567,26 +1567,33 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 Free-tier projects pause after 7 idle days. The site sits idle for months between events, so the first visitor of the season would hit errors. Per ADR-004, a scheduled GitHub Actions job pings the project every 3 days.
 
 ### Acceptance Criteria
-- [ ] `.github/workflows/keepalive.yml` runs on a schedule at least every 3 days and `curl`s `get_public_event_info` using the publishable key from repo secrets. The key is sent in the `apikey` header only (ADR-014).
-- [ ] A failed ping fails the workflow, and GitHub emails the owner.
-- [ ] The workflow also supports `workflow_dispatch`, so it can be run by hand after re-enabling.
-- [ ] SETUP_SUPABASE.md § Project Pausing documents the repo secrets and the re-enable procedure.
+- [x] `.github/workflows/keepalive.yml` runs on a schedule at least every 3 days and `curl`s `get_public_event_info` using the publishable key from repo secrets. The key is sent in the `apikey` header only (ADR-014).
+- [ ] A failed ping fails the workflow, and GitHub emails the owner. (The script exits non-zero and nothing swallows it, both tested. The run and the email can only be seen on GitHub after the merge.)
+- [x] The workflow also supports `workflow_dispatch`, so it can be run by hand after re-enabling.
+- [x] SETUP_SUPABASE.md § Project Pausing documents the repo secrets and the re-enable procedure.
 
 ### Tests
 - **Test file(s):** `tests/deploy/test_031_keepalive.sh`
-- [ ] The ping script exits 0 against dev with valid settings.
-- [ ] It exits non-zero on a bad URL or key.
+- [x] The ping script exits 0 against dev with valid settings.
+- [x] It exits non-zero on a bad URL or key.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Ping script and workflow
+- [x] Write tests
+- [x] Ping script and workflow
 - [ ] Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` repo secrets (Boss)
-- [ ] Document in SETUP_SUPABASE.md
+- [x] Document in SETUP_SUPABASE.md
 
 ### Notes
 - Depends on: 003, 032.
 - The repo is **public** (checked 2026-11-13), so GitHub disables scheduled workflows after 60 days with no repo activity. Between events, expect an email from GitHub roughly 2–3 times a year. Then open Actions → keepalive → Enable workflow, and run it once by hand.
 - From ISSUE-003: the ping target `get_public_event_info()` exists and is callable by `anon` (ADR-016).
+- As built:
+  - `scripts/keepalive.sh` does the ping; the workflow only fetches the repo and runs it. Success means HTTP 200 and a JSON array. `[]` (no event yet) counts, because the database answered. Anything else exits non-zero with a message saying what to do. It refuses a URL that isn't `https://` and any key that isn't `sb_publishable_…`, before sending anything. It never prints the key or the response, because the repo's Actions logs are public.
+  - The schedule is `23 9 */3 * *`: days 1, 4, … 31 of each month, never more than 3 days apart.
+  - The workflow uses no actions, not even `actions/checkout`. The runner's own `gh repo clone` fetches the repo, with a read-only token, and works if the repo is ever made private.
+  - One project is pinged: dev for now. ISSUE-030 must change both repo secrets to production.
+- Results: `tests/deploy/test_031_keepalive.sh` PASS 42/42, including the 3 checks against dev. 13 deliberate breaks to the script and workflow were all caught.
+- **Pending after merge (Boss):** add the two repo secrets, then Actions → keepalive → Run workflow. GitHub only offers that button, and only runs the schedule, once the file is on `master`, so the workflow itself hasn't run on GitHub yet.
 
 ---
 
