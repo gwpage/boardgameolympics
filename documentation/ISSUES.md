@@ -833,7 +833,7 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 - **Status:** Complete
 - **Branch:** `issue/013-sidebar-theme`
 - **Spec Reference:** SPEC.md § Sidebar — Yearly Theme, § Responsive Design
-- **PR:** —
+- **PR:** #16
 
 ### Description
 A sidebar on every authenticated page with the event date (prominent), theme title, and description.
