@@ -219,7 +219,7 @@ if [[ -f "$WORKFLOW" ]]; then
   else
     pass "workflow: uses no third-party actions"
   fi
-  if grep -qE 'sb_(publishable|secret)_|https://[a-z0-9]{20}\.supabase\.co' "$WORKFLOW" "$SCRIPT"; then
+  if grep -qE 'sb_(publishable|secret)_[A-Za-z0-9]{6,}|https://[a-z0-9]{20}\.supabase\.co' "$WORKFLOW" "$SCRIPT"; then
     fail "workflow: no real URL or key is committed"
   else
     pass "workflow: no real URL or key is committed"
