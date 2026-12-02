@@ -23,7 +23,7 @@ const REPO_ROOT = new URL('../../', import.meta.url);
 const PHONE_WIDTH_PX = 360;
 const DESKTOP_WIDTH_PX = 1280;
 
-const NOW = new Date('2025-02-14T20:30:00Z');
+const NOW = new Date('2025-02-14T20:30:05Z');
 
 const CLAIM = Object.freeze({
   id: '0b6f0f0e-6a3e-4c55-9d43-2f1f7d0c9a11',
@@ -294,6 +294,7 @@ describe('feed: loading', () => {
       run = await renderWith({ rows: [CLAIM], failures: 1 });
     });
     assertEqual(errors.length, 1);
+    assertEqual(errors[0].at(-1)?.message, 'Failed to fetch', "Supabase's own error is logged, not a follow-on one");
     assertEqual(itemIds(run.feed), []);
     run.feed.querySelector('.scroll-status-retry').click();
     await settle();

@@ -287,7 +287,17 @@ h1[tabindex="-1"]:focus {
 
 .dashboard {
   display: grid;
+  /* minmax(0, …) lets long words wrap instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
+}
+
+@media (min-width: 64rem) {
+  /* The feed beside the message board, which gets the wider column (ISSUE-018). */
+  .dashboard {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
 }
 
 .dashboard-section {
@@ -568,7 +578,67 @@ h1[tabindex="-1"]:focus {
 
 /* === Login & registration (ISSUE-011, ISSUE-012) === */
 
-/* === Activity feed (ISSUE-018) === */
+/* === Activity feed (ISSUE-018) ===
+ *
+ * js/feed.js renders it into the dashboard's #activity-feed section. The list
+ * scrolls inside .feed-scroll, so on a phone the message board below it stays
+ * within reach.
+ */
+
+.feed-scroll {
+  max-height: 20rem;
+  overflow-y: auto;
+  border-radius: 0.5rem;
+}
+
+@media (min-width: 64rem) {
+  .feed-scroll {
+    max-height: 40rem;
+  }
+}
+
+.feed-scroll:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.feed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.feed-item {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed-avatar {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  object-fit: cover;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+}
+
+.feed-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feed-text,
+.feed-preview {
+  margin: 0;
+}
+
+.feed-time,
+.feed-preview {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
 
 /* === Message board & meeple likes (ISSUE-016, ISSUE-017) === */
 
