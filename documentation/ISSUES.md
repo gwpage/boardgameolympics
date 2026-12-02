@@ -1561,7 +1561,7 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 - **Status:** Complete
 - **Branch:** `issue/031-supabase-keepalive`
 - **Spec Reference:** SETUP_SUPABASE.md § Project Pausing; SPEC.md § Design Principles (Cheap to run); DECISIONS.md ADR-004
-- **PR:** —
+- **PR:** #14
 
 ### Description
 Free-tier projects pause after 7 idle days. The site sits idle for months between events, so the first visitor of the season would hit errors. Per ADR-004, a scheduled GitHub Actions job pings the project every 3 days.
