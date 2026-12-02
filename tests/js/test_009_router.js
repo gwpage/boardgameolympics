@@ -212,8 +212,20 @@ function createFakeClient({
           steps.push(['eq', column, value]);
           return builder;
         },
+        // order and limit are for the sidebar's event_settings query (ISSUE-013), which answers "no event yet".
+        order(column, options) {
+          steps.push(['order', column, options]);
+          return builder;
+        },
+        limit(count) {
+          steps.push(['limit', count]);
+          return builder;
+        },
         maybeSingle() {
           steps.push(['maybeSingle']);
+          if (table === 'event_settings') {
+            return Promise.resolve({ data: null, error: null });
+          }
           if (profileError) {
             return Promise.resolve({ data: null, error: profileError });
           }

@@ -52,6 +52,7 @@ import { initTheme } from './theme.js';
 import { SetupError, getSupabase, renderSetupError } from './supabase.js';
 import { ACCOUNT, VIEW, isAuthCallback, navLinks, parseRoute, readAuthCallbackError, resolveView } from './router.js';
 import { renderLanding } from './landing.js';
+import { renderSidebar } from './sidebar.js';
 import { createElement as create } from './util.js';
 
 /** The site's name: the whole <title> on the home and landing pages, the suffix elsewhere. */
@@ -284,7 +285,7 @@ export async function startApp({
     const details = VIEWS[view];
     const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh });
     if (details.memberLayout) {
-      showInMemberLayout(appRoot, content);
+      showInMemberLayout(appRoot, content, client);
     } else {
       appRoot.replaceChildren(content);
     }
@@ -565,9 +566,10 @@ const MEMBER_PAGE_CLASS = 'member-page';
 
 /**
  * Puts `content` in the member layout's page slot. The layout (and so the
- * sidebar) is built once and kept while the visitor moves between member pages.
+ * sidebar) is built once and kept while the visitor moves between member
+ * pages, so the sidebar's data is fetched once per page load (A9).
  */
-function showInMemberLayout(appRoot, content) {
+function showInMemberLayout(appRoot, content, client) {
   const existingPage = appRoot.querySelector(`:scope > .${MEMBER_LAYOUT_CLASS} > .${MEMBER_PAGE_CLASS}`);
   if (existingPage) {
     existingPage.replaceChildren(content);
@@ -579,12 +581,7 @@ function showInMemberLayout(appRoot, content) {
     doc,
     'div',
     { class: MEMBER_LAYOUT_CLASS },
-    create(
-      doc,
-      'aside',
-      { class: 'sidebar', id: 'sidebar', 'aria-label': "This year's event" },
-      placeholder(doc, 'the event date and this year\'s theme', 'ISSUE-013')
-    ),
+    renderSidebar({ doc, client }), // sidebar.js (ISSUE-013)
     create(doc, 'div', { class: MEMBER_PAGE_CLASS }, content)
   );
   appRoot.replaceChildren(layout);
