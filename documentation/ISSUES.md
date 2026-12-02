@@ -1172,10 +1172,10 @@ Generate shareable invite links, list all invitations, revoke unused ones, and s
 ## [ISSUE-022] Email delivery mechanism
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/022-email-delivery`
 - **Spec Reference:** SPEC.md § Email (Invitations, Magic Links & Reminders), § Email Actions; SETUP_SUPABASE.md § Configure Email for Invitations; DECISIONS.md ADR-002
-- **PR:** —
+- **PR:** #18
 
 ### Description
 Supabase's custom SMTP setting only powers **Auth** emails, so a static site needs a server-side piece to send invitations. Per ADR-002:
@@ -1188,21 +1188,21 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
 - [ ] An `invite-user` Edge Function, created in the Supabase dashboard editor so no CLI is needed:
   - verifies the caller's access token (the signed-in user's JWT, sent as `Authorization: Bearer`) and admin role inside the function
   - calls `auth.admin.inviteUserByEmail` with a redirect URL carrying the invite token
-- [ ] The secret key comes only from the function's built-in `SUPABASE_SECRET_KEYS` environment variable (key `default`). It is never in the repo or client, and never copied by hand (ADR-014).
-- [ ] Bulk emails use a `mailto:` builder: recipients in BCC, prefilled subject and body. Falls back to "copy recipients/body" when the URL is too long.
+- [x] The secret key comes only from the function's built-in `SUPABASE_SECRET_KEYS` environment variable (key `default`). It is never in the repo or client, and never copied by hand (ADR-014).
+- [x] Bulk emails use a `mailto:` builder: recipients in BCC, prefilled subject and body. Falls back to "copy recipients/body" when the URL is too long.
 - [ ] The Invite email template is customised and a reference copy is committed under `documentation/`.
 
 ### Tests
 - **Test file(s):** `tests/js/test_022_email.js`, `tests/deploy/test_022_invite_function.sh`
-- [ ] JS: The `mailto:` builder encodes the subject and body and puts every recipient in BCC.
-- [ ] JS: The builder falls back to copy mode above the URL length limit.
+- [x] JS: The `mailto:` builder encodes the subject and body and puts every recipient in BCC.
+- [x] JS: The builder falls back to copy mode above the URL length limit.
 - [ ] Shell (against dev): a call with no JWT → 401; a member JWT → 403; an admin JWT with an invalid email → 400.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Edge Function
-- [ ] `mailto:` builder
-- [ ] Commit the function source to `supabase/functions/invite-user/index.ts` as the reference copy, with deploy steps in SETUP_SUPABASE.md
+- [x] Write tests
+- [x] Edge Function
+- [x] `mailto:` builder
+- [x] Commit the function source to `supabase/functions/invite-user/index.ts` as the reference copy, with deploy steps in SETUP_SUPABASE.md
 
 ### Notes
 - Depends on: 003, 032.
@@ -1215,6 +1215,16 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
   - Invite links are short-lived (≤24 h). That's harmless, because membership also matches by email on any later sign-in.
 - Supabase docs say Edge Functions can't open outbound connections on SMTP ports 25/587, so hand-rolled Gmail SMTP isn't a dependable path. That's why the function uses the Auth invite API.
 - From ISSUE-003: `service_role` (the secret key) has SELECT, INSERT, UPDATE and DELETE on every table, but not TRUNCATE, and bypasses RLS. `admin_list_users()` checks `is_admin()` from the caller's JWT, so it won't work with the secret key alone.
+- As built (ADR-029):
+  - `supabase/functions/invite-user/index.ts`: request `{ email, redirectTo }`; answers `{ ok: true }` or `{ error: <code> }`. It calls Auth's `/invite` endpoint directly instead of through `auth.admin.inviteUserByEmail` (the same request), so it needs no library. `verify_jwt` stays on.
+  - `public/js/email.js`: `sendInvitation(client, { email, redirectTo })` and `buildBulkEmail({ recipients, subject, body })`.
+  - `documentation/email-templates/invite.html`: the Invite template, with placeholder copy.
+  - SETUP_SUPABASE.md Step 8: deploying, updating and checking the function.
+- For ISSUE-023: build `redirectTo` with `buildRedirectUrl(siteBaseUrl(location.href), token)` from `auth.js` (ISSUE-011), and show `message` for each failed address. For ISSUE-027: handle both modes of `buildBulkEmail()`, and show its `RangeError` message.
+- Results:
+  - `tests/run.sh`: PASS 245/245 (17 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 21 deliberate breaks to the function, `email.js` and the template were all caught.
+  - Dev's `is_admin` RPC answers 401 to a made-up token and to the publishable key sent as a token, as the function expects.
+- **Not done yet, so not Complete:** the function isn't deployed on dev, the Invite template isn't in the dashboard, and the shell tests haven't passed (they get 404 until it's deployed). The Boss does this with SETUP_SUPABASE.md Step 8, then sends one real invitation to check the email and its link.
 
 ---
 

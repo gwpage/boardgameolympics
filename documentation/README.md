@@ -262,6 +262,19 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ---
 
+## Email
+
+The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
+
+| Need | Use |
+|------|-----|
+| Email one invitation | `await sendInvitation(client, { email, redirectTo })` → `{ ok: true }` or `{ ok: false, message }`. It calls the `invite-user` Edge Function. |
+| One email to many people | `buildBulkEmail({ recipients, subject, body })` → a `mailto:` link with everyone in BCC, or, when that would be too long, text to copy. |
+
+`supabase/functions/invite-user/index.ts` is the reference copy of the function. It's plain JavaScript with no imports, so `tests/js/test_022_email.js` runs the real file in the browser. To deploy or update it, and to test the deployed copy with `tests/deploy/test_022_invite_function.sh`, see [SETUP_SUPABASE.md Step 8](./SETUP_SUPABASE.md#step-8-deploy-the-invite-user-function).
+
+---
+
 ## Upgrading the Supabase JS client
 
 `public/index.html` loads one exact version with a Subresource Integrity hash (ADR-006). The browser refuses the file if its contents ever change. To upgrade:
