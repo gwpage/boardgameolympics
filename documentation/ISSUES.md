@@ -1069,7 +1069,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
 - **Status:** Complete
 - **Branch:** `issue/019-rules-page`
 - **Spec Reference:** SPEC.md § Page Structure (Rules); CONTENT_CHECKLIST.md § Rules Page
-- **PR:** —
+- **PR:** #15
 
 ### Description
 `#/rules`: event rules, format, conduct, FAQ, and a link to the Google Sheet game list.
