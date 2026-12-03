@@ -212,7 +212,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **Log out** signs out of this browser only, not the person's other devices.
 - **Hiding a page is not security.** Row Level Security decides what anyone can read or change (ADR-017).
 
-**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry }` and returns one element with a `data-view` attribute. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
+**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry }` and returns one element with a `data-view` attribute. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (`public/js/sidebar.js`, ADR-027), which is fetched once per page load.
 
 **Seeing member pages on dev before ISSUE-012.** Until ISSUE-012's `claim_membership` exists, signing in never links you to a profile. To link one by hand, sign in on dev once, then run this in the dev SQL Editor (never prod):
 
