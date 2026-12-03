@@ -52,6 +52,7 @@ import { initTheme } from './theme.js';
 import { SetupError, getSupabase, renderSetupError } from './supabase.js';
 import { ACCOUNT, VIEW, isAuthCallback, navLinks, parseRoute, readAuthCallbackError, resolveView } from './router.js';
 import { renderLanding } from './landing.js';
+import { renderRules } from './rules.js';
 import { createElement as create } from './util.js';
 
 /** The site's name: the whole <title> on the home and landing pages, the suffix elsewhere. */
@@ -538,11 +539,7 @@ const VIEWS = Object.freeze({
   [VIEW.NOT_INVITED]: { title: 'Not invited', memberLayout: false, render: renderNotInvited },
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
-  [VIEW.RULES]: {
-    title: 'Rules',
-    memberLayout: true,
-    render: memberPage(VIEW.RULES, 'Rules', 'the event rules and the link to the game list', 'ISSUE-019'),
-  },
+  [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
   [VIEW.PROFILE]: {
     title: 'Profile',
     memberLayout: true,
