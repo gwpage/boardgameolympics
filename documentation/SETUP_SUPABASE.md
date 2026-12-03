@@ -176,7 +176,7 @@ The schema lives in `db/migrations/`, as numbered SQL files. Apply them **in ord
 
 Each migration runs in a single transaction, so it applies completely or not at all. Re-running one is harmless.
 
-**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
+**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_018_activity_feed.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
 
 ### Enable Row Level Security (RLS)
 
@@ -191,7 +191,7 @@ The access rules (details in [ADR-015 – ADR-017](./DECISIONS.md) and the comme
 |-----|--------|
 | **Signed out** (`anon`) | Nothing on any table. Can call `get_public_event_info()`, which returns only the current event's year and date. |
 | **Signed in, not a member** (never invited, or deactivated) | Nothing. Sees no rows anywhere. |
-| **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims and the event settings. |
+| **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims, the event settings, and the `activity_feed` view (this year's claims and messages together). |
 | **Admin** | Everything a member can, plus: see deactivated profiles, and every email via `admin_list_users()`. Edit anyone's name, country, flag and RSVP. Read, create and revoke invitations. Delete any message. Create and edit event settings. |
 
 Nobody can, through the API:

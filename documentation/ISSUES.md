@@ -987,7 +987,7 @@ Post and read plain-text messages, newest first, with infinite scroll.
   - Times: `formatRelativeTime(created_at)`, plus `formatFullTimestamp(created_at)` for the hover title. Avatars: `avatarUrl(author?.flag_url)`.
   - Pass rows on exactly as Supabase returns them. The cursor needs the raw `created_at` string, which has microseconds.
   - If the board was empty, the sentinel shows the empty text. When the first post is prepended, clear it with `sentinel.replaceChildren()`, or hide it with CSS (`.scroll-status[data-state="done"]` after a non-empty list).
-- From ISSUE-009 (ADR-023): the board goes in the `#message-board` section that `renderHome()` in `app.js` draws (replace its placeholder). Navigating away replaces the page and drops its elements, with no teardown hook yet. Add one in `show()` and use it to `destroy()` the scroller, so its observer doesn't outlive the page.
+- From ISSUE-009 (ADR-023): the board goes in the `#message-board` section that `renderHome()` in `app.js` draws (replace its placeholder). ISSUE-018 added the teardown hook: call `onLeave(() => scroller.destroy())`, with `onLeave` from the view's context, so the observer doesn't outlive the page. Pass `onLeave` on from `renderHome()` as it does for the feed.
 ---
 
 ## [ISSUE-017] Meeple likes
@@ -1029,35 +1029,35 @@ A meeple "like" toggle on each message, with a count and a list of who liked it.
 ## [ISSUE-018] Activity feed
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/018-activity-feed`
 - **Spec Reference:** SPEC.md § Activity Feed, § Message Board (Pagination)
-- **PR:** —
+- **PR:** #17
 
 ### Description
 A reverse-chronological feed of country claims and new messages, which gives the event a sense of momentum.
 
 ### Acceptance Criteria
-- [ ] A DB view `activity_feed` (`security_invoker = true`) unions claims and messages for the current year, with actor name and flag, newest first.
-- [ ] Renders lines like "Alex claimed Genovia — 2 hours ago" and "Sam posted a message — 5 minutes ago" (with a short preview).
-- [ ] Infinite scroll in batches of 20. Deleted messages disappear from the feed.
-- [ ] Dashboard layout: feed and board side by side on desktop, stacked or tabbed on mobile.
+- [x] A DB view `activity_feed` (`security_invoker = true`) unions claims and messages for the current year, with actor name and flag, newest first.
+- [x] Renders lines like "Alex claimed Genovia — 2 hours ago" and "Sam posted a message — 5 minutes ago" (with a short preview).
+- [x] Infinite scroll in batches of 20. Deleted messages disappear from the feed.
+- [x] Dashboard layout: feed and board side by side on desktop, stacked or tabbed on mobile.
 
 ### Tests
 - **Test file(s):** `tests/db/test_018_activity_feed.sql`, `tests/js/test_018_feed.js`
-- [ ] SQL: Both kinds of item appear, newest first.
-- [ ] SQL: Prior-year rows are excluded.
-- [ ] SQL: A deleted message disappears from the feed.
-- [ ] SQL: anon and profile-less users see nothing (the view honors RLS).
-- [ ] JS: `describeActivity` produces the right text for claim and message items.
-- [ ] JS: Country names are escaped.
-- [ ] JS: The pagination cursor stays stable across mixed item types, with ties broken by id.
+- [x] SQL: Both kinds of item appear, newest first.
+- [x] SQL: Prior-year rows are excluded.
+- [x] SQL: A deleted message disappears from the feed.
+- [x] SQL: anon and profile-less users see nothing (the view honors RLS).
+- [x] JS: `describeActivity` produces the right text for claim and message items.
+- [x] JS: Country names are escaped.
+- [x] JS: The pagination cursor stays stable across mixed item types, with ties broken by id.
 
 ### Tasks
-- [ ] Write SQL and JS tests
-- [ ] Feed view migration
-- [ ] `public/js/feed.js`
-- [ ] Dashboard layout
+- [x] Write SQL and JS tests
+- [x] Feed view migration
+- [x] `public/js/feed.js`
+- [x] Dashboard layout
 
 ### Notes
 - Depends on: 003, 008, 009.
@@ -1067,6 +1067,18 @@ A reverse-chronological feed of country claims and new messages, which gives the
   - Ties on time are broken by `id`. Claim and message ids are both random uuids, so they never collide. test_008 already pages 45 mixed, tied rows through the helper without gaps or repeats; this issue's cursor test can reuse that approach.
   - Use `createInfiniteScroll`, `formatRelativeTime` and `formatFullTimestamp` as in ISSUE-016. Escape country names and previews with `escapeHtml`.
 - From ISSUE-009 (ADR-023): the feed goes in the `#activity-feed` section that `renderHome()` in `app.js` draws. See the teardown note under ISSUE-016; whichever lands first adds the hook.
+- As built (ADR-028):
+  - `db/migrations/004_activity_feed.sql`: columns `id`, `kind` (`claim` or `message`), `occurred_at`, `actor_name`, `actor_flag_url`, `country`, `message_preview`.
+  - `public/js/feed.js` exports `renderFeed(context)`, `renderActivityItem`, `describeActivity`, `ACTIVITY`, `FORMER_MEMBER` and `FEED_TEXT`.
+  - `app.js`: views get `onLeave(callback)`. `renderHome()` puts the feed in `#activity-feed`.
+  - The dashboard has two columns from 64rem and is stacked below that. The feed scrolls in its own box.
+  - `test_009`'s fake client gained `order`, `limit` and an empty list answer. Its checks are unchanged.
+- Results:
+  - `tests/db/run_local.sh`: PASS 5/5, with every migration applied twice. 12 deliberate breaks to the view were all caught.
+  - `tests/run.sh`: PASS 245/245 (17 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 15 deliberate breaks to `feed.js`, `app.js` and `styles.css`: the first run caught 14. The miss (the query's own error not logged) is now tested.
+  - Checked by eye at 360 px and on desktop against a fake client.
+- **Pending dev acceptance (Boss):** apply `004_activity_feed.sql` on dev, then run `tests/db/test_018_activity_feed.sql` there. Local Postgres only imitates Supabase.
+
 ---
 
 ## [ISSUE-019] Rules page
