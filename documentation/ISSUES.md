@@ -719,10 +719,10 @@ The public advertisement for the event: same URL as the dashboard, shown when lo
 ## [ISSUE-011] Authentication — SSO, magic link, logout
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/011-authentication`
 - **Spec Reference:** SPEC.md § Authentication, § Session Management; SETUP_SUPABASE.md Step 4
-- **PR:** —
+- **PR:** #13
 
 ### Description
 Login UI and flows for Google, Facebook, and email magic link, plus logout. Invite tokens survive the round-trip to the auth provider.
@@ -769,7 +769,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 ## [ISSUE-012] Invitation acceptance & first-time registration
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Blocked (waiting on PR #13, ISSUE-011)
 - **Branch:** `issue/012-invite-acceptance-registration`
 - **Spec Reference:** SPEC.md § Invitation-Only Access, § RSVP Flow, § Required Fields
 - **PR:** —
@@ -1030,10 +1030,10 @@ A meeple "like" toggle on each message, with a count and a list of who liked it.
 ## [ISSUE-018] Activity feed
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/018-activity-feed`
 - **Spec Reference:** SPEC.md § Activity Feed, § Message Board (Pagination)
-- **PR:** —
+- **PR:** #17
 
 ### Description
 A reverse-chronological feed of country claims and new messages, which gives the event a sense of momentum.
@@ -1185,10 +1185,10 @@ Generate shareable invite links, list all invitations, revoke unused ones, and s
 ## [ISSUE-022] Email delivery mechanism
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/022-email-delivery`
 - **Spec Reference:** SPEC.md § Email (Invitations, Magic Links & Reminders), § Email Actions; SETUP_SUPABASE.md § Configure Email for Invitations; DECISIONS.md ADR-002
-- **PR:** —
+- **PR:** #18
 
 ### Description
 Supabase's custom SMTP setting only powers **Auth** emails, so a static site needs a server-side piece to send invitations. Per ADR-002:
@@ -1571,10 +1571,10 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 ## [ISSUE-031] Supabase keep-alive
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/031-supabase-keepalive`
 - **Spec Reference:** SETUP_SUPABASE.md § Project Pausing; SPEC.md § Design Principles (Cheap to run); DECISIONS.md ADR-004
-- **PR:** —
+- **PR:** #14
 
 ### Description
 Free-tier projects pause after 7 idle days. The site sits idle for months between events, so the first visitor of the season would hit errors. Per ADR-004, a scheduled GitHub Actions job pings the project every 3 days.
@@ -1643,7 +1643,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Blocked
+- **Status:** Blocked (waiting on PR #13, ISSUE-011)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** —
