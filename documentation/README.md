@@ -304,7 +304,7 @@ Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./C
 
 **Placeholder copy is marked** so none reaches production by accident (ADR-024):
 - On the page it reads "[Placeholder: …]".
-- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`).
+- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`).
 - To deliver a piece, replace the text and remove the mark.
 - To list what's left:
   ```sh
