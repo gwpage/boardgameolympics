@@ -577,3 +577,17 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A new kind of activity means a new `union all` branch and a new case in `describeActivity()`, which throws on a kind it doesn't know.
   - A message you post doesn't appear in the feed until you next open the dashboard.
   - If the dashboard is left open, "5 minutes ago" goes stale. The exact time is on hover.
+## [ADR-027] Sidebar: one fetch per page load, and a CSS-only collapse
+- **Date:** 2026-12-02
+- **Status:** Accepted
+- **Context:** ISSUE-013 shows the event date and theme on every member page (SPEC § Sidebar — Yearly Theme). SPEC § Responsive Design lets it collapse to a banner or an expandable section on small screens. Assumption A9 says admin changes show on the next page load.
+- **Decision:**
+  - **`public/js/sidebar.js`** (not in SPEC § Project Structure; noted in its header) renders the `<aside>`. `app.js` builds it with the member layout, once per page load or sign-in, so moving between pages never refetches.
+  - **The query** is the `event_settings` row with the highest year (ADR-008), and only the three columns shown.
+  - **Four states**: loading, the event, nothing announced yet (no row; not an error), and couldn't load (logged, with "Reload the page to try again"). A failure never affects the page beside it.
+  - **Phones** get a banner with the date and title, and a button that opens the description. **From 48rem** the description always shows and the button is hidden. CSS alone makes the difference, keyed on the button's `aria-expanded`. JavaScript never looks at the screen width, so rotating a phone can't leave the description stuck hidden.
+  - **Line breaks** in the description show through `white-space: pre-line`; the text is still a text node.
+- **Consequences:**
+  - Someone who keeps a tab open doesn't see a changed date until they reload.
+  - The layout tests load the real stylesheet into iframes 360 px and 1024 px wide and check what is visible. ISSUE-029 can reuse `atWidth()` from `test_013_sidebar.js`.
+  - ADR-026 is reserved for ISSUE-033.

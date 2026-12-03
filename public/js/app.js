@@ -53,6 +53,8 @@ import { SetupError, getSupabase, renderSetupError } from './supabase.js';
 import { ACCOUNT, VIEW, isAuthCallback, navLinks, parseRoute, readAuthCallbackError, resolveView } from './router.js';
 import { renderLanding } from './landing.js';
 import { renderFeed } from './feed.js';
+import { renderSidebar } from './sidebar.js';
+import { renderRules } from './rules.js';
 import { createElement as create } from './util.js';
 
 /** The site's name: the whole <title> on the home and landing pages, the suffix elsewhere. */
@@ -300,7 +302,7 @@ export async function startApp({
     };
     const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh, onLeave });
     if (details.memberLayout) {
-      showInMemberLayout(appRoot, content);
+      showInMemberLayout(appRoot, content, client);
     } else {
       appRoot.replaceChildren(content);
     }
@@ -557,11 +559,7 @@ const VIEWS = Object.freeze({
   [VIEW.NOT_INVITED]: { title: 'Not invited', memberLayout: false, render: renderNotInvited },
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
-  [VIEW.RULES]: {
-    title: 'Rules',
-    memberLayout: true,
-    render: memberPage(VIEW.RULES, 'Rules', 'the event rules and the link to the game list', 'ISSUE-019'),
-  },
+  [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
   [VIEW.PROFILE]: {
     title: 'Profile',
     memberLayout: true,
@@ -584,9 +582,10 @@ const MEMBER_PAGE_CLASS = 'member-page';
 
 /**
  * Puts `content` in the member layout's page slot. The layout (and so the
- * sidebar) is built once and kept while the visitor moves between member pages.
+ * sidebar) is built once and kept while the visitor moves between member
+ * pages, so the sidebar's data is fetched once per page load (A9).
  */
-function showInMemberLayout(appRoot, content) {
+function showInMemberLayout(appRoot, content, client) {
   const existingPage = appRoot.querySelector(`:scope > .${MEMBER_LAYOUT_CLASS} > .${MEMBER_PAGE_CLASS}`);
   if (existingPage) {
     existingPage.replaceChildren(content);
@@ -598,12 +597,7 @@ function showInMemberLayout(appRoot, content) {
     doc,
     'div',
     { class: MEMBER_LAYOUT_CLASS },
-    create(
-      doc,
-      'aside',
-      { class: 'sidebar', id: 'sidebar', 'aria-label': "This year's event" },
-      placeholder(doc, 'the event date and this year\'s theme', 'ISSUE-013')
-    ),
+    renderSidebar({ doc, client }), // sidebar.js (ISSUE-013)
     create(doc, 'div', { class: MEMBER_PAGE_CLASS }, content)
   );
   appRoot.replaceChildren(layout);

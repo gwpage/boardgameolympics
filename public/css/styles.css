@@ -269,11 +269,82 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+/*
+ * Sidebar (ISSUE-013), rendered by js/sidebar.js. On narrow screens the
+ * description is closed until its button is expanded. On wide ones the button
+ * goes away and the description always shows, whatever the button's state.
+ */
 .sidebar {
   padding: 1rem 1.25rem;
   background-color: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-status {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sidebar-date {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sidebar-title {
+  margin: 0.5rem 0 0;
+  font-size: 1.125rem;
+}
+
+.sidebar-description {
+  margin: 0.5rem 0 0;
+  /* Shows the line breaks the admin typed. */
+  white-space: pre-line;
+}
+
+.sidebar-toggle {
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  font: inherit;
+  /* Not --text-link: on the dark card it's about 4:1, under the 4.5:1 that normal-size text needs. */
+  color: var(--text-primary);
+  text-decoration: underline;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.sidebar-toggle::after {
+  content: " ▾";
+}
+
+.sidebar-toggle[aria-expanded="true"]::after {
+  content: " ▴";
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.sidebar-toggle[aria-expanded="false"] + .sidebar-description {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .sidebar-toggle {
+    display: none;
+  }
+
+  .sidebar-toggle[aria-expanded] + .sidebar-description {
+    display: block;
+  }
 }
 
 .member-page {
@@ -644,7 +715,52 @@ h1[tabindex="-1"]:focus {
 
 /* === Profile & flag upload (ISSUE-014, ISSUE-015) === */
 
-/* === Rules (ISSUE-019) === */
+/* === Rules (ISSUE-019) ===
+ *
+ * js/rules.js renders #/rules as a column of cards, one per section.
+ */
+
+.rules {
+  display: grid;
+  gap: 1.5rem;
+}
+
+/* The grid gap already spaces the heading. */
+.rules h1 {
+  margin-bottom: 0;
+}
+
+.rules-section {
+  padding: 1rem 1.25rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.rules-section h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.rules-section h3 {
+  margin: 1.25rem 0 0;
+  font-size: 1rem;
+}
+
+.rules-section h3 + p {
+  margin-top: 0.25rem;
+}
+
+.rules-section > :last-child {
+  margin-bottom: 0;
+}
+
+/* Copy still waiting for CONTENT_CHECKLIST.md (it also reads "[Placeholder: …]"). */
+.rules-section[data-placeholder] p {
+  color: var(--text-secondary);
+  font-style: italic;
+}
 
 /* === Admin panel (ISSUE-020 to ISSUE-028) === */
 

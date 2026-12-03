@@ -830,37 +830,43 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 ## [ISSUE-013] Sidebar — event date & yearly theme
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/013-sidebar-theme`
 - **Spec Reference:** SPEC.md § Sidebar — Yearly Theme, § Responsive Design
-- **PR:** —
+- **PR:** #16
 
 ### Description
 A sidebar on every authenticated page with the event date (prominent), theme title, and description.
 
 ### Acceptance Criteria
-- [ ] Shows date, title, and description for the current event year on every authenticated page.
-- [ ] Collapses to a top banner or expandable section on small screens.
-- [ ] Re-fetched on each page load (A9). Shows an empty state if no settings exist.
+- [x] Shows date, title, and description for the current event year on every authenticated page.
+- [x] Collapses to a top banner or expandable section on small screens.
+- [x] Re-fetched on each page load (A9). Shows an empty state if no settings exist.
 
 ### Tests
 - **Test file(s):** `tests/js/test_013_sidebar.js`
-- [ ] Renders date, title, and description.
-- [ ] Escapes HTML in title and description.
-- [ ] Shows the empty state when there are no settings.
-- [ ] Preserves line breaks in the description.
-- [ ] The collapse toggle flips `aria-expanded`.
+- [x] Renders date, title, and description.
+- [x] Escapes HTML in title and description.
+- [x] Shows the empty state when there are no settings.
+- [x] Preserves line breaks in the description.
+- [x] The collapse toggle flips `aria-expanded`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Sidebar render and fetch
-- [ ] Responsive collapse
+- [x] Write tests
+- [x] Sidebar render and fetch
+- [x] Responsive collapse
 
 ### Notes
 - Depends on: 003, 008, 009.
 - From ISSUE-003: members can read every `event_settings` row. Fetch the current one with `select('event_date,theme_title,theme_desc').order('year', {ascending: false}).limit(1).maybeSingle()`.
 - From ISSUE-008 (ADR-022): show the date with `formatEventDate(settings.event_date)`, which gives "Saturday, February 15, 2025" in every time zone. Never use `new Date(event_date)`, which is the day before in the Americas. Escape title and description with `escapeHtml`, or set `textContent`.
 - From ISSUE-009 (ADR-023): the sidebar is `<aside id="sidebar" class="sidebar" aria-label="This year's event">`, built in `showInMemberLayout()` in `app.js`; replace its placeholder there. The layout is built once per sign-in and kept while the member moves between pages, so a fetch started there runs once per page load (A9). On narrow screens it already sits above the page (`.member-layout`); add the collapse.
+- As built (ADR-027):
+  - `public/js/sidebar.js` exports `renderSidebar({ doc, client })` and `SIDEBAR_TEXT`. `showInMemberLayout()` in `app.js` now takes the client too.
+  - On phones the date and title always show, and "About this year's theme" opens the description. With no description there's no button.
+  - `test_009`'s fake client gained `order`, `limit` and an empty `event_settings` answer. Its checks are unchanged.
+- For ISSUE-025: a saved change shows on the next page load. To show it to the admin at once, replace `#sidebar` with a new `renderSidebar()`.
+- Results: `tests/run.sh` PASS 240/240 (12 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 13 deliberate breaks to `sidebar.js`, `styles.css` and `app.js` were all caught. Checked by eye at 360 px and on desktop against a fake client; not checked signed in on dev.
 
 ---
 
@@ -1078,33 +1084,39 @@ A reverse-chronological feed of country claims and new messages, which gives the
 ## [ISSUE-019] Rules page
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/019-rules-page`
 - **Spec Reference:** SPEC.md § Page Structure (Rules); CONTENT_CHECKLIST.md § Rules Page
-- **PR:** —
+- **PR:** #15
 
 ### Description
 `#/rules`: event rules, format, conduct, FAQ, and a link to the Google Sheet game list.
 
 ### Acceptance Criteria
-- [ ] Renders rules, schedule/format, code of conduct, and FAQ sections, with placeholder copy until delivered.
-- [ ] The Google Sheet link is a named constant and opens in a new tab with `rel="noopener noreferrer"`.
-- [ ] While the sheet URL is still a placeholder, shows "Game list coming soon" instead of a broken link.
+- [x] Renders rules, schedule/format, code of conduct, and FAQ sections, with placeholder copy until delivered.
+- [x] The Google Sheet link is a named constant and opens in a new tab with `rel="noopener noreferrer"`.
+- [x] While the sheet URL is still a placeholder, shows "Game list coming soon" instead of a broken link.
 
 ### Tests
 - **Test file(s):** `tests/js/test_019_rules.js`
-- [ ] All section headings render.
-- [ ] The sheet link has the constant `href`, `target="_blank"`, and `rel="noopener noreferrer"`.
-- [ ] A placeholder URL shows the "coming soon" text.
+- [x] All section headings render.
+- [x] The sheet link has the constant `href`, `target="_blank"`, and `rel="noopener noreferrer"`.
+- [x] A placeholder URL shows the "coming soon" text.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/rules.js`
+- [x] Write tests
+- [x] `public/js/rules.js`
 
 ### Notes
 - Depends on: 009.
 - From ISSUE-009 (ADR-023): replace the `VIEW.RULES` placeholder in `app.js`'s `VIEWS`. Keep an `<h1 tabindex="-1">`: focus moves to it when a member opens the page from the nav.
 - If the sheet changes every year, move its URL into `event_settings` later.
+- As built:
+  - `public/js/rules.js` exports `renderRules(context)`, `RULES_SECTIONS` (event rules, schedule and format, code of conduct, FAQ) and `GAME_LIST` (the sheet's URL and link text). It makes no database calls.
+  - Placeholder copy follows ADR-024: "[Placeholder: …]" on the page, `data-placeholder` on the section, `placeholder: true` in the source. The `grep` in README § Placeholder content finds it.
+  - The sheet link shows only once `GAME_LIST.placeholder` is false. A test then requires a `https://docs.google.com/spreadsheets/` address. It also tells screen readers that it opens in a new tab.
+  - The rules text is in a file anyone can download. The page itself is members-only, but nothing private should go in the copy (noted in CONTENT_CHECKLIST.md).
+- Results: `tests/run.sh` PASS 237/237 (9 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 12 deliberate breaks to `rules.js` and `app.js` were all caught. Checked by eye at 360 px and on desktop, in both themes, against a fake client.
 
 ---
 

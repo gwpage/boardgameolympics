@@ -226,6 +226,9 @@ function createFakeClient({
         },
         maybeSingle() {
           steps.push(['maybeSingle']);
+          if (table === 'event_settings') {
+            return Promise.resolve({ data: null, error: null });
+          }
           if (profileError) {
             return Promise.resolve({ data: null, error: profileError });
           }
