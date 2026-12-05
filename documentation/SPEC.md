@@ -299,6 +299,7 @@ See [`SETUP_SUPABASE.md`](./SETUP_SUPABASE.md) for SMTP and template configurati
 Tests are written before implementation and need no installed tooling beyond Python 3 and Chrome (see [ADR-001](./DECISIONS.md)):
 
 - **JS tests** (`tests/js/`): ES modules run in a real browser by a small hand-written harness (`tests/index.html`). `tests/run.sh` runs them in headless Chrome. Supabase is faked, so tests never touch the network.
+- **Test tooling tests** (`tests/test_###_*.sh`, next to the tools they check): `bash` and `curl`, plus `python3` to start the tool under test. `tests/test_035_test_server.sh` checks that `tests/server.py` answers a burst of 64 simultaneous requests.
 - **Database tests** (`tests/db/`): plain SQL `ASSERT` scripts, each wrapped in a transaction that rolls back. They are run in the Supabase SQL Editor against the **dev** project, never production.
 - **Deploy tests** (`tests/deploy/`): `bash` and `curl` only.
 
@@ -344,6 +345,7 @@ board-game-olympics/
 │   ├── harness.js              ← Hand-written test harness
 │   ├── run.sh                  ← Headless Chrome runner
 │   ├── server.py               ← Stdlib static server that receives the headless test report
+│   ├── test_035_test_server.sh ← Checks server.py keeps up with a burst of requests
 │   ├── js/                     ← JS tests
 │   ├── db/                     ← SQL tests (run in Supabase SQL Editor)
 │   └── deploy/                 ← bash/curl deploy checks

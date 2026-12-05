@@ -89,6 +89,14 @@ In a normal browser (handy for debugging with DevTools): serve the repo root as 
 
 How it works: `tests/run.sh` starts `tests/server.py` (Python standard library), opens `tests/index.html?report` in headless Chrome, and waits in real time for the page to POST its results back. See ADR-001 for why it doesn't use Chrome's `--dump-dom`.
 
+**If a module fails to load** (`✗ load …` with "Failed to fetch dynamically imported module") and the file is fine, check that the test server can keep up with Chrome's burst of requests:
+
+```sh
+tests/test_035_test_server.sh
+```
+
+It starts `tests/server.py`, sends it 64 requests at once, and passes only if every one gets HTTP 200. It needs `bash`, `curl` and `python3`, and stays on 127.0.0.1. Run it after any change to `tests/server.py`. The server lets 128 connections wait to be accepted; with Python's default of 5, about half of the 64 are reset (ISSUE-035).
+
 **Adding a test file:**
 
 1. Create `tests/js/test_###_description.js`. Use the issue number, and see the header of `tests/harness.js` for the API (`describe`, `it`, `assert`, `assertEqual`, `assertThrows`, `assertRejects`).

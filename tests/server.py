@@ -10,6 +10,8 @@ What it does beyond `python3 -m http.server`:
     "server is ready" signal, and lets the OS pick a free port (--port 0).
   * Sends Cache-Control: no-store, so a stale cached module can never hide
     the change under test.
+  * Lets 128 connections wait to be accepted instead of Python's 5, so a
+    burst of module requests isn't dropped (LISTEN_QUEUE_SIZE explains why).
 
 Why results are POSTed instead of read with Chrome's --dump-dom: --dump-dom
 only waits for async tests when combined with --virtual-time-budget, and
@@ -31,6 +33,14 @@ HTTP_NO_CONTENT = 204
 HTTP_NOT_FOUND = 404
 HTTP_LENGTH_REQUIRED = 411
 HTTP_PAYLOAD_TOO_LARGE = 413
+# How many connections the OS holds while they wait to be accepted (ISSUE-035).
+# Chrome requests the whole test module graph at once, and this server closes
+# the connection after every response (HTTP/1.0), so every file is a new
+# connection. Python's default is 5. Past that, macOS resets the extra
+# connections, and the test page reports "Failed to fetch dynamically imported
+# module" for a module that is fine. 128 is macOS's cap (kern.ipc.somaxconn),
+# so asking for more would change nothing there.
+LISTEN_QUEUE_SIZE = 128
 
 
 class TestServerHandler(http.server.SimpleHTTPRequestHandler):
@@ -68,6 +78,13 @@ class TestServerHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
 
+class TestServer(http.server.ThreadingHTTPServer):
+    """ThreadingHTTPServer with a listen queue long enough for Chrome's burst."""
+
+    # socketserver passes this to listen() when the server starts.
+    request_queue_size = LISTEN_QUEUE_SIZE
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--directory", required=True, help="directory to serve (the repo root)")
@@ -87,7 +104,7 @@ def main(argv):
     )
     # The constructor binds and listens, so connections made from here on queue up
     # until serve_forever() starts handling them. It's safe to announce the port now.
-    with http.server.ThreadingHTTPServer((args.bind, args.port), handler) as server:
+    with TestServer((args.bind, args.port), handler) as server:
         port = server.server_address[1]
         partial = args.port_file + ".partial"
         with open(partial, "w", encoding="utf-8") as port_file:
