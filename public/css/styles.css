@@ -993,9 +993,14 @@ h1[tabindex="-1"]:focus {
   border-left: 4px solid var(--btn-secondary);
 }
 
-/* .login-submit's top margin is for the login panel; here the footer lines it up. */
+/*
+ * .login-submit's top margin is for the login panel; here the footer lines it
+ * up. margin-left: auto keeps Post on the right when a long "too many"
+ * counter pushes it onto a line of its own.
+ */
 .board-compose .login-submit {
   margin-top: 0;
+  margin-left: auto;
   min-width: 6rem;
 }
 
