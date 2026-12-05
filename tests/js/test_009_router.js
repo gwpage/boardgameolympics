@@ -106,8 +106,20 @@ async function captureConsole(method, fn) {
 }
 
 /**
+ * claim_membership's one row (ISSUE-012) for a fake account: the member's
+ * profile when there is one, registered, or not_invited.
+ */
+function claimRow(memberId, profile) {
+  return memberId && profile
+    ? { outcome: 'existing', id: profile.id, name: profile.name, role: profile.role, registered: true }
+    : { outcome: 'not_invited', id: null, name: null, role: null, registered: null };
+}
+
+/**
  * A stand-in for the supabase-js client, with just what app.js uses:
  *   auth.getSession, auth.signOut, auth.onAuthStateChange, rpc, from(...).select().eq().maybeSingle().
+ * memberId and profile decide what claim_membership answers (claimRow);
+ * rpcResults, if given, answer the next rpc calls in order instead.
  * `calls` records every call in order. `emit(event, session)` plays an auth
  * event to subscribers, as supabase-js does.
  *
@@ -124,7 +136,6 @@ function createFakeClient({
   memberId = null,
   rpcResults = null,
   profile = undefined,
-  profileError = null,
   signOutGate = null,
   signOutError = null,
   signOutThrows = null,
@@ -180,7 +191,7 @@ function createFakeClient({
         return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
       },
     },
-    // Like supabase-js, rpc() returns a builder that can be awaited or narrowed with maybeSingle().
+    // Like supabase-js, rpc() returns a builder that can be awaited or narrowed with single() or maybeSingle().
     // get_public_event_info (the landing page's date, ISSUE-010) answers "no event yet".
     rpc(name, args) {
       calls.push(['rpc', name, args]);
@@ -190,13 +201,14 @@ function createFakeClient({
           if (name === 'get_public_event_info') {
             result = { data: null, error: null };
           } else {
-            result = queuedRpcResults && queuedRpcResults.length > 0 ? queuedRpcResults.shift() : { data: memberId, error: null };
+            result = queuedRpcResults && queuedRpcResults.length > 0 ? queuedRpcResults.shift() : { data: claimRow(memberId, profile), error: null };
           }
         }
         return Promise.resolve(result);
       };
       return {
         then: (resolve, reject) => settle().then(resolve, reject),
+        single: () => settle(),
         maybeSingle: () => settle(),
       };
     },
@@ -228,9 +240,6 @@ function createFakeClient({
           steps.push(['maybeSingle']);
           if (table === 'event_settings') {
             return Promise.resolve({ data: null, error: null });
-          }
-          if (profileError) {
-            return Promise.resolve({ data: null, error: profileError });
           }
           return Promise.resolve({ data: profile === undefined ? null : profile, error: null });
         },
@@ -379,7 +388,8 @@ async function launch({ client, url = SITE_URL, win = createFakeWindow(url), loa
   const shell = createShell();
   const doc = { title: 'before' };
   const recorder = recordViews(shell.appRoot);
-  const options = { client, appRoot: shell.appRoot, nav: shell.nav, logoutButton: shell.logoutButton, win, doc };
+  // storage: null keeps the test page's own localStorage out of it (the invite token store, ISSUE-012).
+  const options = { client, appRoot: shell.appRoot, nav: shell.nav, logoutButton: shell.logoutButton, win, doc, storage: null };
   if (membershipLoader) {
     options.loadMembership = membershipLoader;
   }
@@ -628,43 +638,32 @@ describe('app: renderNav', () => {
 });
 
 describe('app: loadMembership and loadAccount', () => {
-  it('asks current_member_id, then reads that profile\'s id, name and role', async () => {
+  // loadMembership is ISSUE-012's claim_membership call. tests/js/test_012_registration.js covers every answer.
+  it('makes one call, claim_membership, and returns the profile it answers with', async () => {
     const client = createFakeClient({ session: sessionFor(), memberId: MEMBER_ID, profile: MEMBER });
 
     const membership = await loadMembership(client, sessionFor());
 
     assertEqual(membership, { state: ACCOUNT.MEMBER, profile: MEMBER });
-    assertEqual(client.calls, [
-      ['rpc', 'current_member_id', undefined],
-      ['from', 'users', [['select', 'id, name, role'], ['eq', 'id', MEMBER_ID], ['maybeSingle']]],
-    ]);
+    assertEqual(client.calls, [['rpc', 'claim_membership', { invite_token: null }]]);
   });
 
-  it('no linked profile → not invited, without reading users', async () => {
+  it('not invited → not invited, without reading any table', async () => {
     const client = createFakeClient({ session: sessionFor(), memberId: null });
     assertEqual(await loadMembership(client, sessionFor()), { state: ACCOUNT.NOT_INVITED, profile: null });
-    assertEqual(callNames(client), ['rpc:current_member_id']);
-  });
-
-  it('a profile that RLS hides (deactivated in between) → not invited', async () => {
-    const client = createFakeClient({ session: sessionFor(), memberId: MEMBER_ID, profile: null });
-    assertEqual(await loadMembership(client, sessionFor()), { state: ACCOUNT.NOT_INVITED, profile: null });
+    assertEqual(callNames(client), ['rpc:claim_membership']);
   });
 
   it('a database error is thrown, not mistaken for "not invited"', async () => {
     const failure = { message: 'TypeError: Failed to fetch', code: '' };
-    for (const client of [
-      createFakeClient({ session: sessionFor(), rpcResults: [{ data: null, error: failure }] }),
-      createFakeClient({ session: sessionFor(), memberId: MEMBER_ID, profileError: failure }),
-    ]) {
-      let thrown = null;
-      try {
-        await loadMembership(client, sessionFor());
-      } catch (error) {
-        thrown = error;
-      }
-      assert(thrown === failure, `the PostgREST error is thrown as it came (after ${callNames(client).join(', ')})`);
+    const client = createFakeClient({ session: sessionFor(), rpcResults: [{ data: null, error: failure }] });
+    let thrown = null;
+    try {
+      await loadMembership(client, sessionFor());
+    } catch (error) {
+      thrown = error;
     }
+    assert(thrown === failure, 'the PostgREST error is thrown as it came');
   });
 
   it('loadAccount: no session → signed out, without touching the database', async () => {
@@ -1096,13 +1095,13 @@ describe('app: startApp', () => {
       client.emit('TOKEN_REFRESHED', sessionFor());
       await settle();
       await settle();
-      assertEqual(callNames(client).filter((name) => name === 'rpc:current_member_id').length, 1, 'no reload');
+      assertEqual(callNames(client).filter((name) => name === 'rpc:claim_membership').length, 1, 'no reload');
       assertEqual(run.recorder.views(), [VIEW.LOADING, VIEW.RULES]);
 
       client.emit('SIGNED_IN', sessionFor(OTHER_AUTH_USER));
       await settle();
       await settle();
-      assertEqual(callNames(client).filter((name) => name === 'rpc:current_member_id').length, 2, 'reloaded for the new person');
+      assertEqual(callNames(client).filter((name) => name === 'rpc:claim_membership').length, 2, 'reloaded for the new person');
       assertEqual(currentView(run.shell.appRoot), VIEW.RULES);
     } finally {
       run.cleanup();
@@ -1151,7 +1150,7 @@ describe('app: startApp', () => {
     const client = createFakeClient({
       session: sessionFor(),
       profile: MEMBER,
-      rpcResults: [{ data: null, error: { message: 'Failed to fetch' } }, { data: MEMBER_ID, error: null }],
+      rpcResults: [{ data: null, error: { message: 'Failed to fetch' } }, { data: claimRow(MEMBER_ID, MEMBER), error: null }],
     });
     let run;
     await captureConsole('error', async () => {

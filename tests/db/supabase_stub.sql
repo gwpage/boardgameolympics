@@ -24,7 +24,9 @@
 --   * auth.users and auth.uid(): users.auth_user_id references auth.users,
 --     and the helper functions read auth.uid(). auth.uid() below has the same
 --     body as Supabase's: it reads the `sub` claim from request.jwt.claims,
---     which is how the tests simulate a signed-in user.
+--     which is how the tests simulate a signed-in user. claim_membership
+--     (ISSUE-012) also reads the sign-in address, whether it's confirmed, and
+--     the name the provider gave (raw_user_meta_data).
 --   * storage.buckets, storage.objects and storage.foldername(): the flags
 --     bucket and its policies (003_storage.sql) live there. Supabase grants
 --     the API roles ALL on both tables and turns RLS on with no policies, so
@@ -34,8 +36,8 @@
 --     its own deletes. The stub has the same guard, so a test that forgets to
 --     set the flag fails here too, not only on dev.
 --
--- Only the columns our tests touch exist on auth.users (id, email) and on the
--- storage tables. Tests must name only those columns, which also works on
+-- Only the columns our tests touch exist on auth.users (id, email,
+-- email_confirmed_at, raw_user_meta_data) and on the storage tables. Tests must name only those columns, which also works on
 -- real Supabase, where every other column is nullable or defaulted.
 -- =============================================================================
 
@@ -75,8 +77,10 @@ create schema auth;
 grant usage on schema auth to postgres, anon, authenticated, service_role;
 
 create table auth.users (
-  id    uuid primary key,
-  email varchar(255)
+  id                 uuid primary key,
+  email              varchar(255),
+  email_confirmed_at timestamptz,
+  raw_user_meta_data jsonb
 );
 -- On Supabase the postgres role can read, write and reference auth.users. It
 -- needs REFERENCES so public.users.auth_user_id can be a foreign key.

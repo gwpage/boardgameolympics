@@ -252,7 +252,8 @@ describe('landing: queries', () => {
       addEventListener() {},
       removeEventListener() {},
     };
-    const app = await startApp({ client, appRoot, nav, logoutButton, win, doc: { title: '' } });
+    // storage: null keeps the test page's own localStorage out of it (the invite token store, ISSUE-012).
+    const app = await startApp({ client, appRoot, nav, logoutButton, win, doc: { title: '' }, storage: null });
     try {
       await settle();
       assertEqual(appRoot.querySelector('[data-view]')?.dataset.view, VIEW.LANDING);

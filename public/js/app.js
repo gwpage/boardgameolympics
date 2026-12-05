@@ -12,8 +12,10 @@
  *                        signed-in member never sees the landing page flash up;
  *        - landing:      logged out, on every route (landing.js, ISSUE-010),
  *                        with the login options (auth.js, ISSUE-011);
- *        - registration: invited, signed in, form not filled in yet (ISSUE-012);
- *        - not invited:  signed in, but not a member (or deactivated);
+ *        - registration: invited, signed in, form not filled in yet
+ *                        (registration.js, ISSUE-012);
+ *        - not invited:  signed in, but not a member (or deactivated), with
+ *                        a Log out button;
  *        - unavailable:  Supabase couldn't be reached, with Try again;
  *        - member pages: home (#/), rules, profile and admin, inside one
  *                        layout with the sidebar (ISSUE-013).
@@ -32,12 +34,23 @@
  *   view drawn, once: the landing page explains it (auth.js). After that it's
  *   old news, so redrawing on a hashchange doesn't bring it back.
  *
- * WHO IS A MEMBER (until ISSUE-012)
- *   loadMembership() asks the database for the caller's linked profile. Until
- *   ISSUE-012 adds claim_membership, nobody gets linked by signing in, so a
- *   signed-in visitor without a profile is "not invited". ISSUE-012 replaces
- *   loadMembership() with its claim, which can also answer "needs
- *   registration" and "deactivated".
+ * WHO IS A MEMBER (ISSUE-012, ADR-031)
+ *   After every sign-in, loadMembership() calls the database's
+ *   claim_membership(invite_token). It finds the profile linked to this
+ *   sign-in, links a profile made earlier for the same address (seed data,
+ *   or the admin), or makes a new one from an invitation: an email
+ *   invitation to that address, or the invite link's token. Its answer is the
+ *   account state: member, needs registration (a new profile whose owner
+ *   hasn't sent the form yet), not invited, or deactivated.
+ *
+ * THE INVITE TOKEN
+ *   An invite link is the site's address plus ?invite=<token>. At start-up
+ *   the token is saved (registration.js), because sign-in can come back
+ *   without it. The claim gets the address's token, or the saved one. Once a
+ *   claim lets the visitor in, the saved copy is forgotten and the token is
+ *   removed from the address bar, so a copied address can't pass the
+ *   invitation on. After a refused claim both stay, for signing in with
+ *   another address.
  *
  * SECURITY
  *   Which view is shown is convenience only. Row Level Security (ISSUE-003)
@@ -49,14 +62,16 @@
  *   classic scripts loaded before it: CONFIG (config.js) and supabase (the
  *   pinned Supabase CDN bundle). supabase.js reads them. router.js decides
  *   what to show; this file shows it. Feature modules (feed.js, messages.js, …)
- *   take over the placeholder views as their issues land.
+ *   take over the placeholder views as their issues land. The browser's
+ *   localStorage holds only the theme and a saved invite token.
  */
 
 import { initTheme } from './theme.js';
 import { SetupError, getSupabase, renderSetupError } from './supabase.js';
 import { ACCOUNT, VIEW, isAuthCallback, navLinks, parseRoute, readAuthCallbackError, resolveView } from './router.js';
 import { renderLanding } from './landing.js';
-import { logOut as logOutThisBrowser, parseInviteToken, siteBaseUrl } from './auth.js';
+import { INVITE_PARAM, logOut as logOutThisBrowser, parseInviteToken, siteBaseUrl } from './auth.js';
+import { browserStorage, forgetInviteToken, recallInviteToken, rememberInviteToken, renderRegistration } from './registration.js';
 import { renderFeed } from './feed.js';
 import { renderSidebar } from './sidebar.js';
 import { renderRules } from './rules.js';
@@ -89,8 +104,21 @@ const AUTH_EVENTS_THAT_CHANGE_WHO = new Set(['SIGNED_IN', 'SIGNED_OUT']);
  */
 const RETRYABLE_AUTH_ERROR_NAME = 'AuthRetryableFetchError';
 
-/** The profile columns the shell needs: who it is, and whether they're the admin. */
-const MEMBER_PROFILE_COLUMNS = 'id, name, role';
+/** The database function that decides who's in (db/migrations/005_membership.sql). */
+const CLAIM_MEMBERSHIP_RPC = 'claim_membership';
+
+/** claim_membership's outcomes. The first three mean the caller has a profile. */
+const CLAIM_OUTCOME = Object.freeze({
+  EXISTING: 'existing',
+  LINKED: 'linked',
+  CREATED: 'created',
+  NOT_INVITED: 'not_invited',
+  DEACTIVATED: 'deactivated',
+});
+const OUTCOMES_WITH_A_PROFILE = new Set([CLAIM_OUTCOME.EXISTING, CLAIM_OUTCOME.LINKED, CLAIM_OUTCOME.CREATED]);
+
+/** Account states after a claim that let the visitor in: the invite token's job is done. */
+const ADMITTED_STATES = new Set([ACCOUNT.MEMBER, ACCOUNT.NEEDS_REGISTRATION]);
 
 /* ------------------------------------------------------------------------- */
 /* Start-up                                                                  */
@@ -134,35 +162,35 @@ export function boot({
 /* ------------------------------------------------------------------------- */
 
 /**
- * Finds the signed-in person's membership. Replaced by ISSUE-012's
- * claim_membership call; see WHO IS A MEMBER in the header.
+ * Claims the signed-in person's membership; see WHO IS A MEMBER in the header.
+ * Safe to call on every page load: claiming again changes nothing.
  *
  * @param {object} client  The Supabase client, with a session.
+ * @param {object} [session]  Unused: the database knows who's calling from the token.
+ * @param {{inviteToken?: string|null}} [options]  The invite link's token, if any.
  * @returns {Promise<{state: string, profile: {id: string, name: string, role: string}|null}>}
- *   MEMBER with their profile, or NOT_INVITED.
+ *   MEMBER or NEEDS_REGISTRATION with their profile; NOT_INVITED or DEACTIVATED with none.
  * @throws The PostgREST error, if the database couldn't be asked. That's
- *   "unavailable", never "not invited".
+ *   "unavailable", never "not invited". Also an Error for an answer it doesn't
+ *   recognise, which means the database and this file don't match.
  */
-export async function loadMembership(client) {
-  // current_member_id() (001_schema.sql) is the caller's active, linked profile id, or null.
-  const { data: memberId, error } = await client.rpc('current_member_id');
+export async function loadMembership(client, session, { inviteToken = null } = {}) {
+  const { data, error } = await client.rpc(CLAIM_MEMBERSHIP_RPC, { invite_token: inviteToken }).single();
   if (error) {
     throw error;
   }
-  if (!memberId) {
+  const outcome = data?.outcome;
+  if (outcome === CLAIM_OUTCOME.NOT_INVITED) {
     return { state: ACCOUNT.NOT_INVITED, profile: null };
   }
-
-  const { data: profile, error: profileError } = await client
-    .from('users')
-    .select(MEMBER_PROFILE_COLUMNS)
-    .eq('id', memberId)
-    .maybeSingle();
-  if (profileError) {
-    throw profileError;
+  if (outcome === CLAIM_OUTCOME.DEACTIVATED) {
+    return { state: ACCOUNT.DEACTIVATED, profile: null };
   }
-  // No row means RLS hid it: they were deactivated between the two calls.
-  return profile ? { state: ACCOUNT.MEMBER, profile } : { state: ACCOUNT.NOT_INVITED, profile: null };
+  if (!OUTCOMES_WITH_A_PROFILE.has(outcome)) {
+    throw new Error(`claim_membership: unexpected answer ${JSON.stringify(outcome)}. Is db/migrations/005_membership.sql applied?`);
+  }
+  const profile = { id: data.id, name: data.name, role: data.role };
+  return { state: data.registered ? ACCOUNT.MEMBER : ACCOUNT.NEEDS_REGISTRATION, profile };
 }
 
 /**
@@ -221,7 +249,8 @@ export async function loadAccount(client, { loadMembership: membershipLoader = l
  * @param {HTMLButtonElement} [options.logoutButton]  (default: #logout-button)
  * @param {Window} [options.win]                For location, history and hashchange (default: window).
  * @param {{title: string}} [options.doc]       Whose title to set (default: document).
- * @param {Function} [options.loadMembership]   See loadAccount() (default: loadMembership).
+ * @param {Storage|null} [options.storage]     Where the invite token is saved (default: localStorage, or null if blocked).
+ * @param {Function} [options.loadMembership]   See loadAccount() (default: loadMembership, with the invite token).
  * @returns {Promise<{refresh(): Promise<void>, stop(): void, readonly account: object, readonly callbackError: object|null}>}
  *   Resolves once the first view is showing.
  *   `callbackError` is the error from a failed sign-in's #error=… fragment, if
@@ -234,7 +263,8 @@ export async function startApp({
   logoutButton = document.getElementById(LOGOUT_BUTTON_ID),
   win = window,
   doc = document,
-  loadMembership: membershipLoader = loadMembership,
+  storage = browserStorage(),
+  loadMembership: membershipLoader = null,
 }) {
   let account = null;
   let loading = false;
@@ -248,6 +278,11 @@ export async function startApp({
   let loadNumber = 0;
   // What the view showing asked to have done when it goes away (onLeave in its context).
   let leaveCallbacks = [];
+
+  // See THE INVITE TOKEN in the header.
+  rememberInviteToken(win.location.search, { storage });
+  const currentInviteToken = () => recallInviteToken(win.location.search, { storage });
+  const claim = membershipLoader ?? ((givenClient, session) => loadMembership(givenClient, session, { inviteToken: currentInviteToken() }));
 
   /** Rewrites the fragment without adding a history entry or firing hashchange. Keeps ?invite=… (ISSUE-012). */
   const replaceHash = (hash) => {
@@ -274,6 +309,19 @@ export async function startApp({
     replaceHash('');
   };
 
+  /** Once the visitor is in, the invite token has done its job (THE INVITE TOKEN, in the header). */
+  const retireInviteToken = () => {
+    forgetInviteToken({ storage });
+    if (!parseInviteToken(win.location.search)) {
+      return; // A malformed ?invite= was never a token; leave the address alone.
+    }
+    const params = new URLSearchParams(win.location.search);
+    params.delete(INVITE_PARAM);
+    const search = params.toString();
+    const { pathname, hash } = win.location;
+    win.history.replaceState(win.history.state, '', `${pathname}${search ? `?${search}` : ''}${hash}`);
+  };
+
   /** supabase-js clears a fragment with `location.hash = ''`, which leaves "…/#" in the address bar. */
   const tidyEmptyFragment = () => {
     if (win.location.hash === '' && win.location.href.endsWith('#')) {
@@ -295,7 +343,8 @@ export async function startApp({
   const takeSignInContext = () => {
     const signIn = {
       callbackError: unshownCallbackError,
-      inviteToken: parseInviteToken(win.location.search),
+      // The address's token, or the one saved before sign-in (registration.js).
+      inviteToken: currentInviteToken(),
       baseUrl: siteBaseUrl(win.location.href),
     };
     unshownCallbackError = null;
@@ -317,7 +366,7 @@ export async function startApp({
     const onLeave = (callback) => {
       leaveCallbacks.push(callback);
     };
-    const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh, onLeave, ...signIn });
+    const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh, onLeave, logOut, ...signIn });
     if (details.memberLayout) {
       showInMemberLayout(appRoot, content, client);
     } else {
@@ -355,12 +404,15 @@ export async function startApp({
     setHeaderForLoading();
     show(VIEW.LOADING, null, { moveFocus: false });
 
-    const next = await loadAccount(client, { loadMembership: membershipLoader });
+    const next = await loadAccount(client, { loadMembership: claim });
     if (stopped || thisLoad !== loadNumber) {
       return;
     }
     account = next;
     loading = false;
+    if (ADMITTED_STATES.has(account.state)) {
+      retireInviteToken();
+    }
     render();
   }
 
@@ -458,13 +510,15 @@ export function renderNav(nav, route, account) {
 /* ------------------------------------------------------------------------- */
 
 /*
- * Each view's render function gets { doc, client, account, route, retry, onLeave }
- * and returns one element marked with data-view. Views drawn after the visitor is
- * known also get { callbackError, inviteToken, baseUrl } for signing in
- * (takeSignInContext in startApp). Text always goes in as text nodes, never as
- * HTML (util.js's createElement). onLeave(callback) runs the callback when the
- * view is replaced or the app stops: use it to stop anything that would outlive
- * the page, such as an infinite scroll.
+ * Each view's render function gets { doc, client, account, route, retry, onLeave,
+ * logOut } and returns one element marked with data-view. logOut() does what the
+ * header's Log out button does. Views drawn after the visitor is known also get
+ * { callbackError, inviteToken, baseUrl } for signing in (takeSignInContext in
+ * startApp); inviteToken is the address's, or the one saved before sign-in.
+ * Text always goes in as text nodes, never as HTML (util.js's createElement).
+ * onLeave(callback) runs the callback when the view is replaced or the app
+ * stops: use it to stop anything that would outlive the page, such as an
+ * infinite scroll.
  *
  * Most are placeholders until their issue lands. To take one over, import the
  * feature module's render function and put it in VIEWS in place of the
@@ -485,36 +539,45 @@ function renderLoading({ doc }) {
   return create(doc, 'p', { class: 'app-status', role: 'status', 'data-view': VIEW.LOADING }, 'Loading…');
 }
 
-function renderRegistration({ doc }) {
-  return create(
-    doc,
-    'section',
-    { class: 'app-message', 'data-view': VIEW.REGISTRATION },
-    pageHeading(doc, `Welcome to ${SITE_NAME}`),
-    placeholder(doc, 'the registration form: name, RSVP and country', 'ISSUE-012')
-  );
-}
-
-function renderNotInvited({ doc, account }) {
+/**
+ * Signed in, but not let in: never invited, an invite link that didn't work,
+ * or removed by the host. Says which, and offers Log out, so the visitor can
+ * sign in with another address. The session stays until they do: Row Level
+ * Security gives it nothing, and if the host invites them meanwhile, a reload
+ * lets them in.
+ */
+function renderNotInvited({ doc, account, inviteToken, logOut }) {
   const reason = account.state;
   const view = create(doc, 'section', { class: 'app-message', 'data-view': VIEW.NOT_INVITED, 'data-reason': reason });
+  const logOutButton = create(doc, 'button', { type: 'button', class: 'app-message-button' }, 'Log out');
+  logOutButton.addEventListener('click', () => {
+    logOutButton.disabled = true;
+    logOut();
+  });
 
   if (reason === ACCOUNT.DEACTIVATED) {
     view.append(
       pageHeading(doc, 'This account has been deactivated'),
-      create(doc, 'p', {}, `The host has removed this account from ${SITE_NAME}. If you think that's a mistake, get in touch with them.`)
+      create(doc, 'p', {}, `The host has removed this account from ${SITE_NAME}. If you think that's a mistake, get in touch with them.`),
+      logOutButton
     );
     return view;
   }
 
   const email = account.session?.user?.email;
+  const who = email ? 'that address' : 'this account';
+  const notInvited = inviteToken
+    ? // A token was claimed with, so the link is what failed (005_membership.sql says why it can).
+      `The invite link you used has been used up, cancelled, or is from an earlier year, and ${who} has no invitation of its own.`
+    : `${SITE_NAME} is invitation-only, and ${who} hasn't been invited.`;
   const signedInAs = email
-    ? create(doc, 'p', {}, "You're signed in as ", create(doc, 'strong', {}, email), `, but ${SITE_NAME} is invitation-only and that address hasn't been invited.`)
-    : create(doc, 'p', {}, `You're signed in, but ${SITE_NAME} is invitation-only and this account hasn't been invited.`);
+    ? create(doc, 'p', {}, "You're signed in as ", create(doc, 'strong', {}, email), `. ${notInvited}`)
+    : create(doc, 'p', {}, `You're signed in. ${notInvited}`);
   view.append(
     pageHeading(doc, "You're not on the guest list"),
     signedInAs,
-    create(doc, 'p', {}, 'If your invitation went to a different address, log out and sign in with that one. Otherwise, ask the host for an invitation.')
+    create(doc, 'p', {}, 'If your invitation went to a different address, log out and sign in with that one. Otherwise, ask the host for a new invitation.'),
+    logOutButton
   );
   return view;
 }
@@ -567,7 +630,7 @@ function memberPage(view, heading, what, issue) {
 const VIEWS = Object.freeze({
   [VIEW.LOADING]: { title: null, memberLayout: false, render: renderLoading },
   [VIEW.LANDING]: { title: null, memberLayout: false, render: renderLanding }, // landing.js (ISSUE-010)
-  [VIEW.REGISTRATION]: { title: 'Welcome', memberLayout: false, render: renderRegistration },
+  [VIEW.REGISTRATION]: { title: 'Welcome', memberLayout: false, render: renderRegistration }, // registration.js (ISSUE-012)
   [VIEW.NOT_INVITED]: { title: 'Not invited', memberLayout: false, render: renderNotInvited },
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },

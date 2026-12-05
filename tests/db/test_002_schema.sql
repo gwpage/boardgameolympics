@@ -90,12 +90,13 @@ $$;
 
 -- -----------------------------------------------------------------------------
 -- [tables] All six tables exist with exactly the expected columns, and RLS is on.
+-- users.registered_at comes from 005_membership.sql (ISSUE-012, ADR-031).
 -- -----------------------------------------------------------------------------
 do $$
 declare
   expected constant jsonb := jsonb_build_object(
     'users', jsonb_build_array('id', 'auth_user_id', 'name', 'email', 'country', 'flag_url', 'rsvp', 'role',
-                               'is_active', 'deactivated_at', 'invitation_id', 'created_at'),
+                               'is_active', 'deactivated_at', 'invitation_id', 'created_at', 'registered_at'),
     'invitations', jsonb_build_array('id', 'type', 'email', 'token', 'status', 'max_uses', 'use_count',
                                      'event_year', 'created_at', 'accepted_at', 'revoked_at'),
     'messages', jsonb_build_array('id', 'user_id', 'text', 'event_year', 'created_at'),

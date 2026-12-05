@@ -12,6 +12,8 @@
  *   ISSUE-011). Nothing else: no feed, no messages, no member data.
  *   After a failed sign-in (an expired magic link, say), the options start
  *   open with the reason, so the visitor can try again straight away.
+ *   A visitor who came from an invite link (ISSUE-012) finds them open too,
+ *   with a line saying they've been invited.
  *
  * THE DATE
  *   Signed-out visitors can't read any table. The one thing they can call is
@@ -53,6 +55,9 @@ const PUBLIC_EVENT_INFO_RPC = 'get_public_event_info';
 
 /** id of the login options panel the button opens. */
 const LOGIN_OPTIONS_ID = 'login-options';
+
+/** Shown above the login options to a visitor with an invite token (ISSUE-012). */
+export const INVITED_NOTE = "You've been invited! Sign in below to accept, and you'll be asked a couple of questions to finish joining.";
 
 /**
  * The landing page's words. See PLACEHOLDER COPY in the header.
@@ -106,7 +111,7 @@ export async function loadPublicEventDate(client) {
  * @param {Document} context.doc
  * @param {object} context.client  The Supabase client.
  * @param {object|null} [context.callbackError]  A failed sign-in from the URL: opens the login options with the reason.
- * @param {string|null} [context.inviteToken]  The invite token from ?invite=, carried through sign-in.
+ * @param {string|null} [context.inviteToken]  The invite token, carried through sign-in. Opens the login options with a note.
  * @param {string} [context.baseUrl]  Where sign-ins come back to (default: this page).
  * @returns {HTMLElement}  A <section data-view="landing">.
  */
@@ -153,16 +158,16 @@ function copyElement(doc, tag, name, attributes) {
 /**
  * The "Log in or register" button and the panel it opens: a disclosure, so
  * the options appear right below it and the button says whether they're open.
- * It starts open when there's a failed sign-in to explain.
+ * It starts open when there's a failed sign-in to explain, or an invitation
+ * to accept.
  */
 function renderLogin(doc, { client, callbackError, inviteToken, baseUrl }) {
-  const startOpen = Boolean(callbackError);
-  const options = create(
-    doc,
-    'div',
-    { id: LOGIN_OPTIONS_ID, class: 'login-options', hidden: !startOpen },
-    renderLoginOptions({ doc, client, inviteToken, baseUrl, callbackError })
-  );
+  const startOpen = Boolean(callbackError || inviteToken);
+  const panel = [renderLoginOptions({ doc, client, inviteToken, baseUrl, callbackError })];
+  if (inviteToken) {
+    panel.unshift(create(doc, 'p', { class: 'landing-invited' }, INVITED_NOTE));
+  }
+  const options = create(doc, 'div', { id: LOGIN_OPTIONS_ID, class: 'login-options', hidden: !startOpen }, ...panel);
   const button = create(
     doc,
     'button',

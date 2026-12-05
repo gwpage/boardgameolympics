@@ -153,6 +153,7 @@ describe('rules: in the app', () => {
       nav: document.createElement('nav'),
       logoutButton: document.createElement('button'),
       doc,
+      storage: null, // storage: null keeps the test page's own localStorage out of it (the invite token store, ISSUE-012).
       win: {
         location: { hash: '#/rules', pathname: '/public/', search: '', href: 'https://bgo.example/public/#/rules' },
         history: { state: null, replaceState() {} },

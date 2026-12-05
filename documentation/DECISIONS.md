@@ -517,7 +517,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
     | member | the page for the route; a non-admin on `#/admin` is sent to `#/` |
 
     Any other state or role throws a `TypeError`: it's a bug, not something to guess about. Known routes are left in the address bar for non-members, so a logged-out visitor's `#/rules` is still there after they sign in.
-  - **Membership until ISSUE-012**: `loadMembership()` calls `current_member_id()` and, if that returns an id, reads `id, name, role` from `users`. No id means "not invited". A failed call means "unavailable", never "not invited". ISSUE-012 swaps in its claim through the same `{ state, profile }` shape; `startApp()` accepts the loader as an option, which is how the tests drive registration and deactivated.
+  - **Membership until ISSUE-012**: `loadMembership()` calls `current_member_id()` and, if that returns an id, reads `id, name, role` from `users`. No id means "not invited". A failed call means "unavailable", never "not invited". ISSUE-012 swaps in its claim through the same `{ state, profile }` shape; `startApp()` accepts the loader as an option, which is how the tests drive registration and deactivated. (Amended 2026-12-05: ISSUE-012 did, and `loadMembership()` is now the `claim_membership` call, ADR-031.)
   - **Member pages share one layout**: a sidebar slot (ISSUE-013) beside the page on wide screens and above it on narrow ones. It's built once; navigating swaps only the page, moves focus to its `<h1>` (`tabindex="-1"`), and sets `<title>` ("Rules · Board Game Olympics"). The first load doesn't move focus.
   - **The header stays static** in `index.html` (ADR-020): logo (the 57 KB small one; `logo.png` is 2.4 MB), `<nav id="site-nav">` and `<button id="logout-button">`, both shipped `hidden`. The nav (Home, Rules, Profile, plus Admin for the admin, with `aria-current="page"`) shows only for members. Log out shows for anyone with a session, including the not-invited view.
   - **Changes after start-up**: `hashchange` re-renders from the account already loaded. Auth events are watched from after the first view: `SIGNED_OUT`, or `SIGNED_IN` for a different person, reloads the account; everything else is ignored. supabase-js warns that calling it from inside its event callback can deadlock, so the reload runs on the next tick. Each load is numbered and a stale one is dropped, so the newest state always wins. While loading, the nav and Log out are hidden and `hashchange` draws nothing.
@@ -525,7 +525,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **Guards are convenience only.** Comments in both files say so: Row Level Security and the admin-only database functions (ADR-015, ADR-017) are what protect data.
 - **Consequences:**
   - Any route can be reloaded or bookmarked, with no server configuration. URLs carry a `#/`.
-  - Until ISSUE-012, nobody can get past "not on the guest list" by signing in, because nothing links an auth account to a profile. To see member pages on dev before then, link a profile by hand in the SQL Editor (`update users set auth_user_id = '<auth uid>' where email = '<you>'`).
+  - Until ISSUE-012, nobody can get past "not on the guest list" by signing in, because nothing links an auth account to a profile. To see member pages on dev before then, link a profile by hand in the SQL Editor (`update users set auth_user_id = '<auth uid>' where email = '<you>'`). (Amended 2026-12-05: no longer needed. Signing in with a profile's address links it, ADR-031.)
   - Every page load makes two small database calls for a signed-in visitor (the membership RPC and the profile row). ISSUE-012's claim replaces them with one.
   - A signed-in visitor who goes offline with an expired session sees "Can't reach" rather than the landing page. Logged-out visitors never hit the network on load.
   - Logging out on one device leaves the person signed in on their others. They can sign out there too; no "sign out everywhere" button is planned.
@@ -678,3 +678,52 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - ISSUE-033's proposed proxy becomes a Worker script (`main`, with `assets.run_worker_first` covering `/api/*`) instead of a Pages Function. Its upstream URL becomes a runtime variable rather than a build variable. Only requests that run the script count toward the Free plan's 100,000 requests a day.
   - SPEC's "No Cloudflare Workers" principle now means no Worker *code*. The site is technically a Worker, but runs none.
   - ADR-029 belongs to ISSUE-022.
+
+---
+
+## [ADR-031] Membership: one claim after every sign-in, `registered_at`, and the invite token kept through sign-in
+- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Context:**
+  - Anyone can make a Supabase Auth account. OAuth always creates one, and anyone can call the Auth API directly (ADR-025). So invitation-only access has to be enforced after sign-in, where an account turns into a member.
+  - Members can't do that themselves. `authenticated` has no INSERT on `users`, can't write `auth_user_id` or `invitation_id`, and can't change `invitations.use_count` (ADR-015).
+  - There are four ways in: an existing profile, a profile made before its owner ever signed in (seed data, or the admin), an email invitation, and a shareable link. The spec calls the first visit "registration": name, RSVP, optional country (§ Required Fields, § RSVP Flow).
+  - ISSUE-012 as written created the profile at sign-in and showed the form once. A guest who closed the tab or reloaded before submitting would skip the form for good. The Boss chose to track it instead (2026-12-05).
+  - Sign-in leaves the site and must come back carrying `?invite=<token>`. If the project's redirect URLs are wrong, Supabase sends the visitor to the Site URL, and the token is lost.
+- **Decision:**
+  - **`claim_membership(invite_token)`, called after every sign-in** (`db/migrations/005_membership.sql`). It's `SECURITY DEFINER` with an empty `search_path`, and only `authenticated` may call it. It returns one row, `(outcome, id, name, role, registered)`. It tries, in order:
+    1. the profile linked to this sign-in → `existing`, or `deactivated` if the admin removed it;
+    2. a profile with the same address, ignoring case → `linked` (and linked now), or `deactivated`;
+    3. a pending email invitation to that address, this year → `created`;
+    4. a pending **link** invitation with that token, this year → `created`;
+    5. otherwise → `not_invited`, with nothing created or changed.
+  - **It's safe to call on every page load.** Claiming again returns `existing` and changes nothing, so the app needs no "first sign-in" logic.
+  - **Rules that keep it safe:**
+    - Steps 2–4 trust the address. That trust rests on **Confirm email** staying on (SETUP_SUPABASE.md Step 4): then Supabase never gives an unconfirmed address a session. With it off, Supabase confirms every new address without checking, and anyone could sign up under a seeded guest's address, with a password through the Auth API, and be linked to that guest's profile. The function also requires `email_confirmed_at`, as a backstop.
+    - A deactivated profile wins over any invitation. Re-admitting someone is the admin's call (reactivation, ISSUE-024), not a new invitation's.
+    - An email invitation is for its address only. Its token, used by someone signed in with another address, does nothing, because step 4 only accepts `type = 'link'`.
+    - A profile already linked to another account is never handed over: `not_invited`. That can only happen if an address changed in Auth after linking.
+    - `not_invited` and `deactivated` carry no id, name or role, so a refusal reveals nothing about anyone's profile.
+    - Invitations are locked (`FOR UPDATE`) while they're used, so two people on a one-use link at the same moment can't both get in. A per-account advisory lock stops two tabs from both creating a profile.
+    - Acceptance increments `use_count`, sets `accepted_at` on first use and `status = 'accepted'` when uses run out, and records `users.invitation_id`.
+  - **A new profile's name** is the provider's `full_name`, else its `name`, else the address's local part. It's trimmed and cut to 100 characters, because the metadata is whatever the provider, or the person, put there. The form shows it for the guest to correct.
+  - **`users.registered_at`**: when the owner sent the registration form.
+    - It's null only for a profile that `claim_membership` created and whose owner hasn't sent the form. The app shows the form until it's set, even after a reload.
+    - It defaults to `now()`, so seeded and admin-created profiles count as registered. A linked seeded profile goes straight to the dashboard.
+    - Existing rows were backfilled from `created_at`, but only when the column was first added. On a re-run, a null `registered_at` means "hasn't sent the form" and stays null.
+    - Members can't read or write it. The admin sees it through `admin_list_users()`, which returns every column.
+  - **`complete_registration(name, rsvp, country)`** saves the form to the caller's own profile and stamps `registered_at` the first time. RSVP must be `attending` or `not_attending`, because that choice is the form's point (22023 otherwise). Name and country are trimmed, and a blank country is null. The table's checks refuse a blank name or anything over 100 characters (23514). Non-members get 42501.
+  - **The invite token is kept through sign-in** (`public/js/registration.js`):
+    - At start-up a well-formed `?invite=` token is saved in localStorage as `{ token, savedAt }`.
+    - The claim uses the address's token, otherwise one saved within the last day.
+    - Once a claim lets the visitor in, the saved copy is forgotten and the token is removed from the address bar, so a copied address can't pass a multi-use link on. After a refused claim both stay, for signing in with another address.
+    - The day limit is for shared computers: otherwise the next person to sign in there would claim the token.
+  - **The not-invited view gets Log out and keeps the session.** It says when an invite link is what failed. RLS gives the session nothing, and if the host invites the person meanwhile, a reload lets them in.
+- **Consequences:**
+  - One RPC and one column decide membership. The app's `loadMembership(client, session, { inviteToken })` keeps ADR-023's contract.
+  - Seed data and admin-created profiles (ISSUE-024) need nothing special: the owner signs in with that address and is linked. A seeded guest's first sign-in must be by Google or Facebook, or through an invite link, because new magic-link accounts need a token (ADR-025).
+  - "Registered" for the admin's lists (ISSUE-021's non-responders, ISSUE-024's registered date) can be read from `registered_at`.
+  - Start New Year (ISSUE-028) resets RSVPs, not `registered_at`. Returning guests don't see the form again; they change their RSVP on their profile.
+  - A deactivated person can't be re-invited by email: their profile still holds the address, and step 2 answers `deactivated`. Reactivation is the way back.
+  - **Confirm email** is now a security setting, not just an email preference. SETUP_SUPABASE.md Step 4 says so next to it.
+  - ISSUE-033's ad-blocker check moves to the claim call. supabase-js returns the HTTP status next to the error, and a 401 with 42501 still means the token never arrived.

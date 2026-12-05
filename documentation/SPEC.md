@@ -163,10 +163,11 @@ The admin panel should have a dedicated section for sending bulk emails. All sen
 
 These are the logical models. The database implements them in `db/migrations/001_schema.sql` with snake_case names (`flagUrl` → `flag_url`). It adds a few fields the features below imply:
 - `users.auth_user_id`, `is_active`, `deactivated_at` and `invitation_id`;
+- `users.registered_at`: when the person sent the registration form, so it keeps appearing until they do (`005_membership.sql`);
 - `event_year` on messages, country claims and invitations;
 - `max_uses`, `use_count`, `revoked_at` and a `revoked` status on invitations.
 
-The reasons are in [ADR-007 – ADR-011](./DECISIONS.md), and the field limits are in the migration's header.
+The reasons are in [ADR-007 – ADR-011](./DECISIONS.md) and [ADR-031](./DECISIONS.md), and the field limits are in the migration's header. Who gets in after signing in, and how an invitation is accepted, is the `claim_membership` function (ADR-031).
 
 ### Users
 

@@ -7,13 +7,13 @@ The automated tests (`tests/js/test_011_auth.js`) check everything up to the mom
 1. Dev's **Authentication → URL Configuration** matches SETUP_SUPABASE.md § Configure Redirect URLs: Site URL `http://localhost:8000/public/`, Redirect URLs `http://localhost:8000/**` and `http://127.0.0.1:8000/**`.
 2. `public/config.js` points at dev. From the repo root: `python3 -m http.server 8000`.
 3. Use a private (incognito) window, so no old session gets in the way. Keep DevTools open: **Application → Cookies → http://localhost:8000**, and the **Console**.
-4. An invite token to test with. Until ISSUE-012 checks tokens against real invitations, any 64 lowercase hex characters will do:
+4. An invite token to test with. For sign-in itself, any 64 lowercase hex characters will do. (A real invitation's token is only needed to join: [`test_012_registration.md`](./test_012_registration.md).)
    ```
    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
    ```
    The test link is `http://localhost:8000/public/?invite=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`.
 
-Until ISSUE-012, a successful sign-in ends on "You're not on the guest list" (or on the dashboard, if your profile is linked by hand: README § App shell and routing). Either way, **Log out** in the header means you're signed in.
+A successful sign-in ends on the dashboard if your address has a profile on dev, and on "You're not on the guest list" otherwise (ISSUE-012). Either way, **Log out** in the header means you're signed in.
 
 ## Checklist
 
