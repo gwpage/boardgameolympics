@@ -1078,7 +1078,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
   - `tests/db/run_local.sh`: PASS 5/5, with every migration applied twice. 12 deliberate breaks to the view were all caught.
   - `tests/run.sh`: PASS 245/245 (17 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 15 deliberate breaks to `feed.js`, `app.js` and `styles.css`: the first run caught 14. The miss (the query's own error not logged) is now tested.
   - Checked by eye at 360 px and on desktop against a fake client.
-- **Pending dev acceptance (Boss):** apply `004_activity_feed.sql` on dev, then run `tests/db/test_018_activity_feed.sql` there. Local Postgres only imitates Supabase.
+- **Dev acceptance: done.** The Boss applied `004_activity_feed.sql` on dev and ran `tests/db/test_018_activity_feed.sql` there (confirmed 2026-12-05, after PR #17 merged).
 
 ---
 
