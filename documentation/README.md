@@ -228,6 +228,13 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 **Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave, logOut }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. `logOut()` does what the header's Log out button does. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
+**Filling in an admin panel.** `public/js/admin.js` (ISSUE-020, ADR-034) draws `#/admin`: links to six panels, then the open one. The panels are Invitations, Users, Theme, Emails, Messages and New Year, at `#/admin/invitations`, `/users`, `/theme`, `/emails`, `/messages` and `/new-year`; `#/admin` alone opens Invitations. Each panel is an entry in `ADMIN_PANELS` whose `render` starts as a placeholder naming its issue (021 to 028). To take one over, replace that `render` with your function.
+- It gets the view context above, plus `subpath`: what follows the panel's key, so `#/admin/users/42` gives `['42']`.
+- It returns the panel's content. The shell adds the card and the panel's heading, so don't add another.
+- Only the open panel is drawn, so load data in `render`, and use `onLeave` to stop anything that would outlive it. Switching panels redraws the page, and anything typed is lost.
+- If `render` throws, the panel says it couldn't be shown and the console has the error. A failed query is yours to show.
+- Hiding the page from members is convenience only. Every write a panel makes must be refused by the database for a non-admin.
+
 **Seeing member pages on dev.** Sign in with the address of a profile that already exists on dev, such as the seeded admin. `claim_membership` links your account to it on that first sign-in (see [Joining](#joining-invitations-and-registration)).
 
 ---

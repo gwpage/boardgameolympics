@@ -727,3 +727,32 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A deactivated person can't be re-invited by email: their profile still holds the address, and step 2 answers `deactivated`. Reactivation is the way back.
   - **Confirm email** is now a security setting, not just an email preference. SETUP_SUPABASE.md Step 4 says so next to it.
   - ISSUE-033's ad-blocker check moves to the claim call. supabase-js returns the HTTP status next to the error, and a 401 with 42501 still means the token never arrived.
+
+---
+
+## [ADR-034] Admin panel shell: one link and one address per panel, only the open panel drawn
+- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Context:** ISSUE-020 builds the admin page that ISSUE-021 to ISSUE-028 fill in, panel by panel. The router (ADR-023) already sends `#/admin/<panel>` to the admin view, with the part after `#/admin` in `route.subpath`, and leaves unknown panel names to `admin.js`. Several things needed settling:
+  - how the admin switches panels;
+  - what loads when;
+  - what an address naming no panel shows;
+  - how later issues plug their panels in without touching each other's.
+
+  Views get no access to the address bar. `app.js` and `router.js` own it, and the tests drive the app with a fake `window`.
+- **Decision:**
+  - **Panels, in order:** Invitations, Users, Theme, Emails, Messages and New Year, at `#/admin/invitations`, `/users`, `/theme`, `/emails`, `/messages` and `/new-year`. `#/admin` on its own opens the first, Invitations, which is what the host needs most in the weeks before the event. The keys are lowercase, with `-` between words, and must match exactly.
+  - **The panel links are ordinary links in a labelled `<nav>`, not ARIA tabs.** Each panel has its own address, so it can be bookmarked and the Back button works. Following a link changes the hash, and `app.js` redraws the admin view, as for any page change. Focus moves to the "Admin" heading, and the open panel's link carries `aria-current="page"`, like the header nav.
+  - **Only the open panel is drawn.** A panel loads its data when it's opened, not when the admin page is. Switching panels discards the old panel, including any half-filled form, just as leaving a page does.
+  - **An unknown panel name** shows "No such admin section" with the links, and the address is left alone. Correcting it would need access to the address bar, which views don't get. The name isn't repeated on the page, because it came from the address bar.
+  - **The panel table, `ADMIN_PANELS`**, holds each panel's key, label and render function, much as `app.js`'s `VIEWS` holds the views. Each starts as a placeholder naming the issue that builds it. Taking a panel over means replacing its `render`.
+    - The render function gets the view context plus `subpath`, which is what follows the panel's key, so `#/admin/users/42` gives `['42']`.
+    - It returns the panel's content. The shell draws the card and the panel's `<h2>`.
+    - A render function that throws is caught. The panel says it couldn't be shown, the error goes to the console, and the links to the other panels keep working.
+  - **The client guard is convenience only.** `admin.js`'s header says so: Row Level Security, column grants and the admin-only database functions are what stop a non-admin (ADR-015, ADR-017).
+- **Consequences:**
+  - Each panel issue touches only its own entry in `ADMIN_PANELS`, plus its own code, so 021 to 028 can land in any order.
+  - A panel that wants its own sub-pages, such as a user's edit page under Users, gets them from `subpath` with no router change.
+  - Unsaved input is lost on a panel switch. If a panel holds a lot of typing (ISSUE-027's edited email, say), it should warn or keep a draft itself.
+  - The address shows the panel, but `<title>` stays "Admin · Board Game Olympics" for every panel, because `app.js` sets it from the view.
+  - The "Admin" heading gets focus after a panel switch, not the panel's own heading. That's consistent with every other page. ISSUE-029's accessibility pass can revisit it.
