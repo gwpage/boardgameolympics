@@ -1009,7 +1009,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
 ## [ISSUE-016] Message board
 
 - **Type:** Feature
-- **Status:** In Progress
+- **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_016_messages.md` on dev)
 - **Branch:** `issue/016-message-board`
 - **Spec Reference:** SPEC.md § Message Board
 - **PR:** —
@@ -1018,24 +1018,28 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
 Post and read plain-text messages, newest first, with infinite scroll.
 
 ### Acceptance Criteria
-- [ ] A compose box with a live character counter. Posts must be 1–1000 characters, and Post is disabled when the text is invalid.
-- [ ] A new post appears at the top without a reload.
-- [ ] Each message shows avatar, name, timestamp (relative, with full date on hover), and text. Text is plain, escaped, and keeps line breaks.
-- [ ] Infinite scroll in batches of 20 with keyset pagination, current event year only.
-- [ ] Empty and error states.
+- [x] A compose box with a live character counter. Posts must be 1–1000 characters, and Post is disabled when the text is invalid.
+- [x] A new post appears at the top without a reload.
+- [x] Each message shows avatar, name, timestamp (relative, with full date on hover), and text. Text is plain, escaped, and keeps line breaks.
+- [x] Infinite scroll in batches of 20 with keyset pagination, current event year only.
+- [x] Empty and error states.
 
 ### Tests
-- **Test file(s):** `tests/js/test_016_messages.js`
-- [ ] `validateMessage`: whitespace-only fails; 1000 characters passes; 1001 fails.
-- [ ] 1000 emoji pass. Characters are counted by code point to match Postgres `char_length`, not by JS `.length`.
-- [ ] `renderMessage` escapes `<script>` and `<img onerror>`, and preserves newlines.
-- [ ] Renders author name, avatar (flag or default), and relative time.
-- [ ] The query uses a `(created_at, id)` cursor, limit 20, filtered to the current year.
-- [ ] Posting prepends the new message without a reload.
+- **Test file(s):** `tests/js/test_016_messages.js`, `tests/manual/test_016_messages.md`; `tests/js/test_009_router.js` and `tests/js/test_018_feed.js` updated
+- [x] `validateMessage`: whitespace-only fails; 1000 characters passes; 1001 fails.
+- [x] 1000 emoji pass. Characters are counted by code point to match Postgres `char_length`, not by JS `.length`.
+- [x] `renderMessage` escapes `<script>` and `<img onerror>`, and preserves newlines.
+- [x] Renders author name, avatar (flag or default), and relative time.
+- [x] The query uses a `(created_at, id)` cursor, limit 20, filtered to the current year.
+- [x] Posting prepends the new message without a reload.
+- [x] Added: spaces and line breaks around a message are dropped and not counted; a removed author is "Former member"; the year is asked for once, and a failed year or page shows Try again, which recovers; the counter ("1,001 / 1,000: 1 too many"), `aria-invalid` and Post's disabled state follow typing; the insert sends only `user_id` and the trimmed text; a failed post keeps the text, says why and logs Supabase's error; a double press sends one insert; a post during the first load shows once; the first post clears "No messages yet"; leaving the page or stopping the app stops the board; with the real stylesheet, line breaks show and nothing is wider than a 360 px phone.
+- [ ] Manual (Boss, on dev): `tests/manual/test_016_messages.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/messages.js` compose, list, and pagination
+- [x] Write tests
+- [x] `public/js/messages.js` compose, list, and pagination
+- [x] Styles, README § Message board, ADR-033, manual checklist
+- [ ] Run `tests/manual/test_016_messages.md` on dev (Boss)
 
 ### Notes
 - Depends on: 008, 012.
@@ -1046,6 +1050,19 @@ Post and read plain-text messages, newest first, with infinite scroll.
   - Pass rows on exactly as Supabase returns them. The cursor needs the raw `created_at` string, which has microseconds.
   - If the board was empty, the sentinel shows the empty text. When the first post is prepended, clear it with `sentinel.replaceChildren()`, or hide it with CSS (`.scroll-status[data-state="done"]` after a non-empty list).
 - From ISSUE-009 (ADR-023): the board goes in the `#message-board` section that `renderHome()` in `app.js` draws (replace its placeholder). ISSUE-018 added the teardown hook: call `onLeave(() => scroller.destroy())`, with `onLeave` from the view's context, so the observer doesn't outlive the page. Pass `onLeave` on from `renderHome()` as it does for the feed.
+- As built (ADR-033):
+  - `public/js/messages.js` exports `renderBoard(context)`, `renderMessage(doc, message, now)`, `validateMessage(text)`, `MAX_MESSAGE_LENGTH`, `MESSAGE_ERROR` and `BOARD_TEXT`. `renderHome()` now takes `account` and passes `{ doc, client, account, onLeave }` to `renderBoard`.
+  - Query: `messages` → `id,text,created_at,author:users(id,name,flag_url)`, `event_year=eq.<year>`, then `applyKeysetPage`. The year is `rpc('current_event_year')`, once per visit to the dashboard. No migration: the grants and policies from 002 already allow all of it.
+  - Insert: `{ user_id: account.profile.id, text }`, then `.select(<the same columns>).single()`; the returned row is prepended. Ids on the page are tracked, so a first page that arrives after a quick post doesn't repeat it.
+  - Counting: code points of the trimmed text, which is also what's saved. No `maxlength`, because it counts UTF-16 units.
+  - The board grows with the page (viewport scroll root); the feed keeps its own box. Text keeps line breaks with `white-space: pre-wrap`. Post and the error line reuse `.login-submit` and `.login-feedback`.
+  - The counter is tied to the box with `aria-describedby` but isn't a live region, which would speak on every keystroke. Over the limit the box gets `aria-invalid` and the counter a red bar and "N too many".
+  - `test_009`'s fake answers `current_event_year` with 2025, and `test_018`'s fake gained `rpc` and `eq` and answers other tables with an empty list. `test_018`'s observer stub counts only the feed's observer (the one with its own root). Their checks are unchanged.
+- Results:
+  - `tests/run.sh`: PASS 398/398 (27 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
+  - 20 deliberate breaks to `messages.js`, `app.js` and `styles.css` (UTF-16 counting, no trimming, no year filter, no de-duplication, the empty text left, the new post appended, an extra insert column, no double-press guard, the box not cleared, the failure not logged, no `onLeave`, text set as HTML, Post enabled when invalid, the year asked every page, a `maxlength`, no "Former member", the account not passed, no `pre-wrap`, no wrapping, a short Post button): all 20 caught.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: messages, line breaks, a long word, "Former member", the over-limit counter, a failed post and the empty board.
+
 ---
 
 ## [ISSUE-017] Meeple likes
@@ -1081,6 +1098,7 @@ A meeple "like" toggle on each message, with a count and a list of who liked it.
 ### Notes
 - Depends on: 016.
 - From ISSUE-003: inserts send only `message_id` and `user_id`. Likes are readable and addable only on current-year messages. Counts include likes from removed users, whose names aren't readable, so "who liked it" should list the names it can see plus e.g. "+1 former member".
+- From ISSUE-016 (ADR-033): put the meeple button inside `renderMessage()`'s `.board-body`, after `.board-text`; each message is an `li.board-message[data-message-id]`. Add the likes to `MESSAGE_COLUMNS` in `messages.js` (for example `likes:message_likes(user_id,liker:users(name))`). The list and the post's insert share that column list, so a new post comes back with `likes: []` and renders the same way. The board only re-renders on load, so a toggle updates its button in place. `renderBoard` has `account`, so `account.profile.id` says which likes are the viewer's.
 
 ---
 
@@ -1463,6 +1481,7 @@ The admin can delete any message, from the board or from the admin panel.
 
 ### Notes
 - Depends on: 016, 018, 020.
+- From ISSUE-016 (ADR-033): on the board, add the delete control inside `renderMessage()`'s `.board-body` when `account.profile.role` is `admin`; `renderBoard` has `account`, so pass the role down. Each message is an `li.board-message[data-message-id]`; after a delete, remove it. If it was the last one, the board shows nothing rather than "No messages yet" until the next load, which is fine.
 
 ---
 
@@ -1541,6 +1560,7 @@ One admin action that archives the past year and resets the site for the next ev
 
 ### Notes
 - Depends on: 016, 018, 021.
+- From ISSUE-016: the board asks `current_event_year()` once per visit to the dashboard. A member with it open during the reset keeps seeing last year's list until they reload; RLS returns nothing more for the old year, and anything they post goes into the new year.
 - Browsing archived years is out of scope (SPEC § Yearly Lifecycle).
 - From ISSUE-003: the admin can insert the new year's `event_settings` row and clear profiles directly, but those are separate requests that can half-fail. Prefer one `SECURITY DEFINER`, admin-checked RPC that does it all in one transaction.
 - From ISSUE-004: old flag files stay in each member's folder after the reset. The folder policies still let that member, or the admin, delete them, so the archive of flag files is best-effort, not protected. ISSUE-015's "delete the previous file" step won't touch them, because `flag_url` is null after the reset.
