@@ -286,7 +286,7 @@ This small Edge Function sends email invitations ([ADR-002](./DECISIONS.md), [AD
 
 **To update the function later**, change `index.ts` in the repo, run `tests/run.sh`, then paste the file into the function's code editor and click **Deploy updates**. The dashboard keeps no history, so the repo copy is the only one.
 
-**Check it (dev only).** `tests/deploy/test_022_invite_function.sh` checks that the function turns away everyone it should. It sends no email. It needs the access tokens of two people signed in on dev: one linked member who isn't the admin, and the admin. (Until ISSUE-012, link their profiles by hand: [README § App shell and routing](./README.md#app-shell-and-routing).) Use one terminal window throughout, because the tokens only exist in the window where you enter them. For each person in turn:
+**Check it (dev only).** `tests/deploy/test_022_invite_function.sh` checks that the function turns away everyone it should. It sends no email. It needs the access tokens of two people signed in on dev: one linked member who isn't the admin, and the admin. (Until ISSUE-012, link their profiles by hand: [README § App shell and routing](./README.md#app-shell-and-routing).) Use one terminal window throughout, because the tokens only exist in the window where you load them. For each person in turn:
 
 1. Sign in on the local site. Use a second browser or a private window for the second person.
 2. Open DevTools → **Console** and run this, which copies the access token:
@@ -295,21 +295,23 @@ This small Edge Function sends email invitations ([ADR-002](./DECISIONS.md), [AD
      .filter((c) => /^sb-.*-auth-token/.test(c)).sort()
      .map((c) => c.slice(c.indexOf('=') + 1)).join(''))).access_token)
    ```
-3. In the terminal, run that person's line from the two below (the member's for the member, the admin's for the admin). It asks for the token: paste it (⌘V) and press Return. The token doesn't show as you paste, and it stays out of your shell history. Works in zsh (the Mac's default) and bash.
+3. Straight away, before you copy anything else, run that person's line in the terminal. It takes the token from the clipboard (`pbpaste`, built into macOS), so the token never appears on screen or in your shell history.
    ```sh
-   printf 'Member token: '; read -rs MEMBER_JWT; echo
-   printf 'Admin token: '; read -rs ADMIN_JWT; echo
+   export MEMBER_JWT="$(pbpaste)"   # just after copying the member's token
+   export ADMIN_JWT="$(pbpaste)"    # just after copying the admin's token
    ```
 
-Then, in the same window, check that both tokens went in and run the script:
+**Don't paste a token into the terminal.** A token is usually longer than 1,023 characters, which is all macOS accepts on one line of terminal input. Past that, Return does nothing and the terminal seems frozen. Press Ctrl-C to get out. Pasted onto a command line instead, it ends up in your shell history, and zsh may say `export: not valid in this context`.
+
+Then, in the same window, clear the clipboard, check both tokens, and run the script:
 
 ```sh
-export MEMBER_JWT ADMIN_JWT
-echo "member token: ${#MEMBER_JWT} characters, admin token: ${#ADMIN_JWT}"
+pbcopy < /dev/null
+echo "member: ${#MEMBER_JWT} characters, starts ${MEMBER_JWT:0:3}; admin: ${#ADMIN_JWT} characters, starts ${ADMIN_JWT:0:3}"
 tests/deploy/test_022_invite_function.sh
 ```
 
-The `echo` prints only the lengths, never the tokens. Both should be in the hundreds. A `0` means that token didn't go in, so run its line again. Paste a token only at its prompt, never onto a command line. On a command line, zsh says `export: not valid in this context`, and the token ends up in your shell history. Tokens last an hour. Anyone holding one can act as that person until then, so don't paste them anywhere else.
+The `echo` prints only each token's length and first three characters. Both should be several hundred characters or more and start with `eyJ`, as every token does. Anything else means the clipboard held something else, so copy that person's token again and rerun their line. Tokens last an hour. Anyone holding one can act as that person until then, so don't paste them anywhere else.
 
 **Then send one real invitation**, because the script never does. With `ADMIN_JWT` set, and an address of yours that has no account on dev:
 

@@ -12,9 +12,11 @@
 #
 # MEMBER_JWT and ADMIN_JWT are access tokens of a signed-in dev account that
 # isn't the admin, and of the admin. SETUP_SUPABASE.md Step 8 says how to get
-# them and how to enter them at a hidden prompt. Never type a token on the
-# command line (e.g. MEMBER_JWT=eyJ… before the script name): it would be
-# saved in your shell history. They last an hour. Don't paste them anywhere else.
+# them, and how to load them from the clipboard with pbpaste. Don't paste a
+# token into the terminal: macOS takes at most 1,023 characters per input
+# line, so a long token hangs it, and one on a command line (e.g.
+# MEMBER_JWT=eyJ… before the script name) is saved in your shell history.
+# They last an hour. Don't paste them anywhere else.
 #
 # The URL and publishable key come from SUPABASE_URL and
 # SUPABASE_PUBLISHABLE_KEY, or from public/config.js if those aren't set.
