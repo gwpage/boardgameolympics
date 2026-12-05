@@ -1,0 +1,38 @@
+# keepalive: pings Supabase every 3 days so the free-tier project isn't paused
+# after 7 idle days (ISSUE-031, ADR-004). scripts/keepalive.sh does the work.
+#
+# - Setup (repo secrets) and how to re-enable this after GitHub disables it:
+#   documentation/SETUP_SUPABASE.md § Project Pausing.
+# - A failed ping fails the run, and GitHub emails the owner.
+# - No third-party actions, not even actions/checkout: the runner's own `gh`
+#   fetches the repo. It works whether the repo is public or private.
+
+name: keepalive
+
+on:
+  schedule:
+    # Days 1, 4, 7, … 31 of each month, so never more than 3 days apart.
+    # GitHub delays jobs queued on the hour, so this avoids :00.
+    - cron: '23 9 */3 * *'
+  # The "Run workflow" button, for testing and after re-enabling.
+  workflow_dispatch:
+
+# The job's token can read the repo and nothing else.
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh repo clone "$GITHUB_REPOSITORY" . -- --depth 1
+
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: bash scripts/keepalive.sh

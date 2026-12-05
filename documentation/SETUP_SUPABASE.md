@@ -31,7 +31,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
 
 | Key | Looks like | Replaces | Where it goes |
 |-----|------------|----------|---------------|
-| **Publishable** | `sb_publishable_…` | `anon` | Anywhere public: `public/config.js`, the Cloudflare Pages env var, the GitHub Actions secret |
+| **Publishable** | `sb_publishable_…` | `anon` | Anywhere public: `public/config.js`, the Cloudflare build variable, the GitHub Actions secret |
 | **Secret** | `sb_secret_…` | `service_role` | Server-side only. The `invite-user` Edge Function reads it from its environment automatically, so you never copy it anywhere. |
 
 ### Find the URL and publishable key
@@ -42,7 +42,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
    - **Publishable key**: starts with `sb_publishable_`.
 3. Put them where they're needed:
    - **Local development (dev project):** copy `public/config.example.js` to `public/config.js` and fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. See the [developer guide](./README.md#local-development).
-   - **Production:** set the Cloudflare Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (ISSUE-030).
+   - **Production:** set the Cloudflare build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Worker, under **Settings → Build → Build variables and secrets** (ISSUE-030, ADR-030).
 
 The app creates its Supabase client from these values in `public/js/supabase.js`. You don't need to paste any code.
 
@@ -61,7 +61,7 @@ Creating new keys does **not** turn off the old ones. This project never uses th
 ### Rules for the keys
 
 - **The publishable key is safe to expose.** Row Level Security protects the data, not the key. Requests made with it run as the Postgres role `anon` when nobody is signed in, and as `authenticated` when a user is. The RLS policies are written for those two roles, and the role names haven't changed.
-- **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Pages env var, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
+- **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Cloudflare build variable, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
 - **Send keys in the `apikey` header only.** `Authorization: Bearer …` is reserved for a signed-in user's access token. Supabase rejects a new-style key there as "Invalid JWT". supabase-js does this for you; it matters for hand-written `curl` calls such as the keep-alive ping (ISSUE-031).
 - **JWT signing keys are a separate migration.** Your users' sessions are still signed with the project's legacy JWT secret. Switching to JWT signing keys is a separate migration from the API key change and isn't needed for this guide.
 
@@ -209,7 +209,7 @@ The schema lives in `db/migrations/`, as numbered SQL files. Apply them **in ord
 
 Each migration runs in a single transaction, so it applies completely or not at all. Re-running one is harmless.
 
-**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
+**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_018_activity_feed.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
 
 ### Enable Row Level Security (RLS)
 
@@ -224,7 +224,7 @@ The access rules (details in [ADR-015 – ADR-017](./DECISIONS.md) and the comme
 |-----|--------|
 | **Signed out** (`anon`) | Nothing on any table. Can call `get_public_event_info()`, which returns only the current event's year and date. |
 | **Signed in, not a member** (never invited, or deactivated) | Nothing. Sees no rows anywhere. |
-| **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims and the event settings. |
+| **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims, the event settings, and the `activity_feed` view (this year's claims and messages together). |
 | **Admin** | Everything a member can, plus: see deactivated profiles, and every email via `admin_list_users()`. Edit anyone's name, country, flag and RSVP. Read, create and revoke invitations. Delete any message. Create and edit event settings. |
 
 Nobody can, through the API:
@@ -274,13 +274,36 @@ where lower(email) = 'gwpage@gmail.com';
 
 ### Project Pausing
 
-**Supabase free tier projects are paused after 7 days of inactivity.** This means if nobody hits the API for a week, your project goes to sleep and users will see errors until it's manually reactivated from the dashboard.
+**Supabase pauses a free-tier project after 7 days of inactivity.** Visitors then see errors until someone restores it from the dashboard.
 
-Mitigation options:
+A GitHub Actions workflow, `.github/workflows/keepalive.yml`, prevents that ([ADR-004](./DECISIONS.md)). Every 3 days it runs `scripts/keepalive.sh`, which calls `get_public_event_info()` with the publishable key. If the ping fails, the run fails and GitHub emails you.
 
-- **Upgrade to the Pro plan** ($25/month) before the event registration period to ensure 24/7 availability.
-- **Set up a cron job** (e.g., via Cloudflare Workers with a scheduled trigger) to ping your Supabase project periodically and keep it active.
-- **Accept the limitation** if the site is only needed during a short registration window when people will be actively using it.
+**Set it up (once):**
+
+1. On GitHub, open the repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**. Add two, using the values from Step 3:
+   - `SUPABASE_URL`: the Project URL, `https://<ref>.supabase.co`.
+   - `SUPABASE_PUBLISHABLE_KEY`: the key starting `sb_publishable_`. Never the secret key; the script refuses it.
+2. Open **Actions** → **keepalive** → **Run workflow**, and check the run goes green. The button appears once the workflow is on `master`.
+
+**It pings one project.** Until production exists, use the dev project's values. At launch (ISSUE-030), change both secrets to the production values. From then on dev can pause when idle, and that's fine: restore it when you next need it.
+
+**Re-enable it when GitHub turns it off.** The repo is public, and GitHub disables scheduled workflows in a public repo after 60 days without repo activity. Between events, expect an email about it 2 or 3 times a year. When it comes:
+
+1. Open **Actions** → **keepalive** → **Enable workflow**.
+2. Click **Run workflow** once, because the next scheduled run may be 3 days away.
+
+**If a run fails**, its log says why:
+
+| Log says | Do this |
+|----------|---------|
+| `HTTP 540: the project is paused` | Open the project in the Supabase dashboard and click **Restore project**. Then run the workflow again. |
+| `is not set` | Add the missing repo secret (above). |
+| `is not a publishable key` | Replace the secret with the `sb_publishable_…` key. If it was a secret key, also revoke it in Supabase. |
+| `couldn't connect` | Check `SUPABASE_URL`, and [status.supabase.com](https://status.supabase.com). |
+| `HTTP 401` | The publishable key is wrong or was revoked. Copy it again from Step 3. |
+| `HTTP 404` | `db/migrations/002_rls.sql` isn't applied to that project. |
+
+The other way to avoid pausing is the Pro plan ($25/month), which never pauses.
 
 ### Free Tier Limits
 
