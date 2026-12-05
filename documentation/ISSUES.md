@@ -799,7 +799,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 ## [ISSUE-012] Invitation acceptance & first-time registration
 
 - **Type:** Feature
-- **Status:** Blocked (waiting on PR #13, ISSUE-011)
+- **Status:** In Progress
 - **Branch:** `issue/012-invite-acceptance-registration`
 - **Spec Reference:** SPEC.md § Invitation-Only Access, § RSVP Flow, § Required Fields
 - **PR:** —
@@ -1731,7 +1731,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Blocked (waiting on PR #13, ISSUE-011)
+- **Status:** Blocked (waiting on ISSUE-012's PR: both change how `app.js` loads the membership)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** —
