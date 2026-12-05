@@ -8,7 +8,7 @@ Spec: [`SPEC.md`](./SPEC.md). Decisions: [`DECISIONS.md`](./DECISIONS.md).
 ## Conventions
 
 - **Branches:** `issue/###-short-description`, cut from `master` (this repo's default branch). PRs target `master`.
-- **Layout:** every file the site serves lives in `public/` (`public/index.html`, `public/js/…`, `public/css/…`, `public/assets/…`), which is the Cloudflare Pages output dir. `db/`, `tests/`, `scripts/` and `documentation/` sit at the repo root and are never served. Site code uses **relative paths only**, so it works at `/` in prod and at `/public/` locally.
+- **Layout:** every file the site serves lives in `public/` (`public/index.html`, `public/js/…`, `public/css/…`, `public/assets/…`), the only folder Cloudflare serves (`assets.directory` in `wrangler.jsonc`, ADR-030). `db/`, `tests/`, `scripts/` and `documentation/` sit at the repo root and are never served. Site code uses **relative paths only**, so it works at `/` in prod and at `/public/` locally.
 - **Local dev:** from the repo root, run `python3 -m http.server 8000`, then open `http://localhost:8000/public/` for the site or `http://localhost:8000/tests/` for the test page.
 - **JS tests:** `tests/js/test_###_*.js`. These are ES modules that import source from `../../public/js/*.js` and run in a real browser via a small hand-written harness (`tests/index.html`), with no npm and no Node. `tests/run.sh` runs them in headless Chrome and exits non-zero on failure. Tests never touch the network; Supabase is replaced with fakes.
 - **DB tests:** `tests/db/test_###_*.sql`. Plain SQL using `ASSERT` inside `begin; … rollback;`, run in the Supabase SQL Editor against the **dev** project (optionally via `psql`). Never run against prod. Roles are simulated with `set local role` plus `request.jwt.claims`. For development, `tests/db/run_local.sh` runs them against a throwaway local Postgres (ADR-013). The dev SQL Editor run is the acceptance check.
@@ -24,7 +24,7 @@ Spec: [`SPEC.md`](./SPEC.md). Decisions: [`DECISIONS.md`](./DECISIONS.md).
 |----|----------|----------|-----|---------|
 | D1 | How do tests run without npm, Node or psql? | Hand-written browser test harness, plus SQL `ASSERT` scripts run in the Supabase SQL Editor. | ADR-001 | ISSUE-001 and every issue's tests |
 | D2 | How are emails sent? Supabase's SMTP setting only powers Auth emails. | An Edge Function calls `inviteUserByEmail` for invitations (sent via Gmail SMTP and the Invite template). Bulk RSVP/reminder emails use `mailto:` links with recipients in BCC. | ADR-002 | ISSUE-022, 023, 027 |
-| D3 | How does a git-deployed site get `config.js`, and how do we keep docs, db and tests from being served? | Site files live in `public/`. The Pages build command `sh scripts/write-config.sh` writes `public/config.js` from Pages env vars. | ADR-003 | ISSUE-001, 030 |
+| D3 | How does a git-deployed site get `config.js`, and how do we keep docs, db and tests from being served? | Site files live in `public/`. The build command `sh scripts/write-config.sh` writes `public/config.js` from Cloudflare build variables. Planned for Pages; on Workers static assets since ADR-030. | ADR-003, ADR-030 | ISSUE-001, 030, 034 |
 | D4 | How do we stop free-tier Supabase from pausing between events? | A scheduled GitHub Actions `curl` ping every 3 days. | ADR-004 | ISSUE-031 |
 
 ## Spec Gaps — Working Assumptions
@@ -44,7 +44,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | A9 | "Reflected immediately" conflicts with the no-realtime non-goal. | Changes are reflected on the next page load or navigation. | 013, 025 |
 | A10 | Country claims could be forged by direct inserts. | Claims are written only by a DB trigger on `users.country`. Clients can't insert. | 002, 003 |
 | A11 | Cookie session "never expires". | 1-year cookie, but Safari caps cookies set from JS at 7 days. Each visit refreshes the session, so active users stay signed in. | 007 |
-| A12 | SETUP_CLOUDFLARE says production branch `main`, but the repo uses `master`. | Use `master` and fix the doc. | 030 |
+| A12 | SETUP_CLOUDFLARE says production branch `main`, but the repo uses `master`. | Use `master` and fix the doc. | 034 |
 | A13 | "Non-responders" scope. | Registered, active users with `no_response`, per spec. Pending email invites are listed separately. | 021, 027 |
 
 ---
@@ -82,10 +82,11 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 027 | Admin — bulk emails | 020, 022 |
 | 028 | Admin — Start New Year | 016, 018, 021 |
 | 029 | Responsive design & accessibility pass | 010, 013–019 |
-| 030 | Production deployment | 001–029, 032, 033 |
+| 030 | Production deployment | 001–029, 032, 033, 034 |
 | 031 | Supabase keep-alive | 003, 032 |
 | 032 | Switch to publishable and secret API keys | 001 |
-| 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011 |
+| 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011, 034 |
+| 034 | Host on Workers static assets instead of Pages | 001 |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -147,7 +148,7 @@ Create the static-site skeleton under `public/`, the zero-dependency browser tes
 
 ### Notes
 - Depends on: none.
-- No `package.json`. Cloudflare Pages may try an npm install if one exists, and the project has no npm deps.
+- No `package.json`. Cloudflare's build may try an npm install if one exists, and the project has no npm deps.
 - The runner was first built on Chrome's `--dump-dom` with `--virtual-time-budget`. Virtual time raced off-main-thread work:
   image-decode tests timed out at random. It now uses `tests/server.py` and real time (ADR-001, amended).
   Failure modes were verified by hand: a missing test module, a syntax error in the harness, and a 404 on the harness each fail fast with a clear message.
@@ -1530,7 +1531,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 - **PR:** —
 
 ### Description
-Stand up the production Supabase project and the Cloudflare Pages site on the custom domain. The site deploys from `public/`, with `config.js` generated at deploy time (ADR-003).
+Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
 
 ### Acceptance Criteria
 - [ ] The prod Supabase project has:
@@ -1541,8 +1542,8 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
   - Gmail SMTP
   - the email templates
   - publishable and secret API keys, with the legacy keys deactivated (SETUP_SUPABASE.md Step 3)
-- [ ] Cloudflare Pages is connected to GitHub with production branch `master` (A12), on the custom domain with SSL.
-- [ ] Pages build command is `sh scripts/write-config.sh` and the build output directory is `public/`. The script writes `public/config.js` from the Pages env vars `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. It fails the build if either is missing, or if the key is a secret key (`sb_secret_…`).
+- [ ] The Worker, connected to GitHub with production branch `master` in ISSUE-034, is on the custom domain with SSL.
+- [ ] The Worker's build command is `sh scripts/write-config.sh`. `wrangler.jsonc` already serves only `public/`. The script writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. It fails the build if either is missing, or if the key is a secret key (`sb_secret_…`).
 - [ ] A `public/_headers` file sets a Content-Security-Policy (self + the pinned CDN + Supabase origin), `X-Content-Type-Options`, `Referrer-Policy`, and `frame-ancestors 'none'`.
 - [ ] SETUP_CLOUDFLARE.md and SETUP_SUPABASE.md are updated to match reality.
 
@@ -1564,7 +1565,7 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 - [ ] Write tests
 - [ ] `scripts/write-config.sh` and `public/_headers`
 - [ ] Provision prod Supabase
-- [ ] Connect Pages (build command, output dir `public/`, env vars) and the domain
+- [ ] Set the Worker's build command and build variables, and attach the domain. ISSUE-034 made the GitHub connection.
 - [ ] Update setup docs
 
 ### Notes
@@ -1575,6 +1576,11 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 
 - Apply migrations per SETUP_SUPABASE.md Step 6. Before any invitations go out, the admin sets the event date and theme, which creates the first `event_settings` row. Rows created earlier would be stamped with the calendar year (ADR-008).
 - From ISSUE-005: on prod, apply **only** `db/seed/001_admin.sql` (SETUP_SUPABASE.md Step 7). Never apply `002_test_data_2025.sql`. Its guard can't recognise a new prod project that has no event yet. Then sign in as gwpage@gmail.com to link the admin profile.
+- From ISSUE-034 (ADR-030):
+  - Decide `workers_dev` for launch, in `wrangler.jsonc`, not the dashboard. Turning it off doesn't turn off preview URLs.
+  - After attaching the custom domain in the dashboard, push a commit and check the domain survives the deploy. If a deploy drops it, declare it in `wrangler.jsonc` (`routes` with `custom_domain: true`). Then keep `workers_dev` explicit, because its default becomes `false` once routes exist.
+  - `public/_headers` works on Workers static assets: up to 100 rules, 2,000 characters per line. Workers reads the file and doesn't serve it.
+  - `tests/deploy/test_034_workers_site.sh` already checks `/` and the repo-only 404s. test_030 can call it, then add `/config.js` and the headers.
 - From ISSUE-010 (ADR-024):
   - The production domain is **`boardgameolympics.net`** (the Boss, 2026-11-16). `index.html`'s `og:url` and `og:image` already use it, and SETUP_CLOUDFLARE.md / SETUP_SUPABASE.md name it. Check that `https://boardgameolympics.net/assets/images/og-image.png` loads once deployed.
   - Before going live, nothing marked `data-placeholder` or `placeholder: true` should remain. README § Placeholder content has the `grep`; consider making it a deploy check.
@@ -1592,26 +1598,33 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 Free-tier projects pause after 7 idle days. The site sits idle for months between events, so the first visitor of the season would hit errors. Per ADR-004, a scheduled GitHub Actions job pings the project every 3 days.
 
 ### Acceptance Criteria
-- [ ] `.github/workflows/keepalive.yml` runs on a schedule at least every 3 days and `curl`s `get_public_event_info` using the publishable key from repo secrets. The key is sent in the `apikey` header only (ADR-014).
-- [ ] A failed ping fails the workflow, and GitHub emails the owner.
-- [ ] The workflow also supports `workflow_dispatch`, so it can be run by hand after re-enabling.
-- [ ] SETUP_SUPABASE.md § Project Pausing documents the repo secrets and the re-enable procedure.
+- [x] `.github/workflows/keepalive.yml` runs on a schedule at least every 3 days and `curl`s `get_public_event_info` using the publishable key from repo secrets. The key is sent in the `apikey` header only (ADR-014).
+- [ ] A failed ping fails the workflow, and GitHub emails the owner. (The script exits non-zero and nothing swallows it, both tested. The run and the email can only be seen on GitHub after the merge.)
+- [x] The workflow also supports `workflow_dispatch`, so it can be run by hand after re-enabling.
+- [x] SETUP_SUPABASE.md § Project Pausing documents the repo secrets and the re-enable procedure.
 
 ### Tests
 - **Test file(s):** `tests/deploy/test_031_keepalive.sh`
-- [ ] The ping script exits 0 against dev with valid settings.
-- [ ] It exits non-zero on a bad URL or key.
+- [x] The ping script exits 0 against dev with valid settings.
+- [x] It exits non-zero on a bad URL or key.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Ping script and workflow
+- [x] Write tests
+- [x] Ping script and workflow
 - [ ] Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` repo secrets (Boss)
-- [ ] Document in SETUP_SUPABASE.md
+- [x] Document in SETUP_SUPABASE.md
 
 ### Notes
 - Depends on: 003, 032.
 - The repo is **public** (checked 2026-11-13), so GitHub disables scheduled workflows after 60 days with no repo activity. Between events, expect an email from GitHub roughly 2–3 times a year. Then open Actions → keepalive → Enable workflow, and run it once by hand.
 - From ISSUE-003: the ping target `get_public_event_info()` exists and is callable by `anon` (ADR-016).
+- As built:
+  - `scripts/keepalive.sh` does the ping; the workflow only fetches the repo and runs it. Success means HTTP 200 and a JSON array. `[]` (no event yet) counts, because the database answered. Anything else exits non-zero with a message saying what to do. It refuses a URL that isn't `https://` and any key that isn't `sb_publishable_…`, before sending anything. It never prints the key or the response, because the repo's Actions logs are public.
+  - The schedule is `23 9 */3 * *`: days 1, 4, … 31 of each month, never more than 3 days apart.
+  - The workflow uses no actions, not even `actions/checkout`. The runner's own `gh repo clone` fetches the repo, with a read-only token, and works if the repo is ever made private.
+  - One project is pinged: dev for now. ISSUE-030 must change both repo secrets to production.
+- Results: `tests/deploy/test_031_keepalive.sh` PASS 42/42, including the 3 checks against dev. 13 deliberate breaks to the script and workflow were all caught.
+- **Pending after merge (Boss):** add the two repo secrets, then Actions → keepalive → Run workflow. GitHub only offers that button, and only runs the schedule, once the file is on `master`, so the workflow itself hasn't run on GitHub yet.
 
 ---
 
@@ -1664,13 +1677,13 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 Some ad blockers filter traffic at the system level. AdGuard is one: its Mac, Windows and Android apps have a **Block third-party Authorization header** option. A blocker like that removes the `Authorization` header from the browser's requests to `<ref>.supabase.co`, because that is a different site from the page. Sign-in still works, but every database request after it runs as signed out (`anon`). So a signed-in guest sees "Can't reach Board Game Olympics", and Try again doesn't help. This was found on 2026-11-17 during ISSUE-011's manual test. Guests are likely to run blockers like this, and they shouldn't have to turn them off to use the site.
 
 Two parts:
-1. **Proxy.** A Cloudflare Pages Function on the site's own domain, at `/api/*`, passes requests on to Supabase. The browser only ever talks to its own origin, so nothing is third-party and nothing gets stripped.
+1. **Proxy.** A small Worker script on the site's own domain, at `/api/*`, passes requests on to Supabase. The browser only ever talks to its own origin, so nothing is third-party and nothing gets stripped.
 2. **Message.** If a signed-in visitor's request still comes back as signed out, the site says that something on their device, probably an ad blocker, is the likely cause, and how to fix it. Today it just says "Can't reach…".
 
 ### Acceptance Criteria
 - [ ] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations.
 - [ ] The proxy:
-  - forwards only Supabase's API paths (`auth/v1`, `rest/v1`, `storage/v1`, `functions/v1`), to the project named in the Pages env var `SUPABASE_URL`. Anything else gets a 404 without Supabase being contacted, so it is not an open proxy;
+  - forwards only Supabase's API paths (`auth/v1`, `rest/v1`, `storage/v1`, `functions/v1`), to the project named in the Worker's runtime variable `SUPABASE_URL`. Anything else gets a 404 without Supabase being contacted, so it is not an open proxy;
   - keeps the method, path, query string, body and request headers. The exceptions are `Cookie`, because the site's own session cookies must never leave it, and hop-by-hop headers;
   - returns Supabase's status, headers and body unchanged, including redirects (OAuth's 302 to Google), and caches nothing;
   - never logs request headers or bodies;
@@ -1678,10 +1691,10 @@ Two parts:
 - [ ] With AdGuard's **Block third-party Authorization header** on, Google and magic-link sign-ins on the deployed site end on the right view: "not on the guest list", or the dashboard for a linked profile.
 - [ ] A signed-in visitor whose membership check is answered with HTTP 401 and code `42501` sees a dedicated message. It says something on this device, probably an ad blocker, is stopping the site from working, says what to allow, and offers Try again. A 403, a network failure or any other error still shows "Can't reach…".
 - [ ] Docs:
-  - SPEC: § Design Principles, § Configuration, and § Project Structure, which gains `functions/`;
+  - SPEC: § Design Principles, § Configuration, and § Project Structure, which gains the Worker script;
   - ADR-026, plus ADR-021's note that session cookies never reach Supabase;
   - README: local dev and the new message;
-  - SETUP_CLOUDFLARE.md: the function and its env var.
+  - SETUP_CLOUDFLARE.md: the Worker script and its runtime variable.
 
 ### Tests
 - **Test file(s):** `tests/js/test_033_api_proxy.js`, `tests/js/test_033_blocked_token.js`, `tests/deploy/test_033_api_proxy.sh`, `tests/manual/test_033_ad_blocker.md`
@@ -1702,10 +1715,10 @@ Two parts:
 - [ ] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code
 - [ ] Write tests
 - [ ] Blocked-token state and message (`app.js`)
-- [ ] Pages Function `functions/api/[[path]].js`
+- [ ] Worker script for `/api/*`: `main` in `wrangler.jsonc`, with `assets.run_worker_first` covering `/api/*`
 - [ ] Client URL and config (`supabase.js`, `config.example.js`, and `scripts/write-config.sh` if ISSUE-030 hasn't written it yet)
 - [ ] Docs: SPEC, ADR-021, README, SETUP_CLOUDFLARE.md, and the SETUP_SUPABASE.md Step 3 fixes in the Notes
-- [ ] Deploy to a Pages preview and run the deploy and manual tests (Boss)
+- [ ] Deploy to a preview URL and run the deploy and manual tests (Boss)
 
 ### Notes
 - Depends on: 007, 009, 011. ISSUE-011's PR #13 isn't merged yet, and this issue changes `app.js`'s account loading, which 011 also changed. ISSUE-012 replaces the membership check with `claim_membership`. Whichever of 012 and 033 lands second keeps the 401 + 42501 check on the new call.
@@ -1718,15 +1731,16 @@ Two parts:
 - **Proposed config shape** (to settle in ADR-026):
   - `config.js`'s `SUPABASE_URL` keeps meaning "where the browser sends Supabase requests".
   - In production, `write-config.sh` writes the same-origin path `'/api'`, and `supabase.js` resolves it against `location.origin`. It can't be written out in full, because preview deployments have their own hostnames.
-  - The function reads the real project URL from the Pages env var.
+  - The script reads the real project URL from a runtime variable (`vars` in `wrangler.jsonc`, or the Worker's **Settings → Variables and Secrets**). Build variables aren't visible to a running Worker.
   - On dev, `config.js` keeps the direct `https://<ref>.supabase.co`.
-- **Cost.** Pages Functions use Cloudflare's free Workers allowance (100,000 requests a day). Each Supabase call becomes one function request, and so does each flag image served from `getPublicUrl()`.
+- **Cost.** Requests that run the Worker script count toward the Free plan's 100,000 a day. Past that, `run_worker_first` requests get a 429, while static files stay free. Each Supabase call becomes one function request, and so does each flag image served from `getPublicUrl()`.
 - **Risks to check on the preview:**
   - Supabase Auth's per-IP rate limits. Through the proxy, Supabase may see Cloudflare's address instead of the guest's, which would put every guest in one bucket. Check the IP in the Auth logs. If it's shared, raise the limits (Authentication → Rate Limits), or forward the client's address if Supabase honours it.
   - The free plan's CPU limit per request. Streaming bodies straight through should stay well under it. A 2 MB flag upload is the case to try.
   - Session cookies, a few KB, now reach the function on every `/api` request, because it's the same origin. The function drops them, and nothing else changes.
-- **Local dev.** `python3 -m http.server` can't run Pages Functions, and Cloudflare's `wrangler pages dev` would need npm. Proposed: dev keeps talking to Supabase directly. A developer with such a blocker allowlists `*.supabase.co`, and the new message tells them to.
-- **Cloudflare Pages must exist** before the proxy can be tested; preview deployments get their own URL. Today, setting up Pages is part of ISSUE-030.
+- **Local dev.** `python3 -m http.server` can't run a Worker script, and Cloudflare's `wrangler dev` would need npm. Proposed: dev keeps talking to Supabase directly. A developer with such a blocker allowlists `*.supabase.co`, and the new message tells them to.
+- **The Worker must exist** before the proxy can be tested (ISSUE-034). Turn on preview builds so a branch gets its own URL.
+- From ISSUE-034 (ADR-030): hosting moved from Pages to an assets-only Worker. Adding `main` will fail `test_034_hosting_config.js`'s no-`main` test, which expects this issue to change it deliberately.
 - Changes for other issues once this lands:
   - 030: the CSP can tighten to `connect-src 'self'` and `img-src 'self'`, since flags come through the proxy. Add 033's deploy test to the smoke run.
   - 015: flag URLs from `getPublicUrl()` point at `/api/storage/v1/…`.
@@ -1735,3 +1749,67 @@ Two parts:
 - Also fix SETUP_SUPABASE.md Step 3, found during the investigation:
   - "Supabase rejects a new-style key there as 'Invalid JWT'" is wrong. Dev treats a publishable key sent as `Bearer` as signed out (42501), not as an invalid JWT.
   - "Your users' sessions are still signed with the project's legacy JWT secret" is wrong. Dev signs them with the newer signing keys (ES256), and recently created projects start that way. Amend ADR-014's matching consequence too.
+
+---
+
+## [ISSUE-034] Host on Workers static assets instead of Pages
+
+- **Type:** Enhancement
+- **Status:** Complete
+- **Branch:** `issue/034-workers-static-assets`
+- **Spec Reference:** SPEC.md § Design Principles, § Tech Stack (Front End, Configuration), § Project Structure; SETUP_CLOUDFLARE.md; DECISIONS.md ADR-003
+- **PR:** #22
+
+### Description
+The plan was to host the site on Cloudflare Pages (SPEC, ADR-003). On 2026-12-05 the Boss set up Cloudflare and found the dashboard no longer offers a way to create a Pages project. **Workers & Pages → Create** leads only to the Workers form, with a Deploy command (`npx wrangler deploy`) and a Preview command (`npx wrangler preview`). It also showed the error `WorkerResource.getWorkerResult: response missing default_environment.script`. Cloudflare is folding Pages into Workers. Workers can serve a folder of static files ("static assets") with no code, and requests for them are free and unlimited.
+
+So the site becomes an assets-only Worker. A small `wrangler.jsonc` at the repo root tells Cloudflare to serve `public/` and nothing else. Push-to-deploy, the `public/` layout and the deploy-time `config.js` (ADR-003) all carry over.
+
+### Acceptance Criteria
+- [x] `wrangler.jsonc` at the repo root, heavily commented:
+  - `name` is `boardgameolympics`, the Worker name used in the dashboard;
+  - `assets.directory` is `./public`, so `documentation/`, `db/`, `tests/` and `scripts/` are never uploaded;
+  - no `main`, so no Worker script runs;
+  - `compatibility_date` and `workers_dev` set explicitly.
+- [x] Still no `package.json`, and nothing new to install for local development.
+- [x] ADR-030 records the switch. ADR-003 notes the amendment.
+- [x] Docs match: SETUP_CLOUDFLARE.md is rewritten for the Workers flow (also fixing A12: production branch `master`, serve `public/`), plus SPEC, README, SETUP_SUPABASE.md, CLAUDE.md, the comments in `config.example.js` and `index.html`, and the config error text in `supabase.js`.
+- [x] ISSUE-030 and ISSUE-033 are updated for Workers.
+
+### Tests
+- **Test file(s):** `tests/js/test_034_hosting_config.js`, `tests/deploy/test_034_workers_site.sh`
+- [x] JS: `wrangler.jsonc` parses, with comments allowed. The test's own comment stripper leaves `//` inside strings alone.
+- [x] JS: `assets.directory` is `./public`, and `public/index.html` exists there.
+- [x] JS: no `main` key, so the Worker is assets-only.
+- [x] JS: `name` is a valid Worker name and appears in SETUP_CLOUDFLARE.md. A mismatch between the dashboard name and the config's `name` fails the build.
+- [x] JS: `compatibility_date` is a real `YYYY-MM-DD` date, not in the future. `workers_dev` is a boolean.
+- [x] Deploy script: `/` returns 200 with the site's title. `/wrangler.jsonc` and repo-only paths (`/documentation/SPEC.md`, `/db/`, `/tests/`, `/scripts/`, `/CLAUDE.md`) return 404. Checked against a local server rooted at `public/` (passes) and one rooted at the repo (fails, names each exposed path, and rejects its directory listing at `/` as not the site).
+
+### Tasks
+- [x] Write tests
+- [x] `wrangler.jsonc`
+- [x] ADR-030, SPEC, CLAUDE.md
+- [x] SETUP_CLOUDFLARE.md, README, SETUP_SUPABASE.md
+- [x] Code comments and the config error text
+- [x] ISSUE-030, ISSUE-033 and the tracker conventions
+
+### Notes
+- Depends on: 001.
+- ADR-029 is taken by ISSUE-022 (PR #18, not merged yet), so this is ADR-030.
+- As built (ADR-030):
+  - `wrangler.jsonc`: `name` `boardgameolympics`, `compatibility_date` `2026-12-01`, `workers_dev` `true`, `assets.directory` `./public`, and no `main`.
+  - `tests/deploy/test_034_workers_site.sh <url>` checks a deployed site. With `--self-test`, it checks itself against two throwaway local servers, using Python's standard library.
+  - Dashboard field names in SETUP_CLOUDFLARE.md come from Cloudflare's Workers Builds docs, read on 2026-12-05. The guide says to go by meaning if a label differs.
+  - Cloudflare's docs didn't say whether `compatibility_date` may be in the future. The test refuses it anyway, because a future date is certainly a mistake.
+- Results:
+  - `tests/run.sh`: PASS 276/276 (10 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12.
+  - `tests/deploy/test_034_workers_site.sh --self-test`: PASS 8/8.
+  - Deliberate breaks:
+    - wrangler.jsonc: serving `.`, adding `main`, an uppercase name, a different valid name, a future date, an impossible date, a trailing comma, and a string `workers_dev`. All 8 were caught.
+    - The guide: the first run missed a guide whose setup table named a different Worker, because the right name appears elsewhere in the guide. The test now reads the table row.
+    - The deploy script: dropping a path from its list and always passing the 404 check were caught. Skipping the title check was missed at first; the self-test now covers it.
+- **Pending acceptance (Boss):**
+  - Create the Worker per SETUP_CLOUDFLARE.md Step 3, and check the first build succeeds.
+  - Run `tests/deploy/test_034_workers_site.sh https://boardgameolympics.<subdomain>.workers.dev`.
+  - Until ISSUE-030, the page shows "Board Game Olympics can't start". That's expected.
+  - If the `default_environment.script` error comes back, note what fixed it in SETUP_CLOUDFLARE.md.

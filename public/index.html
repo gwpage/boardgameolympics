@@ -78,7 +78,7 @@
     Load order matters. `defer` classic scripts and module scripts run in
     document order once the HTML is parsed:
       1. config.js:  defines the global CONFIG. Gitignored: copy config.example.js
-                     locally; Cloudflare Pages generates it at deploy (ADR-003).
+                     locally; Cloudflare's build writes it at deploy (ADR-003, ADR-030).
       2. Supabase:   defines the global `supabase`. Pinned to an exact version
                      with an SRI hash (ADR-006); see documentation/README.md to upgrade.
       3. js/app.js:  the app entry point (ES module, no build step, ADR-005).

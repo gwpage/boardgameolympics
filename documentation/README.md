@@ -1,6 +1,6 @@
 # Board Game Olympics — Developer Guide
 
-An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS on Cloudflare Pages, with Supabase for the database, auth, storage and email.
+An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS hosted on Cloudflare (Workers static assets), with Supabase for the database, auth, storage and email.
 
 This project sits untouched for up to a year at a time. Start here, then read:
 
@@ -29,14 +29,16 @@ There is no npm, no Node, no bundler and no build step (ADR-001, ADR-005). The o
 ## Repository layout
 
 ```
-public/          Everything the browser loads. Cloudflare Pages serves only this folder (ADR-003).
+public/          Everything the browser loads. Cloudflare serves only this folder (ADR-003, ADR-030).
   index.html     The single page: landing page when logged out, dashboard when logged in.
   config.js      Your Supabase settings (gitignored; see below).
   js/  css/  assets/
 db/              SQL: migrations/ (the schema, applied in order) and seed/ (the admin everywhere; 2025 test data on dev only).
 tests/           Test harness, test page, and tests: js/, db/, deploy/.
-scripts/         Deploy helpers (from ISSUE-030).
+scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); deploy helpers (from ISSUE-030).
+.github/         workflows/keepalive.yml pings Supabase every 3 days (ADR-004).
 documentation/   You are here.
+wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
 ```
 
 Site code uses **relative paths only** (no leading `/`), so the site works at `/` in production and at `/public/` locally. A test enforces this.
@@ -141,6 +143,10 @@ The stub only imitates Supabase, so the Supabase run is what counts. If the two 
 - **UPDATE and DELETE policies hide behind SELECT.** Postgres also applies a table's SELECT policy to an UPDATE or DELETE whose WHERE or RETURNING reads a column. A check like `delete … where id = …` therefore passes even if the DELETE policy is broken, as long as the SELECT policy is right. To check the UPDATE or DELETE policy on its own, use a statement with no WHERE that reads no column (`delete from t`, `update t set c = 'constant'`), inside a savepoint you roll back straight away. See `[policy-alone]` in `test_004_storage.sql`.
 - Add the new file to the Tests section of its issue in ISSUES.md.
 
+### Deploy tests (shell)
+
+`tests/deploy/test_###_*.sh` need only `bash` and `curl`. `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
+
 ### Applying migrations
 
 The schema lives in `db/migrations/` as numbered files (`001_schema.sql`, `002_…`). To set up a Supabase project, paste each file into **SQL Editor** → **New query** and click **Run**, in number order. Each file runs in one transaction, so it applies completely or not at all. Re-running one is harmless.
@@ -186,7 +192,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 | Message mentions | Fix |
 |------------------|-----|
-| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Pages: check the build command is `sh scripts/write-config.sh`. |
+| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Cloudflare: check the Worker's build command is `sh scripts/write-config.sh` (Settings → Build). |
 | `placeholder` | `config.js` was copied but not filled in. Use the values from the dashboard's **Connect** button. |
 | `SECRET key` | A `sb_secret_…` key is in `config.js`. Replace it with the publishable key, and if it was ever deployed, revoke it in the dashboard (Project Settings → API Keys). |
 | `legacy anon or service_role key` / `not a publishable key` | Use the `sb_publishable_…` key (ADR-014). |
@@ -280,12 +286,14 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ## Deploying
 
-Pushing to `master` deploys automatically through Cloudflare Pages:
+Pushing to `master` deploys automatically. The site is a Cloudflare Worker that serves static files and runs no code (ADR-030). Cloudflare Pages was the original plan, but new Pages projects can no longer be created.
 
-- **Build command:** `sh scripts/write-config.sh`. It writes `public/config.js` from the Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
-- **Output directory:** `public/`.
+- **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
+- **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
+- **Build command** (from ISSUE-030): `sh scripts/write-config.sh`. It writes `public/config.js` from the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Until then the deployed page says "Board Game Olympics can't start", which is expected.
+- **Check a deploy:** `tests/deploy/test_034_workers_site.sh <site URL>` confirms the page is served and the repo-only files aren't. `--self-test` checks the script itself, offline.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md) and ADR-003. ISSUE-030 sets this up.
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003 and ADR-030 for the reasons.
 
 ## Workflow
 
