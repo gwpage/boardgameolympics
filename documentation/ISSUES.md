@@ -799,7 +799,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 ## [ISSUE-012] Invitation acceptance & first-time registration
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: apply `005_membership.sql`, run `test_012_claim_membership.sql` there, and the manual checklist)
+- **Status:** Complete (dev acceptance passed 2026-12-05: `005_membership.sql` applied, `test_012_claim_membership.sql` passes on dev, and the Boss ran the manual checklist)
 - **Branch:** `issue/012-invite-acceptance-registration`
 - **Spec Reference:** SPEC.md § Invitation-Only Access, § RSVP Flow, § Required Fields
 - **PR:** #24
@@ -839,7 +839,7 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 - [x] JS: Registration validation: name required (trimmed, ≤100); RSVP ∈ {attending, not_attending}.
 - [x] JS: The claim result picks the view: created → registration, linked → home, not_invited → not-invited screen.
 - [x] JS, added: the saved token lasts a day and rejects anything malformed; blocked storage never throws; the token leaves the address bar after a successful claim; the form shows field errors, saves through `complete_registration`, survives a failed save and ignores a double submit; the not-invited view's Log out; the landing page opens its login options for an invited visitor; a new guest goes from the form to the dashboard.
-- [ ] Manual (Boss, on dev): `tests/manual/test_012_registration.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-05): `tests/manual/test_012_registration.md`.
 
 ### Tasks
 - [x] Write SQL and JS tests
@@ -847,7 +847,7 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 - [x] Registration and not-invited views (`registration.js`, `app.js`); invited note on the landing page
 - [x] ADR: membership gating model → ADR-031
 - [x] Docs: README § Joining, SPEC § Data Model, SETUP_SUPABASE.md Step 4 (Confirm email is a security setting) and Step 6
-- [ ] Apply `005_membership.sql` to dev, run `test_012_claim_membership.sql` there, and run the manual checklist (Boss)
+- [x] Apply `005_membership.sql` to dev, run `test_012_claim_membership.sql` there, and run the manual checklist (Boss)
 
 ### Notes
 - Depends on: 003, 011.
