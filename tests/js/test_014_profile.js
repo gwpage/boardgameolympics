@@ -116,7 +116,14 @@ function createFakeClient({ session = sessionFor(), loads = [{ data: ROW, error:
         steps.push(['maybeSingle']);
         const update = steps.find((step) => step[0] === 'update')?.[1];
         const answer = update ? next(saveAnswers) : next(loadAnswers);
-        return Promise.resolve().then(() => (typeof answer === 'function' ? answer(update) : answer));
+        return Promise.resolve()
+          .then(() => (typeof answer === 'function' ? answer(update) : answer))
+          .then((result) => {
+            if (!update && result?.data) {
+              row = { ...result.data }; // What the default save then updates, like the real row.
+            }
+            return result;
+          });
       },
     };
     return builder;
@@ -484,7 +491,28 @@ describe('profile: the page', () => {
     const root = await renderLoaded(profileContext({ client: createFakeClient({ loads: [{ data: { ...ROW, rsvp: 'no_response' }, error: null }] }) }));
     const page = parts(root);
     assertEqual(page.attending.checked || page.notAttending.checked, false);
-    assert(describedText(root.querySelector('fieldset')).includes(PROFILE_MESSAGE.RSVP_UNANSWERED), 'the choice says it is unanswered');
+    await attached(root, async () => {
+      // On the page, so aria-describedby's ids can be looked up.
+      assert(describedText(root.querySelector('fieldset')).includes(PROFILE_MESSAGE.RSVP_UNANSWERED), 'the choice says it is unanswered');
+    });
+  });
+
+  it('with no response yet, saving other changes leaves the RSVP alone; choosing an answer saves it', async () => {
+    const client = createFakeClient({ loads: [{ data: { ...ROW, rsvp: 'no_response' }, error: null }] });
+    const root = await renderLoaded(profileContext({ client }));
+    const page = parts(root);
+    await attached(root, async () => {
+      type(page.country, 'Florin');
+      await submitAndWait(root);
+      assertEqual(page.attending.checked || page.notAttending.checked, false, 'still unanswered');
+
+      page.attending.checked = true;
+      page.attending.dispatchEvent(new Event('input', { bubbles: true }));
+      await submitAndWait(root);
+      assert(describedText(root.querySelector('fieldset')).includes(PROFILE_MESSAGE.RSVP_ANSWERED), 'the hint no longer says unanswered');
+    });
+    assertEqual(client.updates(), [{ country: 'Florin' }, { rsvp: 'attending' }], '"no response" is never sent, only an answer');
+    assertEqual(page.attending.checked, true);
   });
 
   it('a member without a country starts with an empty country field', async () => {
