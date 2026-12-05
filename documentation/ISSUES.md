@@ -934,7 +934,7 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 - **Status:** Complete (pending dev acceptance: `tests/manual/test_014_profile.md`; no migration needed)
 - **Branch:** `issue/014-profile-page`
 - **Spec Reference:** SPEC.md § User Registration & Profile, § RSVP Flow, § Page Structure (Profile)
-- **PR:** —
+- **PR:** #27
 
 ### Description
 `#/profile`: view and edit your name, country, and RSVP. Flag upload is added in ISSUE-015.
