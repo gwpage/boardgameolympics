@@ -727,3 +727,26 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A deactivated person can't be re-invited by email: their profile still holds the address, and step 2 answers `deactivated`. Reactivation is the way back.
   - **Confirm email** is now a security setting, not just an email preference. SETUP_SUPABASE.md Step 4 says so next to it.
   - ISSUE-033's ad-blocker check moves to the claim call. supabase-js returns the HTTP status next to the error, and a 401 with 42501 still means the token never arrived.
+
+---
+
+## [ADR-032] Profile page: shared rules, only changed fields, the row back, and a yes-or-no RSVP
+- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Context:**
+  - `#/profile` (ISSUE-014) edits the same name, country and RSVP that the registration form sets (ADR-031). Two copies of the rules would drift.
+  - Members may update only `name`, `country`, `flag_url` and `rsvp` on their own row, and can't read `users.email` (ADR-015). A country change is announced on the activity feed by the `users_record_country_claim` trigger, so re-sending an unchanged country must not matter, and sending fields that didn't change is noise.
+  - Row Level Security doesn't fail an update the caller may not make: the update matches no row and PostgREST reports success.
+  - ISSUE-014 asks for RSVP "attending / not attending". ISSUE-012's notes said a member could go back to "no response" on this page. "No response" is also where every RSVP starts each year (ISSUE-028).
+- **Decision:**
+  - **One set of rules.** `registration.js` exports `validateName`, `validateCountry`, and the field-error helpers (`fieldError`, `showFieldErrors`); both forms use them. `validateProfile` adds the RSVP check: any value `users.rsvp` can hold.
+  - **Only what changed.** `buildProfileUpdate(saved, value)` compares against the row as last loaded or saved and returns only the changed fields among `name`, `country` and `rsvp`. Nothing changed means no request and a "Nothing to save" note. A field left out is never sent as null.
+  - **The row comes back.** The update ends in `.select(columns).maybeSingle()`. No row back is a failure ("Couldn't save your changes"), never a silent success. The returned row becomes the new baseline, so the next save doesn't resend anything.
+  - **The email is shown from the session** (`session.user.email`) as text, not an input, with a note that only the host can see it.
+  - **RSVP is yes or no**, as the issue says. "No response" shows as neither chosen, with "You haven't said yet", and saving other changes keeps it. There's no way back to "no response" from this page.
+  - **After a save, `account.profile.name` is updated in place** instead of reloading the account. Nothing on the page shows the name outside the form, and a reload would replace the confirmation with "Loading…".
+- **Consequences:**
+  - Changing a limit or message in `registration.js` changes both forms. `tests/js/test_014_profile.js` checks that the two agree on every sample name and country.
+  - A member can't undo an RSVP to "no response" themselves. If that turns out to matter, add a third choice to the profile form only; `validateProfile` already accepts the value.
+  - Views that read the member's name from `account.profile` (ISSUE-016's new posts, say) see a rename at once; anything loaded from the database sees it on its next load.
+  - ISSUE-015 puts the flag upload in the `.profile-flag` slot and saves `flag_url` its own way (upload, then update, then delete the old file); it shouldn't go through `buildProfileUpdate`, which ignores `flag_url`.
