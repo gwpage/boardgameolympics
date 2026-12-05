@@ -187,7 +187,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 | Message mentions | Fix |
 |------------------|-----|
-| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Pages: check the build command is `sh scripts/write-config.sh`. |
+| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Cloudflare: check the Worker's build command is `sh scripts/write-config.sh` (Settings → Build). |
 | `placeholder` | `config.js` was copied but not filled in. Use the values from the dashboard's **Connect** button. |
 | `SECRET key` | A `sb_secret_…` key is in `config.js`. Replace it with the publishable key, and if it was ever deployed, revoke it in the dashboard (Project Settings → API Keys). |
 | `legacy anon or service_role key` / `not a publishable key` | Use the `sb_publishable_…` key (ADR-014). |
