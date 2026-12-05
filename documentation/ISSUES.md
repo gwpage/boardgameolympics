@@ -1181,7 +1181,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
 ## [ISSUE-020] Admin panel shell & access control
 
 - **Type:** Feature
-- **Status:** In Progress
+- **Status:** Complete
 - **Branch:** `issue/020-admin-shell`
 - **Spec Reference:** SPEC.md § Admin Panel
 - **PR:** —
@@ -1190,23 +1190,50 @@ A reverse-chronological feed of country claims and new messages, which gives the
 An admin-only area with one panel per admin capability. Later issues fill in each panel.
 
 ### Acceptance Criteria
-- [ ] The `#/admin` nav link appears only for admins.
-- [ ] Panels: Invitations, Users, Theme, Emails, Messages, New Year. Each panel has its own sub-route (`#/admin/users`).
-- [ ] Comments note that the client guard is UX only and RLS/RPC is the enforcement.
+- [x] The `#/admin` nav link appears only for admins.
+- [x] Panels: Invitations, Users, Theme, Emails, Messages, New Year. Each panel has its own sub-route (`#/admin/users`).
+- [x] Comments note that the client guard is UX only and RLS/RPC is the enforcement.
 
 ### Tests
-- **Test file(s):** `tests/js/test_020_admin_shell.js`
-- [ ] The admin link renders only for the admin role.
-- [ ] A non-admin visiting `#/admin` lands on home.
-- [ ] Switching panels shows exactly one panel and updates the hash.
+- **Test file(s):** `tests/js/test_020_admin_shell.js`; the first two tests are in `tests/js/test_009_router.js`, from ISSUE-009
+- [x] The admin link renders only for the admin role (test_009: `navLinks` and `renderNav`, "an admin also gets Admin…", "a member on #/admin … gets no Admin link").
+- [x] A non-admin visiting `#/admin` lands on home (test_009: "a member who is not an admin is sent from #/admin to home"; the admin view is never drawn).
+- [x] Switching panels shows exactly one panel and updates the hash.
+- [x] Added: the six panels in order, each with an address the router sends to the admin page; `#/admin` opens Invitations; keys match exactly; every panel address shows exactly that panel, headed with its name, with only its link marked; a placeholder panel names its issue; an unknown panel says so, marks no link, and doesn't repeat the address; only the open panel is drawn, and it gets the view context plus the rest of the address; a panel that throws shows a message, logs once, and leaves the links; in the app, `#/admin/users` shows Users in the member layout with Admin marked, and an unknown panel leaves the address alone.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/admin.js` shell and panel routing
+- [x] Write tests
+- [x] `public/js/admin.js` shell and panel routing
 
 ### Notes
 - Depends on: 012. The admin has to be able to sign in and get linked first.
 - From ISSUE-009 (ADR-023): two of the tests already pass. The Admin link shows only for the admin (`navLinks`), and a non-admin on `#/admin` or `#/admin/<panel>` is sent to `#/` (test_009). The router accepts `#/admin/<panel>` and passes `route.subpath` (`['users']`) to the view; an empty subpath means the default panel. Unknown panel names are for `admin.js` to handle. Replace the `VIEW.ADMIN` placeholder.
+
+- **As built (2026-12-05), ADR-034:**
+  - `public/js/admin.js` replaces ISSUE-001's stub. `app.js`'s `VIEWS[ADMIN]` now renders `renderAdmin`. The CSS is in `styles.css` § Admin panel.
+  - **The page:** the heading "Admin", a `<nav aria-label="Admin sections">` of ordinary links to `#/admin/<key>`, then the open panel as a card (`section.admin-panel[data-admin-panel=<key>]`, named by its `<h2>`). The keys are `invitations`, `users`, `theme`, `emails`, `messages` and `new-year`. `#/admin` opens Invitations.
+  - **Switching** is just following a link. `app.js` redraws the admin view on `hashchange` and moves focus to "Admin". Only the open panel is drawn.
+  - **Decisions beyond the issue text:**
+    - Links, not ARIA tabs, because each panel has its own address.
+    - Invitations is the default panel.
+    - An unknown panel shows "No such admin section" and leaves the address alone, because views can't change it. The unknown name isn't echoed.
+    - A panel whose `render` throws is caught: it shows a message and logs the error, and the other panels stay reachable.
+    - Each panel gets `subpath`, the segments after its key, for sub-pages.
+    - `<title>` stays "Admin · Board Game Olympics" on every panel.
+  - No migration and no database change.
+- **Changes for other issues** (README § App shell and routing, "Filling in an admin panel"):
+  - **All of 021–028:** take a panel over by replacing its `render` in `ADMIN_PANELS` (`admin.js`) with your function.
+    - It gets the view context plus `subpath`, and returns the panel's content. The shell draws the card and the `<h2>`, so start below it.
+    - Load data in `render`, show your own loading and error states, and stop timers or observers with `onLeave`.
+    - Switching panels redraws the page, so typed input is lost.
+    - Remove your panel's placeholder text. test_020 only requires that a remaining placeholder names an issue.
+    - Every write must be refused by the database for a non-admin. Hiding the page is not security.
+  - **021 and 023 share the Invitations panel.** Whichever lands second adds to the first's content: a section for each in one render function, or a small wrapper that draws both.
+  - **024 (Users):** `subpath` can carry a user's id for an edit view (`#/admin/users/<id>`) with no router change. An unknown id is the panel's to handle.
+  - **025 (Theme):** the sidebar is built once per page load. ISSUE-025 says the next load is enough (A9), but calling `retry()` after saving rebuilds the layout, and with it the sidebar, if you want the change to show at once.
+  - **026 (Messages):** the moderation list goes in the Messages panel. The delete control on the board itself belongs in `messages.js` (ISSUE-016).
+  - **027 (Emails):** an edited subject or body is lost if the admin switches panels. Consider a warning before sending, or keeping a draft.
+  - **028 (New Year):** after a successful reset, call `retry()` so the sidebar and every page reload for the new year.
 
 ---
 
