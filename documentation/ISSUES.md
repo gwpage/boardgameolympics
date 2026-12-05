@@ -87,6 +87,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 032 | Switch to publishable and secret API keys | 001 |
 | 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011, 034 |
 | 034 | Host on Workers static assets instead of Pages | 001 |
+| 035 | Test server drops connections when Chrome loads many modules at once | — |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -1813,3 +1814,44 @@ So the site becomes an assets-only Worker. A small `wrangler.jsonc` at the repo 
   - Run `tests/deploy/test_034_workers_site.sh https://boardgameolympics.<subdomain>.workers.dev`.
   - Until ISSUE-030, the page shows "Board Game Olympics can't start". That's expected.
   - If the `default_environment.script` error comes back, note what fixed it in SETUP_CLOUDFLARE.md.
+
+---
+
+## [ISSUE-035] Test server drops connections when Chrome loads many modules at once
+
+- **Type:** Bugfix
+- **Status:** Open
+- **Branch:** `issue/035-test-server-backlog`
+- **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
+- **PR:** —
+
+### Description
+`tests/run.sh` fails at random. One or two test modules, usually `test_007_cookie_storage.js`, are reported as `✗ load …` with "Failed to fetch dynamically imported module". That run then counts fewer tests than it should (290 of 320) and exits non-zero. Rerunning the same code often passes.
+
+The cause is `tests/server.py`. Python's `ThreadingHTTPServer` asks the OS to hold only 5 waiting connections (`socketserver`'s default `request_queue_size`). Chrome fetches the whole module graph at once. The server closes the connection after every response (HTTP/1.0), so every file is a new connection. When more than 5 arrive before the server accepts them, macOS resets the rest. Every new test module and source file makes this more likely.
+
+On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with `master` failed 2 out of 3. A throwaway copy with the queue raised to 128 passed 6 out of 6 on `master`. A red suite on `master` breaks "keep main green", and a random failure can hide a real one.
+
+### Acceptance Criteria
+- [ ] `tests/server.py` asks for a listen queue of 128. It's a named constant, with a comment explaining why. 128 is macOS's cap (`kern.ipc.somaxconn`), so asking for more does nothing there.
+- [ ] Nothing else about the server changes. It's still standard library only, and still binds to `127.0.0.1` by default.
+- [ ] `tests/run.sh` passes 10 runs in a row.
+- [ ] README's testing section says how to run the new test. SPEC § Testing names where it lives.
+
+### Tests
+- **Test file(s):** `tests/test_035_test_server.sh`, next to `tests/server.py`. It uses only `bash` and `curl` (ADR-001).
+- [ ] 64 simultaneous requests to `tests/server.py` (`curl --parallel --parallel-immediate`) all get HTTP 200. A prototype on 2026-12-05 got 34–39 failures out of 64 against today's server in each of 3 tries, and none in 3 tries with the queue raised.
+- [ ] When any request doesn't get HTTP 200, the script fails and says how many didn't. To prove it, run it against today's server before the fix.
+- [ ] It stops the server it started, even when it fails.
+
+### Tasks
+- [ ] Write the test, and watch it fail against today's server
+- [ ] Raise the listen queue in `tests/server.py`
+- [ ] README and SPEC § Testing
+- [ ] Run `tests/run.sh` 10 times in a row, and record the result
+
+### Notes
+- Depends on: nothing. It fixes `master`, so it goes ahead of new feature work.
+- Found on 2026-12-05 while merging `master` into PR #13 (ISSUE-011).
+- Not retrying failed loads in `tests/index.html` or `run.sh`: that would hide the cause, and could hide a module that really fails to load.
+- No ADR needed. It's a one-line fix to the test tooling, and its comment explains it.
