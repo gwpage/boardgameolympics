@@ -799,7 +799,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 ## [ISSUE-012] Invitation acceptance & first-time registration
 
 - **Type:** Feature
-- **Status:** In Progress
+- **Status:** Complete (pending dev acceptance: apply `005_membership.sql`, run `test_012_claim_membership.sql` there, and the manual checklist)
 - **Branch:** `issue/012-invite-acceptance-registration`
 - **Spec Reference:** SPEC.md § Invitation-Only Access, § RSVP Flow, § Required Fields
 - **PR:** —
@@ -808,43 +808,64 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 Turn a signed-in auth user into a member, or reject them. This is where invitation-only access is actually enforced.
 
 ### Acceptance Criteria
-- [ ] `?invite=TOKEN` is captured on landing and survives login.
-- [ ] After every sign-in, the client calls the `claim_membership(invite_token)` RPC (`SECURITY DEFINER`). It tries, in order:
+- [x] `?invite=TOKEN` is captured on landing and survives login.
+- [x] After every sign-in, the client calls the `claim_membership(invite_token)` RPC (`SECURITY DEFINER`). It tries, in order:
   1. Return the existing linked profile.
   2. Link an unlinked active profile with a matching email (seeded or admin-created).
   3. Create a profile from a pending email invitation matching the email.
   4. Create a profile from a valid link token.
   5. Otherwise return `not_invited`.
-- [ ] Acceptance sets `accepted_at`, increments `use_count` (status becomes `accepted` when uses run out), and sets `users.invitation_id`.
-- [ ] First-time users see a registration form:
+- [x] Acceptance sets `accepted_at`, increments `use_count` (status becomes `accepted` when uses run out), and sets `users.invitation_id`.
+- [x] First-time users see a registration form:
   - name, prefilled from the provider
   - RSVP attending / not attending
   - optional country
-- [ ] Not-invited and deactivated users see a clear message and are signed out.
+- [x] Not-invited and deactivated users see a clear message and are signed out. *As built:* the message has a **Log out** button, as the Notes below asked, rather than signing them out by itself, so the message stays readable (ADR-031).
 
 ### Tests
-- **Test file(s):** `tests/db/test_012_claim_membership.sql`, `tests/js/test_012_registration.js`
-- [ ] SQL: A valid link token creates a profile and accepts the invitation.
-- [ ] SQL: A one-time token used by a second person is rejected.
-- [ ] SQL: A revoked token is rejected, and so is a prior-year pending token.
-- [ ] SQL: An email invitation is matched case-insensitively without a token.
-- [ ] SQL: A seeded profile is linked on first sign-in by email, not duplicated.
-- [ ] SQL: Repeat calls are idempotent.
-- [ ] SQL: No invitation and no profile → `not_invited`, nothing created.
-- [ ] SQL: A deactivated profile is not linked → `deactivated`.
-- [ ] JS: `parseInviteToken` reads the token from the query string and rejects malformed tokens.
-- [ ] JS: The token is persisted through login and cleared after a successful claim.
-- [ ] JS: Registration validation: name required (trimmed, ≤100); RSVP ∈ {attending, not_attending}.
-- [ ] JS: The claim result picks the view: created → registration, linked → home, not_invited → not-invited screen.
+- **Test file(s):** `tests/db/test_012_claim_membership.sql`, `tests/js/test_012_registration.js`, `tests/manual/test_012_registration.md`; `tests/db/test_002_schema.sql` and `tests/js/test_009_router.js` updated
+- [x] SQL: A valid link token creates a profile and accepts the invitation.
+- [x] SQL: A one-time token used by a second person is rejected.
+- [x] SQL: A revoked token is rejected, and so is a prior-year pending token.
+- [x] SQL: An email invitation is matched case-insensitively without a token.
+- [x] SQL: A seeded profile is linked on first sign-in by email, not duplicated.
+- [x] SQL: Repeat calls are idempotent.
+- [x] SQL: No invitation and no profile → `not_invited`, nothing created.
+- [x] SQL: A deactivated profile is not linked → `deactivated`.
+- [x] SQL, added: a two-use link takes two people, then stops; an email invitation's token does nothing for another address; a seeded profile wins over a token, which stays unused; a deactivated profile wins over a pending invitation to its address; a profile linked to another account is never handed over; an unconfirmed address, or none, gets `not_invited`; names from the provider fall back and are cut to 100; signed-out and malformed callers get 42501; both RPCs are `SECURITY DEFINER` with an empty `search_path`, callable by `authenticated` only, and the claim returns only its five columns.
+- [x] SQL, added: `complete_registration` saves trimmed values and stamps `registered_at`, logs a country claim, refuses `no_response` and other RSVPs (22023) and a blank name or long country (23514), and refuses non-members (42501). Members can't read or write `registered_at`; `admin_list_users()` shows it.
+- [x] JS: `parseInviteToken` reads the token from the query string and rejects malformed tokens.
+- [x] JS: The token is persisted through login and cleared after a successful claim.
+- [x] JS: Registration validation: name required (trimmed, ≤100); RSVP ∈ {attending, not_attending}.
+- [x] JS: The claim result picks the view: created → registration, linked → home, not_invited → not-invited screen.
+- [x] JS, added: the saved token lasts a day and rejects anything malformed; blocked storage never throws; the token leaves the address bar after a successful claim; the form shows field errors, saves through `complete_registration`, survives a failed save and ignores a double submit; the not-invited view's Log out; the landing page opens its login options for an invited visitor; a new guest goes from the form to the dashboard.
+- [ ] Manual (Boss, on dev): `tests/manual/test_012_registration.md`.
 
 ### Tasks
-- [ ] Write SQL and JS tests
-- [ ] `claim_membership` RPC (migration)
-- [ ] Registration and not-invited views
-- [ ] ADR: membership gating model
+- [x] Write SQL and JS tests
+- [x] `claim_membership` RPC (migration `005_membership.sql`), plus `complete_registration` and `users.registered_at` (approved by the Boss on 2026-12-05)
+- [x] Registration and not-invited views (`registration.js`, `app.js`); invited note on the landing page
+- [x] ADR: membership gating model → ADR-031
+- [x] Docs: README § Joining, SPEC § Data Model, SETUP_SUPABASE.md Step 4 (Confirm email is a security setting) and Step 6
+- [ ] Apply `005_membership.sql` to dev, run `test_012_claim_membership.sql` there, and run the manual checklist (Boss)
 
 ### Notes
 - Depends on: 003, 011.
+
+- **As built (2026-12-05), ADR-031:**
+  - **`users.registered_at`.** As first written, the profile was created at sign-in and the form shown once, so a reload before sending it skipped the form for good. The Boss chose to track it. It's null only for a profile `claim_membership` created whose owner hasn't sent the form; it defaults to `now()`, so seeded and admin-created profiles count as registered, and existing rows were backfilled from `created_at` once. `complete_registration(name, rsvp, country)` sends the form and stamps it.
+  - **What the claim returns:** one row, `(outcome, id, name, role, registered)`. `outcome` is `existing`, `linked`, `created`, `not_invited` or `deactivated`. `app.js` turns it into `MEMBER` (registered), `NEEDS_REGISTRATION` (not yet), `NOT_INVITED` or `DEACTIVATED`.
+  - **Decisions beyond the issue text:** steps 2–4 require a confirmed address; a deactivated profile wins over any invitation; an email invitation's token works only for its own address (step 4 accepts `type = 'link'` only); a profile linked to another account is never handed over; refusals carry no profile details; invitations are locked while used, and claims per account are serialized.
+  - **The token is kept** in localStorage for at most a day (shared computers), forgotten after a successful claim, and removed from the address bar then too, so a copied address can't pass a multi-use link on. After a refused claim it stays, and the not-invited message says the link is what failed.
+  - **Every `startApp()` in the tests passes `storage: null`** (or a fake), so the test page's own localStorage can't leak a token between tests or from a developer's local visits.
+  - The not-invited view keeps the session until the visitor logs out. RLS gives it nothing, and a reload after the host invites them lets them in.
+- **Changes for other issues:**
+  - 014: `validateRegistration` in `registration.js` has the same rules as the profile form (name ≤100 code points, country ≤100, blank → `null`); reuse it or share the limits. A member can set their RSVP back to `no_response` on the profile page; registration can't. Don't touch `registered_at`.
+  - 021: "registered" for the non-responders list (A13) can be `registered_at is not null`, read through `admin_list_users()`.
+  - 023: an email invitation's link signs the guest in as that address, and step 3 matches it with no token. Skip addresses that already have a profile, as planned: `claim_membership` would link them by address anyway, and a deactivated one would get `deactivated`.
+  - 024: "registered date" is `registered_at`. `admin_create_user` can leave the default (`now()`), so the person goes straight to the dashboard on first sign-in. Reactivation is the only way back for a removed person: a new invitation to their address gets `deactivated`.
+  - 028: reset RSVPs, not `registered_at`. Returning guests then don't see the form again; they change their RSVP on the profile page. The "prior-year pending token is rejected by `claim_membership`" test is already in test_012; 028 only needs to check it after a real reset.
+  - 033: the membership check is now `claim_membership`. Keep the 401 + 42501 check on that call; `loadMembership` throws the PostgREST error unchanged, so its `status` needs passing along.
 
 - Tokens are exactly 64 lowercase hex characters (`^[0-9a-f]{64}$`, enforced by a DB check; ADR-009). `parseInviteToken` should accept exactly that.
 - Match emails with `lower(email) = lower(<auth email>)`. The unique index is on `lower(email)`.
