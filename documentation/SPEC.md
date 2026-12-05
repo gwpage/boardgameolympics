@@ -348,6 +348,8 @@ board-game-olympics/
 │   ├── db/                     ← SQL tests (run in Supabase SQL Editor)
 │   └── deploy/                 ← bash/curl deploy checks
 ├── scripts/
+│   ├── write-config.sh         ← Pages build command: writes public/config.js from env vars
+│   └── keepalive.sh            ← The ping that keepalive.yml runs
 │   └── write-config.sh         ← Cloudflare build command: writes public/config.js from build variables
 ├── .github/
 │   └── workflows/

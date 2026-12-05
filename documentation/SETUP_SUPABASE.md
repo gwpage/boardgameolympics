@@ -241,13 +241,36 @@ where lower(email) = 'gwpage@gmail.com';
 
 ### Project Pausing
 
-**Supabase free tier projects are paused after 7 days of inactivity.** This means if nobody hits the API for a week, your project goes to sleep and users will see errors until it's manually reactivated from the dashboard.
+**Supabase pauses a free-tier project after 7 days of inactivity.** Visitors then see errors until someone restores it from the dashboard.
 
-Mitigation options:
+A GitHub Actions workflow, `.github/workflows/keepalive.yml`, prevents that ([ADR-004](./DECISIONS.md)). Every 3 days it runs `scripts/keepalive.sh`, which calls `get_public_event_info()` with the publishable key. If the ping fails, the run fails and GitHub emails you.
 
-- **Upgrade to the Pro plan** ($25/month) before the event registration period to ensure 24/7 availability.
-- **Set up a cron job** (e.g., via Cloudflare Workers with a scheduled trigger) to ping your Supabase project periodically and keep it active.
-- **Accept the limitation** if the site is only needed during a short registration window when people will be actively using it.
+**Set it up (once):**
+
+1. On GitHub, open the repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**. Add two, using the values from Step 3:
+   - `SUPABASE_URL`: the Project URL, `https://<ref>.supabase.co`.
+   - `SUPABASE_PUBLISHABLE_KEY`: the key starting `sb_publishable_`. Never the secret key; the script refuses it.
+2. Open **Actions** → **keepalive** → **Run workflow**, and check the run goes green. The button appears once the workflow is on `master`.
+
+**It pings one project.** Until production exists, use the dev project's values. At launch (ISSUE-030), change both secrets to the production values. From then on dev can pause when idle, and that's fine: restore it when you next need it.
+
+**Re-enable it when GitHub turns it off.** The repo is public, and GitHub disables scheduled workflows in a public repo after 60 days without repo activity. Between events, expect an email about it 2 or 3 times a year. When it comes:
+
+1. Open **Actions** → **keepalive** → **Enable workflow**.
+2. Click **Run workflow** once, because the next scheduled run may be 3 days away.
+
+**If a run fails**, its log says why:
+
+| Log says | Do this |
+|----------|---------|
+| `HTTP 540: the project is paused` | Open the project in the Supabase dashboard and click **Restore project**. Then run the workflow again. |
+| `is not set` | Add the missing repo secret (above). |
+| `is not a publishable key` | Replace the secret with the `sb_publishable_…` key. If it was a secret key, also revoke it in Supabase. |
+| `couldn't connect` | Check `SUPABASE_URL`, and [status.supabase.com](https://status.supabase.com). |
+| `HTTP 401` | The publishable key is wrong or was revoked. Copy it again from Step 3. |
+| `HTTP 404` | `db/migrations/002_rls.sql` isn't applied to that project. |
+
+The other way to avoid pausing is the Pro plan ($25/month), which never pauses.
 
 ### Free Tier Limits
 
