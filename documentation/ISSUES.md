@@ -802,7 +802,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 - **Status:** Complete (pending dev acceptance: apply `005_membership.sql`, run `test_012_claim_membership.sql` there, and the manual checklist)
 - **Branch:** `issue/012-invite-acceptance-registration`
 - **Spec Reference:** SPEC.md § Invitation-Only Access, § RSVP Flow, § Required Fields
-- **PR:** —
+- **PR:** #24
 
 ### Description
 Turn a signed-in auth user into a member, or reject them. This is where invitation-only access is actually enforced.
