@@ -75,6 +75,7 @@ import { browserStorage, forgetInviteToken, recallInviteToken, rememberInviteTok
 import { renderFeed } from './feed.js';
 import { renderSidebar } from './sidebar.js';
 import { renderRules } from './rules.js';
+import { renderAdmin } from './admin.js';
 import { createElement as create } from './util.js';
 
 /** The site's name: the whole <title> on the home and landing pages, the suffix elsewhere. */
@@ -643,7 +644,7 @@ const VIEWS = Object.freeze({
   [VIEW.ADMIN]: {
     title: 'Admin',
     memberLayout: true,
-    render: memberPage(VIEW.ADMIN, 'Admin', 'the admin panel', 'ISSUE-020'),
+    render: renderAdmin, // admin.js (ISSUE-020); its panels in ISSUE-021 to ISSUE-028
   },
 });
 
