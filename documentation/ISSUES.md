@@ -1282,9 +1282,11 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
   - `public/js/email.js`: `sendInvitation(client, { email, redirectTo })` and `buildBulkEmail({ recipients, subject, body })`.
   - `documentation/email-templates/invite.html`: the Invite template, with placeholder copy.
   - SETUP_SUPABASE.md Step 8: deploying, updating and checking the function.
+  - Step 8's token entry was rewritten on 2026-12-05. The old one-liner, `read -rs MEMBER_JWT; export MEMBER_JWT`, showed no prompt, and its wording invited pasting the token onto the command line. There, zsh answers `export: not valid in this context` (the Boss hit this). Now each token has its own line that prints a prompt, and a check prints only the tokens' lengths. Tried with `expect` in zsh and in macOS's bash 3.2: prompts shown, tokens never echoed, and the script's shell sees both.
 - For ISSUE-023: build `redirectTo` with `buildRedirectUrl(siteBaseUrl(location.href), token)` from `auth.js` (ISSUE-011), and show `message` for each failed address. For ISSUE-027: handle both modes of `buildBulkEmail()`, and show its `RangeError` message.
 - Results:
   - `tests/run.sh`: PASS 245/245 (17 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 21 deliberate breaks to the function, `email.js` and the template were all caught.
+  - After merging `master` (2026-12-05): PASS 337/337 in each of the three time zones. Two earlier runs lost `test_007_cookie_storage.js` to the test server's dropped connections (ISSUE-035), not to this change.
   - Dev's `is_admin` RPC answers 401 to a made-up token and to the publishable key sent as a token, as the function expects.
 - **Not done yet, so not Complete:** the function isn't deployed on dev, the Invite template isn't in the dashboard, and the shell tests haven't passed (they get 404 until it's deployed). The Boss does this with SETUP_SUPABASE.md Step 8, then sends one real invitation to check the email and its link.
 

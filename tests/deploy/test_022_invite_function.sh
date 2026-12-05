@@ -7,12 +7,14 @@
 # It never sends an email: the only admin request has an invalid address.
 #
 # Usage (from anywhere):
-#   MEMBER_JWT=… ADMIN_JWT=… tests/deploy/test_022_invite_function.sh
+#   tests/deploy/test_022_invite_function.sh               # MEMBER_JWT and ADMIN_JWT exported
 #   tests/deploy/test_022_invite_function.sh --no-tokens   # only the signed-out checks
 #
 # MEMBER_JWT and ADMIN_JWT are access tokens of a signed-in dev account that
 # isn't the admin, and of the admin. SETUP_SUPABASE.md Step 8 says how to get
-# them. They last an hour. Don't paste them anywhere else.
+# them and how to enter them at a hidden prompt. Never type a token on the
+# command line (e.g. MEMBER_JWT=eyJ… before the script name): it would be
+# saved in your shell history. They last an hour. Don't paste them anywhere else.
 #
 # The URL and publishable key come from SUPABASE_URL and
 # SUPABASE_PUBLISHABLE_KEY, or from public/config.js if those aren't set.
