@@ -1,6 +1,6 @@
 # Board Game Olympics — Developer Guide
 
-An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS on Cloudflare Pages, with Supabase for the database, auth, storage and email.
+An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS hosted on Cloudflare (Workers static assets), with Supabase for the database, auth, storage and email.
 
 This project sits untouched for up to a year at a time. Start here, then read:
 
@@ -29,7 +29,7 @@ There is no npm, no Node, no bundler and no build step (ADR-001, ADR-005). The o
 ## Repository layout
 
 ```
-public/          Everything the browser loads. Cloudflare Pages serves only this folder (ADR-003).
+public/          Everything the browser loads. Cloudflare serves only this folder (ADR-003, ADR-030).
   index.html     The single page: landing page when logged out, dashboard when logged in.
   config.js      Your Supabase settings (gitignored; see below).
   js/  css/  assets/
@@ -37,6 +37,7 @@ db/              SQL: migrations/ (the schema, applied in order) and seed/ (the 
 tests/           Test harness, test page, and tests: js/, db/, deploy/.
 scripts/         Deploy helpers (from ISSUE-030).
 documentation/   You are here.
+wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
 ```
 
 Site code uses **relative paths only** (no leading `/`), so the site works at `/` in production and at `/public/` locally. A test enforces this.
@@ -280,12 +281,14 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ## Deploying
 
-Pushing to `master` deploys automatically through Cloudflare Pages:
+Pushing to `master` deploys automatically. The site is a Cloudflare Worker that serves static files and runs no code (ADR-030). Cloudflare Pages was the original plan, but new Pages projects can no longer be created.
 
-- **Build command:** `sh scripts/write-config.sh`. It writes `public/config.js` from the Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
-- **Output directory:** `public/`.
+- **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
+- **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
+- **Build command** (from ISSUE-030): `sh scripts/write-config.sh`. It writes `public/config.js` from the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Until then the deployed page says "Board Game Olympics can't start", which is expected.
+- **Check a deploy:** `tests/deploy/test_034_workers_site.sh <site URL>` confirms the page is served and the repo-only files aren't. `--self-test` checks the script itself, offline.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md) and ADR-003. ISSUE-030 sets this up.
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003 and ADR-030 for the reasons.
 
 ## Workflow
 
