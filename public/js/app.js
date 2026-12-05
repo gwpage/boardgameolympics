@@ -73,6 +73,7 @@ import { renderLanding } from './landing.js';
 import { INVITE_PARAM, logOut as logOutThisBrowser, parseInviteToken, siteBaseUrl } from './auth.js';
 import { browserStorage, forgetInviteToken, recallInviteToken, rememberInviteToken, renderRegistration } from './registration.js';
 import { renderFeed } from './feed.js';
+import { renderBoard } from './messages.js';
 import { renderSidebar } from './sidebar.js';
 import { renderRules } from './rules.js';
 import { createElement as create } from './util.js';
@@ -598,7 +599,7 @@ function renderUnavailable({ doc, retry }) {
 }
 
 /** The dashboard: activity feed, then message board (SPEC § Logged-In View). */
-function renderHome({ doc, client, onLeave }) {
+function renderHome({ doc, client, account, onLeave }) {
   const section = (id, heading, body) =>
     create(
       doc,
@@ -614,7 +615,7 @@ function renderHome({ doc, client, onLeave }) {
     // The page has no visible title, but screen-reader users navigate by headings.
     pageHeading(doc, 'Dashboard', { class: 'visually-hidden' }),
     section('activity-feed', 'Activity', renderFeed({ doc, client, onLeave })), // feed.js (ISSUE-018)
-    section('message-board', 'Message board', placeholder(doc, 'the message board', 'ISSUE-016'))
+    section('message-board', 'Message board', renderBoard({ doc, client, account, onLeave })) // messages.js (ISSUE-016)
   );
 }
 
