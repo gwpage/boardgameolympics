@@ -1751,7 +1751,7 @@ Two parts:
 - **Status:** Complete
 - **Branch:** `issue/034-workers-static-assets`
 - **Spec Reference:** SPEC.md § Design Principles, § Tech Stack (Front End, Configuration), § Project Structure; SETUP_CLOUDFLARE.md; DECISIONS.md ADR-003
-- **PR:** —
+- **PR:** #22
 
 ### Description
 The plan was to host the site on Cloudflare Pages (SPEC, ADR-003). On 2026-12-05 the Boss set up Cloudflare and found the dashboard no longer offers a way to create a Pages project. **Workers & Pages → Create** leads only to the Workers form, with a Deploy command (`npx wrangler deploy`) and a Preview command (`npx wrangler preview`). It also showed the error `WorkerResource.getWorkerResult: response missing default_environment.script`. Cloudflare is folding Pages into Workers. Workers can serve a folder of static files ("static assets") with no code, and requests for them are free and unlimited.
