@@ -1009,7 +1009,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
 ## [ISSUE-016] Message board
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/016-message-board`
 - **Spec Reference:** SPEC.md § Message Board
 - **PR:** —
