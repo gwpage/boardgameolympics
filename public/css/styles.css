@@ -927,7 +927,147 @@ h1[tabindex="-1"]:focus {
   color: var(--text-secondary);
 }
 
-/* === Message board & meeple likes (ISSUE-016, ISSUE-017) === */
+/* === Message board & meeple likes (ISSUE-016, ISSUE-017) ===
+ *
+ * js/messages.js renders .board into the dashboard's #message-board section:
+ * the compose form, then the messages. Unlike the feed, the list grows with
+ * the page; the board is the last thing on it.
+ * - The Post button and the error line reuse .login-submit and
+ *   .login-feedback, so every form on the site looks alike.
+ * - Message text keeps its line breaks with white-space: pre-wrap, and long
+ *   words wrap instead of widening the page.
+ * - Over the limit, the counter says how many characters too many and gets a
+ *   red bar, so colour is never the only signal.
+ */
+
+.board-compose {
+  display: grid;
+  gap: 0.375rem;
+  margin-bottom: 0.5rem;
+}
+
+.board-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background-color: var(--bg-card);
+  /* --text-muted, as for .login-input: the box itself has to be visible (WCAG 1.4.11). */
+  border: 1px solid var(--text-muted);
+  border-radius: 0.5rem;
+  resize: vertical;
+}
+
+.board-input:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.board-input[aria-invalid="true"] {
+  border-color: var(--btn-secondary);
+}
+
+.board-compose-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.board-counter {
+  margin: 0;
+  font-size: 0.875rem;
+  /* Digits of equal width, so the counter doesn't jitter while typing. */
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.board-counter[data-over="true"] {
+  padding-left: 0.5rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-left: 4px solid var(--btn-secondary);
+}
+
+/*
+ * .login-submit's top margin is for the login panel; here the footer lines it
+ * up. margin-left: auto keeps Post on the right when a long "too many"
+ * counter pushes it onto a line of its own.
+ */
+.board-compose .login-submit {
+  margin-top: 0;
+  margin-left: auto;
+  min-width: 6rem;
+}
+
+.board-post:disabled {
+  color: var(--text-muted);
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+.board-post[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* The error line: no gap while it's empty. */
+.board-compose .login-feedback {
+  margin: 0;
+}
+
+.board-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-message {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.board-avatar {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+}
+
+.board-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.board-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  margin: 0;
+}
+
+.board-author {
+  font-weight: 600;
+}
+
+.board-time {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.board-text {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+}
 
 /* === Profile & flag upload (ISSUE-014, ISSUE-015) === */
 

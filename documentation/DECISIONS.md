@@ -727,3 +727,26 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A deactivated person can't be re-invited by email: their profile still holds the address, and step 2 answers `deactivated`. Reactivation is the way back.
   - **Confirm email** is now a security setting, not just an email preference. SETUP_SUPABASE.md Step 4 says so next to it.
   - ISSUE-033's ad-blocker check moves to the claim call. supabase-js returns the HTTP status next to the error, and a 401 with 42501 still means the token never arrived.
+
+## [ADR-033] Message board: the year from `current_event_year()`, characters counted as Postgres counts them, and a new post shown from the insert
+- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-016 builds the board: post plain text, read this year's messages newest first, 20 at a time.
+  - The board's query should filter on `event_year`, to match its `(event_year, created_at desc, id desc)` index (ISSUE-003's note). The browser doesn't know the year.
+  - Postgres checks the 1,000-character limit with `char_length`, which counts code points. JavaScript's `.length` and the `maxlength` attribute count UTF-16 units, where an emoji is 2.
+  - A new post has to appear at the top without a reload. The first page may still be loading when someone posts.
+  - The feed scrolls in a box of its own so the board stays reachable below it on a phone (ADR-028). The board needs a choice too.
+- **Decision:**
+  - **The year comes from `current_event_year()`**, called once per visit to the dashboard and kept for later pages. It's the function the column default and the RLS policies use, so the filter can't disagree with them. Unlike reading `event_settings` (the sidebar's query), it also gives a year before any settings exist. If it fails, the board shows the usual error with Try again, which asks again.
+  - **Characters are counted by code point** (`[...text].length`), after trimming the spaces and line breaks around the message, which aren't saved either. `validateMessage(text)` does both. The textarea has no `maxlength`, which would stop at 500 emoji.
+  - **Post is disabled** unless the text would be accepted. The counter says "1,012 / 1,000: 12 too many" over the limit, with a red bar and `aria-invalid`, so colour is never the only signal. The submit handler checks again, and ignores a second press while posting.
+  - **Posting sends only `user_id` and `text`** and asks for the saved row back with the same columns the list uses (`id,text,created_at,author:users(id,name,flag_url)`). That row goes on top: the server's id and time, and the author as everyone else sees them. The board remembers which ids it shows, so a first page that arrives after a quick post doesn't show it twice. "No messages yet" is cleared when the first post arrives.
+  - **The board grows with the page** (the viewport is the scroll root). It's the last thing on the dashboard, so nothing is pushed out of reach.
+  - **Message text keeps its line breaks** with `white-space: pre-wrap`, not `<br>` markup: the text stays one text node and never becomes HTML.
+  - Post and the error line reuse `.login-submit` and `.login-feedback`, so the site's forms look alike.
+- **Consequences:**
+  - One small extra request per dashboard visit, before the first page of messages.
+  - A message can't start or end with blank lines or spaces.
+  - Nothing is live (SPEC § Non-Goals): other people's posts show on the next visit to the dashboard.
+  - ISSUE-017 (meeples) and ISSUE-026 (delete) add their controls inside `renderMessage()`'s `.board-body`, and any columns they need to the board's column list, which the insert shares.

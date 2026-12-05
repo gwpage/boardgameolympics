@@ -83,7 +83,8 @@ function mixedItems() {
  * A stand-in client that answers queries on activity_feed the way PostgREST
  * would: the cursor filter, the newest-first order and the limit. Every time
  * in `rows` has the same format, so comparing strings compares times. Other
- * tables answer "no row".
+ * tables answer "no row" or an empty list, and current_event_year a year, so
+ * the message board beside the feed (ISSUE-016) loads quietly.
  *
  * `failures` is how many activity_feed requests to fail first.
  */
@@ -110,15 +111,18 @@ function createFakeClient({ rows = [], failures = 0 } = {}) {
       getSession: async () => ({ data: { session: { user: { id: '0b6f3c1e-1111-4a3b-9c1d-000000000018' } } }, error: null }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     },
+    rpc: () => ({ then: (resolve, reject) => Promise.resolve({ data: 2025, error: null }).then(resolve, reject) }),
     from(table) {
       const request = { table, order: [] };
       const builder = {
         select: (columns) => { request.columns = columns; return builder; },
+        eq: () => builder,
         order: (column, { ascending }) => { request.order.push(`${column} ${ascending ? 'asc' : 'desc'}`); return builder; },
         limit: (count) => { request.limit = count; return builder; },
         or: (filter) => { request.or = filter; return builder; },
         maybeSingle: async () => ({ data: null, error: null }),
-        then: (resolve, reject) => Promise.resolve(run(request)).then(resolve, reject),
+        then: (resolve, reject) =>
+          Promise.resolve(table === 'activity_feed' ? run(request) : { data: [], error: null }).then(resolve, reject),
       };
       if (table === 'activity_feed') {
         requests.push(request);
@@ -345,7 +349,13 @@ describe('feed: in the app', () => {
     const original = window.IntersectionObserver;
     const observers = [];
     window.IntersectionObserver = class {
-      constructor() { this.disconnected = false; observers.push(this); }
+      constructor(callback, options) {
+        this.disconnected = false;
+        // Only the feed's: it watches its own scrolling box. The message board's (ISSUE-016) watches the viewport.
+        if (options?.root) {
+          observers.push(this);
+        }
+      }
       observe() {}
       unobserve() {}
       disconnect() { this.disconnected = true; }
