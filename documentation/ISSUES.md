@@ -743,7 +743,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 - [x] Invalid emails are rejected before Supabase is called.
 - [x] `mapAuthError` maps `otp_expired`, `over_email_send_rate_limit`, and `access_denied` to friendly text; unknown codes → generic text.
 - [x] Logout calls `signOut` and leaves no `sb-` cookies.
-- [ ] Manual (documented checklist): Google and Facebook round-trips on dev. The checklist is `tests/manual/test_011_sign_in.md`; the Boss runs it on dev before merging.
+- [x] Manual (documented checklist): Google and Facebook round-trips on dev. The checklist is `tests/manual/test_011_sign_in.md`. The Boss ran it on dev and it passed (2026-12-05). Facebook is still off in dev, so its row could only be "Facebook not enabled"; ISSUE-030 checks Facebook before launch.
 
 ### Tasks
 - [x] Write tests
@@ -791,7 +791,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
     - Our `auth.js` ran against the real supabase-js 2.118.0 bundle (hash matching `index.html`) with a fake network. `create_user` was `true` only with a token, and `redirect_to` carried `?invite=<token>`. Logout called `/logout?scope=local` and left no `sb-` cookies in `document.cookie`. Real `otp_disabled`, 429, `email_address_not_authorized`, network and 502 responses each gave the intended message.
     - Dev's `/auth/v1/settings`: email and Google on, Facebook off, sign-ups allowed. Dev's `/authorize?provider=facebook` returns a bare 400 JSON page; Google redirects to Google.
     - The real page against dev, in headless Chrome: the expired-link return (`#error=…&error_code=otp_expired`) opens the panel with its message. The panel was checked at 360 px (in a 360 px frame) and on desktop, in both themes, including the field error and "Check your email" states.
-  - **Pending dev acceptance:** the manual checklist, run by the Boss. Dev first needs its URL Configuration set (README § Signing in). The Facebook rows need Facebook switched on in dev.
+  - **Dev acceptance: done.** The Boss ran `tests/manual/test_011_sign_in.md` on dev and it passed (confirmed 2026-12-05, before PR #13 merged). Dev's `/auth/v1/settings` that day showed email and Google on, Facebook off. So the Facebook round trip is still unchecked: ISSUE-030 switches it on, or removes it from `LOGIN_PROVIDERS`, before launch.
 
 ---
 
