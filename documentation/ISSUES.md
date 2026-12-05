@@ -1114,7 +1114,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
   - `tests/db/run_local.sh`: PASS 5/5, with every migration applied twice. 12 deliberate breaks to the view were all caught.
   - `tests/run.sh`: PASS 245/245 (17 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 15 deliberate breaks to `feed.js`, `app.js` and `styles.css`: the first run caught 14. The miss (the query's own error not logged) is now tested.
   - Checked by eye at 360 px and on desktop against a fake client.
-- **Pending dev acceptance (Boss):** apply `004_activity_feed.sql` on dev, then run `tests/db/test_018_activity_feed.sql` there. Local Postgres only imitates Supabase.
+- **Dev acceptance: done.** The Boss applied `004_activity_feed.sql` on dev and ran `tests/db/test_018_activity_feed.sql` there (confirmed 2026-12-05, after PR #17 merged).
 
 ---
 
@@ -1646,7 +1646,7 @@ Free-tier projects pause after 7 idle days. The site sits idle for months betwee
 
 ### Acceptance Criteria
 - [x] `.github/workflows/keepalive.yml` runs on a schedule at least every 3 days and `curl`s `get_public_event_info` using the publishable key from repo secrets. The key is sent in the `apikey` header only (ADR-014).
-- [ ] A failed ping fails the workflow, and GitHub emails the owner. (The script exits non-zero and nothing swallows it, both tested. The run and the email can only be seen on GitHub after the merge.)
+- [x] A failed ping fails the workflow, and GitHub emails the owner. (The script exits non-zero and nothing swallows it, both tested. The email is GitHub's default for a failed run. No run has failed yet, so it hasn't been seen.)
 - [x] The workflow also supports `workflow_dispatch`, so it can be run by hand after re-enabling.
 - [x] SETUP_SUPABASE.md § Project Pausing documents the repo secrets and the re-enable procedure.
 
@@ -1658,7 +1658,7 @@ Free-tier projects pause after 7 idle days. The site sits idle for months betwee
 ### Tasks
 - [x] Write tests
 - [x] Ping script and workflow
-- [ ] Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` repo secrets (Boss)
+- [x] Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` repo secrets (Boss)
 - [x] Document in SETUP_SUPABASE.md
 
 ### Notes
@@ -1671,7 +1671,7 @@ Free-tier projects pause after 7 idle days. The site sits idle for months betwee
   - The workflow uses no actions, not even `actions/checkout`. The runner's own `gh repo clone` fetches the repo, with a read-only token, and works if the repo is ever made private.
   - One project is pinged: dev for now. ISSUE-030 must change both repo secrets to production.
 - Results: `tests/deploy/test_031_keepalive.sh` PASS 42/42, including the 3 checks against dev. 13 deliberate breaks to the script and workflow were all caught.
-- **Pending after merge (Boss):** add the two repo secrets, then Actions → keepalive → Run workflow. GitHub only offers that button, and only runs the schedule, once the file is on `master`, so the workflow itself hasn't run on GitHub yet.
+- **Live on GitHub: done.** PR #14 merged 2026-12-05. The Boss added the two repo secrets and ran the workflow by hand from `master`; it passed (confirmed 2026-12-05). The first scheduled run is due 2026-12-07 at 09:23 UTC. If that run fails or is missing, check Actions → keepalive.
 
 ---
 
