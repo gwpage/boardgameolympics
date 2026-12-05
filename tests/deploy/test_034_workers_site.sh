@@ -196,6 +196,15 @@ self_test() {
       fail "names $path as exposed" "not in: ${output//$'\n'/ | }"
     fi
   done
+
+  # The repo root has no index.html, so this server answers / with 200 and a
+  # directory listing. Only the title check can tell that isn't the site, so
+  # this proves the title check works, not just the status check.
+  if grep -qF "✗ / returns $HTTP_OK and is the Board Game Olympics page" <<<"$output"; then
+    pass "rejects a 200 at / that isn't the Board Game Olympics page"
+  else
+    fail "rejects a 200 at / that isn't the Board Game Olympics page" "not in: ${output//$'\n'/ | }"
+  fi
 }
 
 main() {

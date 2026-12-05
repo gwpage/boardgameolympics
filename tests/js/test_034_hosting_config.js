@@ -39,6 +39,9 @@ const EXPECTED_WORKER_NAME = 'boardgameolympics';
  */
 const WORKER_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+/** SETUP_CLOUDFLARE.md's table row, e.g. "| Project name (Worker name) | `boardgameolympics` | …". Captures the name. */
+const PROJECT_NAME_ROW_PATTERN = /^\s*\|\s*Project name[^|]*\|\s*`([^`]+)`/m;
+
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATE_LENGTH = 'YYYY-MM-DD'.length;
 
@@ -180,7 +183,11 @@ describe('hosting config: name and settings', () => {
   it('SETUP_CLOUDFLARE.md tells the Boss to use the same name, since a mismatch fails the build', async () => {
     const config = await readHostingConfig();
     const guide = await readRepoFile(SETUP_GUIDE_PATH);
-    assert(guide.includes(`\`${config.name}\``), `${SETUP_GUIDE_PATH} must name the Worker \`${config.name}\``);
+    // The value the Boss types comes from the "Project name" row of Step 3's table.
+    // The name appears elsewhere in the guide too, so this test reads that row and nothing else.
+    const row = guide.match(PROJECT_NAME_ROW_PATTERN);
+    assert(row, `${SETUP_GUIDE_PATH} must have a "| Project name … | \`name\` |" row in its setup table`);
+    assertEqual(row[1], config.name, 'the setup table gives the Worker name from wrangler.jsonc');
   });
 
   it('compatibility_date is a real calendar date that is not in the future', async () => {
