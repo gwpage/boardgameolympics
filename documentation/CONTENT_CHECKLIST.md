@@ -43,6 +43,8 @@ These are entered via the admin panel, but you should have them ready for the in
 
 ## Copy — Rules Page
 
+These go in `public/js/rules.js`, whose header says how. That file is public, like the rest of the site's code, so keep private details (a home address, a phone number) out of it.
+
 - [ ] **Event rules** — the full set of rules for Board Game Olympics. How does scoring work? How are winners determined? What's the format (tournament, round-robin, free play)?
 - [ ] **Code of conduct / house rules** (optional) — any behavioral expectations (e.g., good sportsmanship, cleanup responsibilities).
 - [ ] **Schedule or format overview** — what happens on event day? Is there a structure to the day (rounds, breaks, finals)?

@@ -8,7 +8,7 @@ Spec: [`SPEC.md`](./SPEC.md). Decisions: [`DECISIONS.md`](./DECISIONS.md).
 ## Conventions
 
 - **Branches:** `issue/###-short-description`, cut from `master` (this repo's default branch). PRs target `master`.
-- **Layout:** every file the site serves lives in `public/` (`public/index.html`, `public/js/…`, `public/css/…`, `public/assets/…`), which is the Cloudflare Pages output dir. `db/`, `tests/`, `scripts/` and `documentation/` sit at the repo root and are never served. Site code uses **relative paths only**, so it works at `/` in prod and at `/public/` locally.
+- **Layout:** every file the site serves lives in `public/` (`public/index.html`, `public/js/…`, `public/css/…`, `public/assets/…`), the only folder Cloudflare serves (`assets.directory` in `wrangler.jsonc`, ADR-030). `db/`, `tests/`, `scripts/` and `documentation/` sit at the repo root and are never served. Site code uses **relative paths only**, so it works at `/` in prod and at `/public/` locally.
 - **Local dev:** from the repo root, run `python3 -m http.server 8000`, then open `http://localhost:8000/public/` for the site or `http://localhost:8000/tests/` for the test page.
 - **JS tests:** `tests/js/test_###_*.js`. These are ES modules that import source from `../../public/js/*.js` and run in a real browser via a small hand-written harness (`tests/index.html`), with no npm and no Node. `tests/run.sh` runs them in headless Chrome and exits non-zero on failure. Tests never touch the network; Supabase is replaced with fakes.
 - **DB tests:** `tests/db/test_###_*.sql`. Plain SQL using `ASSERT` inside `begin; … rollback;`, run in the Supabase SQL Editor against the **dev** project (optionally via `psql`). Never run against prod. Roles are simulated with `set local role` plus `request.jwt.claims`. For development, `tests/db/run_local.sh` runs them against a throwaway local Postgres (ADR-013). The dev SQL Editor run is the acceptance check.
@@ -24,7 +24,7 @@ Spec: [`SPEC.md`](./SPEC.md). Decisions: [`DECISIONS.md`](./DECISIONS.md).
 |----|----------|----------|-----|---------|
 | D1 | How do tests run without npm, Node or psql? | Hand-written browser test harness, plus SQL `ASSERT` scripts run in the Supabase SQL Editor. | ADR-001 | ISSUE-001 and every issue's tests |
 | D2 | How are emails sent? Supabase's SMTP setting only powers Auth emails. | An Edge Function calls `inviteUserByEmail` for invitations (sent via Gmail SMTP and the Invite template). Bulk RSVP/reminder emails use `mailto:` links with recipients in BCC. | ADR-002 | ISSUE-022, 023, 027 |
-| D3 | How does a git-deployed site get `config.js`, and how do we keep docs, db and tests from being served? | Site files live in `public/`. The Pages build command `sh scripts/write-config.sh` writes `public/config.js` from Pages env vars. | ADR-003 | ISSUE-001, 030 |
+| D3 | How does a git-deployed site get `config.js`, and how do we keep docs, db and tests from being served? | Site files live in `public/`. The build command `sh scripts/write-config.sh` writes `public/config.js` from Cloudflare build variables. Planned for Pages; on Workers static assets since ADR-030. | ADR-003, ADR-030 | ISSUE-001, 030, 034 |
 | D4 | How do we stop free-tier Supabase from pausing between events? | A scheduled GitHub Actions `curl` ping every 3 days. | ADR-004 | ISSUE-031 |
 
 ## Spec Gaps — Working Assumptions
@@ -44,7 +44,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | A9 | "Reflected immediately" conflicts with the no-realtime non-goal. | Changes are reflected on the next page load or navigation. | 013, 025 |
 | A10 | Country claims could be forged by direct inserts. | Claims are written only by a DB trigger on `users.country`. Clients can't insert. | 002, 003 |
 | A11 | Cookie session "never expires". | 1-year cookie, but Safari caps cookies set from JS at 7 days. Each visit refreshes the session, so active users stay signed in. | 007 |
-| A12 | SETUP_CLOUDFLARE says production branch `main`, but the repo uses `master`. | Use `master` and fix the doc. | 030 |
+| A12 | SETUP_CLOUDFLARE says production branch `main`, but the repo uses `master`. | Use `master` and fix the doc. | 034 |
 | A13 | "Non-responders" scope. | Registered, active users with `no_response`, per spec. Pending email invites are listed separately. | 021, 027 |
 
 ---
@@ -82,16 +82,18 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 027 | Admin — bulk emails | 020, 022 |
 | 028 | Admin — Start New Year | 016, 018, 021 |
 | 029 | Responsive design & accessibility pass | 010, 013–019 |
-| 030 | Production deployment | 001–029, 032 |
+| 030 | Production deployment | 001–029, 032, 033, 034 |
 | 031 | Supabase keep-alive | 003, 032 |
 | 032 | Switch to publishable and secret API keys | 001 |
+| 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011, 034 |
+| 034 | Host on Workers static assets instead of Pages | 001 |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
 2. 003, 004, 005 (after 002) · 006, 008, 032 (after 001) · 007 (after 032)
 3. 009 · 022 · 031 (after 003)
 4. 010, 011, 013, 018, 019
-5. 012
+5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
 8. 023, 024, 026, 028, 029
@@ -146,7 +148,7 @@ Create the static-site skeleton under `public/`, the zero-dependency browser tes
 
 ### Notes
 - Depends on: none.
-- No `package.json`. Cloudflare Pages may try an npm install if one exists, and the project has no npm deps.
+- No `package.json`. Cloudflare's build may try an npm install if one exists, and the project has no npm deps.
 - The runner was first built on Chrome's `--dump-dom` with `--virtual-time-budget`. Virtual time raced off-main-thread work:
   image-decode tests timed out at random. It now uses `tests/server.py` and real time (ADR-001, amended).
   Failure modes were verified by hand: a missing test module, a syntax error in the harness, and a 404 on the harness each fail fast with a clear message.
@@ -718,10 +720,10 @@ The public advertisement for the event: same URL as the dashboard, shown when lo
 ## [ISSUE-011] Authentication — SSO, magic link, logout
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/011-authentication`
 - **Spec Reference:** SPEC.md § Authentication, § Session Management; SETUP_SUPABASE.md Step 4
-- **PR:** —
+- **PR:** #13
 
 ### Description
 Login UI and flows for Google, Facebook, and email magic link, plus logout. Invite tokens survive the round-trip to the auth provider.
@@ -768,7 +770,7 @@ Login UI and flows for Google, Facebook, and email magic link, plus logout. Invi
 ## [ISSUE-012] Invitation acceptance & first-time registration
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Blocked (waiting on PR #13, ISSUE-011)
 - **Branch:** `issue/012-invite-acceptance-registration`
 - **Spec Reference:** SPEC.md § Invitation-Only Access, § RSVP Flow, § Required Fields
 - **PR:** —
@@ -830,37 +832,43 @@ Turn a signed-in auth user into a member, or reject them. This is where invitati
 ## [ISSUE-013] Sidebar — event date & yearly theme
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/013-sidebar-theme`
 - **Spec Reference:** SPEC.md § Sidebar — Yearly Theme, § Responsive Design
-- **PR:** —
+- **PR:** #16
 
 ### Description
 A sidebar on every authenticated page with the event date (prominent), theme title, and description.
 
 ### Acceptance Criteria
-- [ ] Shows date, title, and description for the current event year on every authenticated page.
-- [ ] Collapses to a top banner or expandable section on small screens.
-- [ ] Re-fetched on each page load (A9). Shows an empty state if no settings exist.
+- [x] Shows date, title, and description for the current event year on every authenticated page.
+- [x] Collapses to a top banner or expandable section on small screens.
+- [x] Re-fetched on each page load (A9). Shows an empty state if no settings exist.
 
 ### Tests
 - **Test file(s):** `tests/js/test_013_sidebar.js`
-- [ ] Renders date, title, and description.
-- [ ] Escapes HTML in title and description.
-- [ ] Shows the empty state when there are no settings.
-- [ ] Preserves line breaks in the description.
-- [ ] The collapse toggle flips `aria-expanded`.
+- [x] Renders date, title, and description.
+- [x] Escapes HTML in title and description.
+- [x] Shows the empty state when there are no settings.
+- [x] Preserves line breaks in the description.
+- [x] The collapse toggle flips `aria-expanded`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Sidebar render and fetch
-- [ ] Responsive collapse
+- [x] Write tests
+- [x] Sidebar render and fetch
+- [x] Responsive collapse
 
 ### Notes
 - Depends on: 003, 008, 009.
 - From ISSUE-003: members can read every `event_settings` row. Fetch the current one with `select('event_date,theme_title,theme_desc').order('year', {ascending: false}).limit(1).maybeSingle()`.
 - From ISSUE-008 (ADR-022): show the date with `formatEventDate(settings.event_date)`, which gives "Saturday, February 15, 2025" in every time zone. Never use `new Date(event_date)`, which is the day before in the Americas. Escape title and description with `escapeHtml`, or set `textContent`.
 - From ISSUE-009 (ADR-023): the sidebar is `<aside id="sidebar" class="sidebar" aria-label="This year's event">`, built in `showInMemberLayout()` in `app.js`; replace its placeholder there. The layout is built once per sign-in and kept while the member moves between pages, so a fetch started there runs once per page load (A9). On narrow screens it already sits above the page (`.member-layout`); add the collapse.
+- As built (ADR-027):
+  - `public/js/sidebar.js` exports `renderSidebar({ doc, client })` and `SIDEBAR_TEXT`. `showInMemberLayout()` in `app.js` now takes the client too.
+  - On phones the date and title always show, and "About this year's theme" opens the description. With no description there's no button.
+  - `test_009`'s fake client gained `order`, `limit` and an empty `event_settings` answer. Its checks are unchanged.
+- For ISSUE-025: a saved change shows on the next page load. To show it to the admin at once, replace `#sidebar` with a new `renderSidebar()`.
+- Results: `tests/run.sh` PASS 240/240 (12 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 13 deliberate breaks to `sidebar.js`, `styles.css` and `app.js` were all caught. Checked by eye at 360 px and on desktop against a fake client; not checked signed in on dev.
 
 ---
 
@@ -981,7 +989,7 @@ Post and read plain-text messages, newest first, with infinite scroll.
   - Times: `formatRelativeTime(created_at)`, plus `formatFullTimestamp(created_at)` for the hover title. Avatars: `avatarUrl(author?.flag_url)`.
   - Pass rows on exactly as Supabase returns them. The cursor needs the raw `created_at` string, which has microseconds.
   - If the board was empty, the sentinel shows the empty text. When the first post is prepended, clear it with `sentinel.replaceChildren()`, or hide it with CSS (`.scroll-status[data-state="done"]` after a non-empty list).
-- From ISSUE-009 (ADR-023): the board goes in the `#message-board` section that `renderHome()` in `app.js` draws (replace its placeholder). Navigating away replaces the page and drops its elements, with no teardown hook yet. Add one in `show()` and use it to `destroy()` the scroller, so its observer doesn't outlive the page.
+- From ISSUE-009 (ADR-023): the board goes in the `#message-board` section that `renderHome()` in `app.js` draws (replace its placeholder). ISSUE-018 added the teardown hook: call `onLeave(() => scroller.destroy())`, with `onLeave` from the view's context, so the observer doesn't outlive the page. Pass `onLeave` on from `renderHome()` as it does for the feed.
 ---
 
 ## [ISSUE-017] Meeple likes
@@ -1023,35 +1031,35 @@ A meeple "like" toggle on each message, with a count and a list of who liked it.
 ## [ISSUE-018] Activity feed
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/018-activity-feed`
 - **Spec Reference:** SPEC.md § Activity Feed, § Message Board (Pagination)
-- **PR:** —
+- **PR:** #17
 
 ### Description
 A reverse-chronological feed of country claims and new messages, which gives the event a sense of momentum.
 
 ### Acceptance Criteria
-- [ ] A DB view `activity_feed` (`security_invoker = true`) unions claims and messages for the current year, with actor name and flag, newest first.
-- [ ] Renders lines like "Alex claimed Genovia — 2 hours ago" and "Sam posted a message — 5 minutes ago" (with a short preview).
-- [ ] Infinite scroll in batches of 20. Deleted messages disappear from the feed.
-- [ ] Dashboard layout: feed and board side by side on desktop, stacked or tabbed on mobile.
+- [x] A DB view `activity_feed` (`security_invoker = true`) unions claims and messages for the current year, with actor name and flag, newest first.
+- [x] Renders lines like "Alex claimed Genovia — 2 hours ago" and "Sam posted a message — 5 minutes ago" (with a short preview).
+- [x] Infinite scroll in batches of 20. Deleted messages disappear from the feed.
+- [x] Dashboard layout: feed and board side by side on desktop, stacked or tabbed on mobile.
 
 ### Tests
 - **Test file(s):** `tests/db/test_018_activity_feed.sql`, `tests/js/test_018_feed.js`
-- [ ] SQL: Both kinds of item appear, newest first.
-- [ ] SQL: Prior-year rows are excluded.
-- [ ] SQL: A deleted message disappears from the feed.
-- [ ] SQL: anon and profile-less users see nothing (the view honors RLS).
-- [ ] JS: `describeActivity` produces the right text for claim and message items.
-- [ ] JS: Country names are escaped.
-- [ ] JS: The pagination cursor stays stable across mixed item types, with ties broken by id.
+- [x] SQL: Both kinds of item appear, newest first.
+- [x] SQL: Prior-year rows are excluded.
+- [x] SQL: A deleted message disappears from the feed.
+- [x] SQL: anon and profile-less users see nothing (the view honors RLS).
+- [x] JS: `describeActivity` produces the right text for claim and message items.
+- [x] JS: Country names are escaped.
+- [x] JS: The pagination cursor stays stable across mixed item types, with ties broken by id.
 
 ### Tasks
-- [ ] Write SQL and JS tests
-- [ ] Feed view migration
-- [ ] `public/js/feed.js`
-- [ ] Dashboard layout
+- [x] Write SQL and JS tests
+- [x] Feed view migration
+- [x] `public/js/feed.js`
+- [x] Dashboard layout
 
 ### Notes
 - Depends on: 003, 008, 009.
@@ -1061,38 +1069,56 @@ A reverse-chronological feed of country claims and new messages, which gives the
   - Ties on time are broken by `id`. Claim and message ids are both random uuids, so they never collide. test_008 already pages 45 mixed, tied rows through the helper without gaps or repeats; this issue's cursor test can reuse that approach.
   - Use `createInfiniteScroll`, `formatRelativeTime` and `formatFullTimestamp` as in ISSUE-016. Escape country names and previews with `escapeHtml`.
 - From ISSUE-009 (ADR-023): the feed goes in the `#activity-feed` section that `renderHome()` in `app.js` draws. See the teardown note under ISSUE-016; whichever lands first adds the hook.
+- As built (ADR-028):
+  - `db/migrations/004_activity_feed.sql`: columns `id`, `kind` (`claim` or `message`), `occurred_at`, `actor_name`, `actor_flag_url`, `country`, `message_preview`.
+  - `public/js/feed.js` exports `renderFeed(context)`, `renderActivityItem`, `describeActivity`, `ACTIVITY`, `FORMER_MEMBER` and `FEED_TEXT`.
+  - `app.js`: views get `onLeave(callback)`. `renderHome()` puts the feed in `#activity-feed`.
+  - The dashboard has two columns from 64rem and is stacked below that. The feed scrolls in its own box.
+  - `test_009`'s fake client gained `order`, `limit` and an empty list answer. Its checks are unchanged.
+- Results:
+  - `tests/db/run_local.sh`: PASS 5/5, with every migration applied twice. 12 deliberate breaks to the view were all caught.
+  - `tests/run.sh`: PASS 245/245 (17 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 15 deliberate breaks to `feed.js`, `app.js` and `styles.css`: the first run caught 14. The miss (the query's own error not logged) is now tested.
+  - Checked by eye at 360 px and on desktop against a fake client.
+- **Pending dev acceptance (Boss):** apply `004_activity_feed.sql` on dev, then run `tests/db/test_018_activity_feed.sql` there. Local Postgres only imitates Supabase.
+
 ---
 
 ## [ISSUE-019] Rules page
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/019-rules-page`
 - **Spec Reference:** SPEC.md § Page Structure (Rules); CONTENT_CHECKLIST.md § Rules Page
-- **PR:** —
+- **PR:** #15
 
 ### Description
 `#/rules`: event rules, format, conduct, FAQ, and a link to the Google Sheet game list.
 
 ### Acceptance Criteria
-- [ ] Renders rules, schedule/format, code of conduct, and FAQ sections, with placeholder copy until delivered.
-- [ ] The Google Sheet link is a named constant and opens in a new tab with `rel="noopener noreferrer"`.
-- [ ] While the sheet URL is still a placeholder, shows "Game list coming soon" instead of a broken link.
+- [x] Renders rules, schedule/format, code of conduct, and FAQ sections, with placeholder copy until delivered.
+- [x] The Google Sheet link is a named constant and opens in a new tab with `rel="noopener noreferrer"`.
+- [x] While the sheet URL is still a placeholder, shows "Game list coming soon" instead of a broken link.
 
 ### Tests
 - **Test file(s):** `tests/js/test_019_rules.js`
-- [ ] All section headings render.
-- [ ] The sheet link has the constant `href`, `target="_blank"`, and `rel="noopener noreferrer"`.
-- [ ] A placeholder URL shows the "coming soon" text.
+- [x] All section headings render.
+- [x] The sheet link has the constant `href`, `target="_blank"`, and `rel="noopener noreferrer"`.
+- [x] A placeholder URL shows the "coming soon" text.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/rules.js`
+- [x] Write tests
+- [x] `public/js/rules.js`
 
 ### Notes
 - Depends on: 009.
 - From ISSUE-009 (ADR-023): replace the `VIEW.RULES` placeholder in `app.js`'s `VIEWS`. Keep an `<h1 tabindex="-1">`: focus moves to it when a member opens the page from the nav.
 - If the sheet changes every year, move its URL into `event_settings` later.
+- As built:
+  - `public/js/rules.js` exports `renderRules(context)`, `RULES_SECTIONS` (event rules, schedule and format, code of conduct, FAQ) and `GAME_LIST` (the sheet's URL and link text). It makes no database calls.
+  - Placeholder copy follows ADR-024: "[Placeholder: …]" on the page, `data-placeholder` on the section, `placeholder: true` in the source. The `grep` in README § Placeholder content finds it.
+  - The sheet link shows only once `GAME_LIST.placeholder` is false. A test then requires a `https://docs.google.com/spreadsheets/` address. It also tells screen readers that it opens in a new tab.
+  - The rules text is in a file anyone can download. The page itself is members-only, but nothing private should go in the copy (noted in CONTENT_CHECKLIST.md).
+- Results: `tests/run.sh` PASS 237/237 (9 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 12 deliberate breaks to `rules.js` and `app.js` were all caught. Checked by eye at 360 px and on desktop, in both themes, against a fake client.
 
 ---
 
@@ -1172,10 +1198,10 @@ Generate shareable invite links, list all invitations, revoke unused ones, and s
 ## [ISSUE-022] Email delivery mechanism
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/022-email-delivery`
 - **Spec Reference:** SPEC.md § Email (Invitations, Magic Links & Reminders), § Email Actions; SETUP_SUPABASE.md § Configure Email for Invitations; DECISIONS.md ADR-002
-- **PR:** —
+- **PR:** #18
 
 ### Description
 Supabase's custom SMTP setting only powers **Auth** emails, so a static site needs a server-side piece to send invitations. Per ADR-002:
@@ -1505,7 +1531,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 - **PR:** —
 
 ### Description
-Stand up the production Supabase project and the Cloudflare Pages site on the custom domain. The site deploys from `public/`, with `config.js` generated at deploy time (ADR-003).
+Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
 
 ### Acceptance Criteria
 - [ ] The prod Supabase project has:
@@ -1516,8 +1542,8 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
   - Gmail SMTP
   - the email templates
   - publishable and secret API keys, with the legacy keys deactivated (SETUP_SUPABASE.md Step 3)
-- [ ] Cloudflare Pages is connected to GitHub with production branch `master` (A12), on the custom domain with SSL.
-- [ ] Pages build command is `sh scripts/write-config.sh` and the build output directory is `public/`. The script writes `public/config.js` from the Pages env vars `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. It fails the build if either is missing, or if the key is a secret key (`sb_secret_…`).
+- [ ] The Worker, connected to GitHub with production branch `master` in ISSUE-034, is on the custom domain with SSL.
+- [ ] The Worker's build command is `sh scripts/write-config.sh`. `wrangler.jsonc` already serves only `public/`. The script writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. It fails the build if either is missing, or if the key is a secret key (`sb_secret_…`).
 - [ ] A `public/_headers` file sets a Content-Security-Policy (self + the pinned CDN + Supabase origin), `X-Content-Type-Options`, `Referrer-Policy`, and `frame-ancestors 'none'`.
 - [ ] SETUP_CLOUDFLARE.md and SETUP_SUPABASE.md are updated to match reality.
 
@@ -1539,7 +1565,7 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 - [ ] Write tests
 - [ ] `scripts/write-config.sh` and `public/_headers`
 - [ ] Provision prod Supabase
-- [ ] Connect Pages (build command, output dir `public/`, env vars) and the domain
+- [ ] Set the Worker's build command and build variables, and attach the domain. ISSUE-034 made the GitHub connection.
 - [ ] Update setup docs
 
 ### Notes
@@ -1550,6 +1576,11 @@ Stand up the production Supabase project and the Cloudflare Pages site on the cu
 
 - Apply migrations per SETUP_SUPABASE.md Step 6. Before any invitations go out, the admin sets the event date and theme, which creates the first `event_settings` row. Rows created earlier would be stamped with the calendar year (ADR-008).
 - From ISSUE-005: on prod, apply **only** `db/seed/001_admin.sql` (SETUP_SUPABASE.md Step 7). Never apply `002_test_data_2025.sql`. Its guard can't recognise a new prod project that has no event yet. Then sign in as gwpage@gmail.com to link the admin profile.
+- From ISSUE-034 (ADR-030):
+  - Decide `workers_dev` for launch, in `wrangler.jsonc`, not the dashboard. Turning it off doesn't turn off preview URLs.
+  - After attaching the custom domain in the dashboard, push a commit and check the domain survives the deploy. If a deploy drops it, declare it in `wrangler.jsonc` (`routes` with `custom_domain: true`). Then keep `workers_dev` explicit, because its default becomes `false` once routes exist.
+  - `public/_headers` works on Workers static assets: up to 100 rules, 2,000 characters per line. Workers reads the file and doesn't serve it.
+  - `tests/deploy/test_034_workers_site.sh` already checks `/` and the repo-only 404s. test_030 can call it, then add `/config.js` and the headers.
 - From ISSUE-010 (ADR-024):
   - The production domain is **`boardgameolympics.net`** (the Boss, 2026-11-16). `index.html`'s `og:url` and `og:image` already use it, and SETUP_CLOUDFLARE.md / SETUP_SUPABASE.md name it. Check that `https://boardgameolympics.net/assets/images/og-image.png` loads once deployed.
   - Before going live, nothing marked `data-placeholder` or `placeholder: true` should remain. README § Placeholder content has the `grep`; consider making it a deploy check.
@@ -1631,3 +1662,154 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 - The Postgres roles are unchanged. A publishable-key request runs as `anon` when signed out and as `authenticated` when signed in. A secret-key request runs as `service_role`. RLS policies and grants (ISSUE-002/003) need no change.
 - **Boss action (dashboard, before the end of 2026):** on dev, and on prod once it exists, create the new keys if they're missing, then deactivate the legacy keys (SETUP_SUPABASE.md Step 3). Nothing in the repo uses the legacy keys, so deactivating them breaks nothing.
 - Verified: `tests/run.sh` passes 34/34. The manual `git grep` finds only historical notes and explanations of the legacy keys. No SQL changed, so the DB tests are unaffected.
+
+---
+
+## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
+
+- **Type:** Enhancement
+- **Status:** Blocked (waiting on PR #13, ISSUE-011)
+- **Branch:** `issue/033-same-origin-api-proxy`
+- **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
+- **PR:** —
+
+### Description
+Some ad blockers filter traffic at the system level. AdGuard is one: its Mac, Windows and Android apps have a **Block third-party Authorization header** option. A blocker like that removes the `Authorization` header from the browser's requests to `<ref>.supabase.co`, because that is a different site from the page. Sign-in still works, but every database request after it runs as signed out (`anon`). So a signed-in guest sees "Can't reach Board Game Olympics", and Try again doesn't help. This was found on 2026-11-17 during ISSUE-011's manual test. Guests are likely to run blockers like this, and they shouldn't have to turn them off to use the site.
+
+Two parts:
+1. **Proxy.** A small Worker script on the site's own domain, at `/api/*`, passes requests on to Supabase. The browser only ever talks to its own origin, so nothing is third-party and nothing gets stripped.
+2. **Message.** If a signed-in visitor's request still comes back as signed out, the site says that something on their device, probably an ad blocker, is the likely cause, and how to fix it. Today it just says "Can't reach…".
+
+### Acceptance Criteria
+- [ ] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations.
+- [ ] The proxy:
+  - forwards only Supabase's API paths (`auth/v1`, `rest/v1`, `storage/v1`, `functions/v1`), to the project named in the Worker's runtime variable `SUPABASE_URL`. Anything else gets a 404 without Supabase being contacted, so it is not an open proxy;
+  - keeps the method, path, query string, body and request headers. The exceptions are `Cookie`, because the site's own session cookies must never leave it, and hop-by-hop headers;
+  - returns Supabase's status, headers and body unchanged, including redirects (OAuth's 302 to Google), and caches nothing;
+  - never logs request headers or bodies;
+  - has no dependencies and no build step of ours.
+- [ ] With AdGuard's **Block third-party Authorization header** on, Google and magic-link sign-ins on the deployed site end on the right view: "not on the guest list", or the dashboard for a linked profile.
+- [ ] A signed-in visitor whose membership check is answered with HTTP 401 and code `42501` sees a dedicated message. It says something on this device, probably an ad blocker, is stopping the site from working, says what to allow, and offers Try again. A 403, a network failure or any other error still shows "Can't reach…".
+- [ ] Docs:
+  - SPEC: § Design Principles, § Configuration, and § Project Structure, which gains the Worker script;
+  - ADR-026, plus ADR-021's note that session cookies never reach Supabase;
+  - README: local dev and the new message;
+  - SETUP_CLOUDFLARE.md: the Worker script and its runtime variable.
+
+### Tests
+- **Test file(s):** `tests/js/test_033_api_proxy.js`, `tests/js/test_033_blocked_token.js`, `tests/deploy/test_033_api_proxy.sh`, `tests/manual/test_033_ad_blocker.md`
+- [ ] Proxy, with a fake `fetch`:
+  - each allowed prefix is forwarded to the right upstream URL, with method, query, body and headers intact, and without `Cookie`;
+  - a disallowed path, a path-traversal attempt (`..`, `%2e%2e`) and a missing `SUPABASE_URL` never reach the fake `fetch`;
+  - a 302 comes back with its `Location` untouched;
+  - an upstream network failure gives 502.
+- [ ] Config: in production mode the client's URL resolves to the site's own `/api`. `validateConfig` accepts both that and a direct `https://<ref>.supabase.co`.
+- [ ] Blocked token: `loadAccount` with a session and a membership check answered 401 + 42501 returns the new state, and its view shows the message. A 403 + 42501, a network error and a signed-out visitor don't.
+- [ ] Deploy (`bash` and `curl` against a deployed URL):
+  - `POST /api/rest/v1/rpc/get_public_event_info` returns 200;
+  - `/api/elsewhere` returns 404;
+  - no response carries `Set-Cookie`.
+- [ ] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears.
+
+### Tasks
+- [ ] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code
+- [ ] Write tests
+- [ ] Blocked-token state and message (`app.js`)
+- [ ] Worker script for `/api/*`: `main` in `wrangler.jsonc`, with `assets.run_worker_first` covering `/api/*`
+- [ ] Client URL and config (`supabase.js`, `config.example.js`, and `scripts/write-config.sh` if ISSUE-030 hasn't written it yet)
+- [ ] Docs: SPEC, ADR-021, README, SETUP_CLOUDFLARE.md, and the SETUP_SUPABASE.md Step 3 fixes in the Notes
+- [ ] Deploy to a preview URL and run the deploy and manual tests (Boss)
+
+### Notes
+- Depends on: 007, 009, 011. ISSUE-011's PR #13 isn't merged yet, and this issue changes `app.js`'s account loading, which 011 also changed. ISSUE-012 replaces the membership check with `claim_membership`. Whichever of 012 and 033 lands second keeps the 401 + 42501 check on the new call.
+- **How it was found (2026-11-17).** Signed-in calls failed with `permission denied for function current_member_id` (42501, HTTP 401). The grants were fine, and so was the token (`role: authenticated`, ES256, signed by the current key). supabase-js and dev's settings were fine too. A temporary `debug_whoami()` RPC showed PostgREST receiving no `Authorization` header, and claims of just `{"role":"anon"}`. curl from the same Mac always got the token through; Firefox, Safari and Chrome never did. The Boss's AdGuard was removing it.
+- **Telltale.** A refused signed-in caller gets **403**. A 401 with 42501 means the request arrived with no token at all, and that's what the message keys on. supabase-js returns the status next to the error (`{ data, error, status }`).
+- **Why not the alternatives:**
+  - A Supabase custom domain does the same job with no code, but needs a paid plan plus the custom-domain add-on.
+  - Email sign-in doesn't help. Every sign-in method ends with the same kind of token, sent the same way.
+  - Other blockers (uBlock Origin, Brave, Pi-hole) don't change request headers, so this mainly affects HTTPS-filtering apps like AdGuard.
+- **Proposed config shape** (to settle in ADR-026):
+  - `config.js`'s `SUPABASE_URL` keeps meaning "where the browser sends Supabase requests".
+  - In production, `write-config.sh` writes the same-origin path `'/api'`, and `supabase.js` resolves it against `location.origin`. It can't be written out in full, because preview deployments have their own hostnames.
+  - The script reads the real project URL from a runtime variable (`vars` in `wrangler.jsonc`, or the Worker's **Settings → Variables and Secrets**). Build variables aren't visible to a running Worker.
+  - On dev, `config.js` keeps the direct `https://<ref>.supabase.co`.
+- **Cost.** Requests that run the Worker script count toward the Free plan's 100,000 a day. Past that, `run_worker_first` requests get a 429, while static files stay free. Each Supabase call becomes one function request, and so does each flag image served from `getPublicUrl()`.
+- **Risks to check on the preview:**
+  - Supabase Auth's per-IP rate limits. Through the proxy, Supabase may see Cloudflare's address instead of the guest's, which would put every guest in one bucket. Check the IP in the Auth logs. If it's shared, raise the limits (Authentication → Rate Limits), or forward the client's address if Supabase honours it.
+  - The free plan's CPU limit per request. Streaming bodies straight through should stay well under it. A 2 MB flag upload is the case to try.
+  - Session cookies, a few KB, now reach the function on every `/api` request, because it's the same origin. The function drops them, and nothing else changes.
+- **Local dev.** `python3 -m http.server` can't run a Worker script, and Cloudflare's `wrangler dev` would need npm. Proposed: dev keeps talking to Supabase directly. A developer with such a blocker allowlists `*.supabase.co`, and the new message tells them to.
+- **The Worker must exist** before the proxy can be tested (ISSUE-034). Turn on preview builds so a branch gets its own URL.
+- From ISSUE-034 (ADR-030): hosting moved from Pages to an assets-only Worker. Adding `main` will fail `test_034_hosting_config.js`'s no-`main` test, which expects this issue to change it deliberately.
+- Changes for other issues once this lands:
+  - 030: the CSP can tighten to `connect-src 'self'` and `img-src 'self'`, since flags come through the proxy. Add 033's deploy test to the smoke run.
+  - 015: flag URLs from `getPublicUrl()` point at `/api/storage/v1/…`.
+  - 022: `functions.invoke('invite-user')` goes through the proxy. Nothing to change.
+  - 011's manual checklist: under "Before you start", add that anyone with an OS-level ad blocker should allowlist `*.supabase.co` on dev.
+- Also fix SETUP_SUPABASE.md Step 3, found during the investigation:
+  - "Supabase rejects a new-style key there as 'Invalid JWT'" is wrong. Dev treats a publishable key sent as `Bearer` as signed out (42501), not as an invalid JWT.
+  - "Your users' sessions are still signed with the project's legacy JWT secret" is wrong. Dev signs them with the newer signing keys (ES256), and recently created projects start that way. Amend ADR-014's matching consequence too.
+
+---
+
+## [ISSUE-034] Host on Workers static assets instead of Pages
+
+- **Type:** Enhancement
+- **Status:** Complete
+- **Branch:** `issue/034-workers-static-assets`
+- **Spec Reference:** SPEC.md § Design Principles, § Tech Stack (Front End, Configuration), § Project Structure; SETUP_CLOUDFLARE.md; DECISIONS.md ADR-003
+- **PR:** #22
+
+### Description
+The plan was to host the site on Cloudflare Pages (SPEC, ADR-003). On 2026-12-05 the Boss set up Cloudflare and found the dashboard no longer offers a way to create a Pages project. **Workers & Pages → Create** leads only to the Workers form, with a Deploy command (`npx wrangler deploy`) and a Preview command (`npx wrangler preview`). It also showed the error `WorkerResource.getWorkerResult: response missing default_environment.script`. Cloudflare is folding Pages into Workers. Workers can serve a folder of static files ("static assets") with no code, and requests for them are free and unlimited.
+
+So the site becomes an assets-only Worker. A small `wrangler.jsonc` at the repo root tells Cloudflare to serve `public/` and nothing else. Push-to-deploy, the `public/` layout and the deploy-time `config.js` (ADR-003) all carry over.
+
+### Acceptance Criteria
+- [x] `wrangler.jsonc` at the repo root, heavily commented:
+  - `name` is `boardgameolympics`, the Worker name used in the dashboard;
+  - `assets.directory` is `./public`, so `documentation/`, `db/`, `tests/` and `scripts/` are never uploaded;
+  - no `main`, so no Worker script runs;
+  - `compatibility_date` and `workers_dev` set explicitly.
+- [x] Still no `package.json`, and nothing new to install for local development.
+- [x] ADR-030 records the switch. ADR-003 notes the amendment.
+- [x] Docs match: SETUP_CLOUDFLARE.md is rewritten for the Workers flow (also fixing A12: production branch `master`, serve `public/`), plus SPEC, README, SETUP_SUPABASE.md, CLAUDE.md, the comments in `config.example.js` and `index.html`, and the config error text in `supabase.js`.
+- [x] ISSUE-030 and ISSUE-033 are updated for Workers.
+
+### Tests
+- **Test file(s):** `tests/js/test_034_hosting_config.js`, `tests/deploy/test_034_workers_site.sh`
+- [x] JS: `wrangler.jsonc` parses, with comments allowed. The test's own comment stripper leaves `//` inside strings alone.
+- [x] JS: `assets.directory` is `./public`, and `public/index.html` exists there.
+- [x] JS: no `main` key, so the Worker is assets-only.
+- [x] JS: `name` is a valid Worker name and appears in SETUP_CLOUDFLARE.md. A mismatch between the dashboard name and the config's `name` fails the build.
+- [x] JS: `compatibility_date` is a real `YYYY-MM-DD` date, not in the future. `workers_dev` is a boolean.
+- [x] Deploy script: `/` returns 200 with the site's title. `/wrangler.jsonc` and repo-only paths (`/documentation/SPEC.md`, `/db/`, `/tests/`, `/scripts/`, `/CLAUDE.md`) return 404. Checked against a local server rooted at `public/` (passes) and one rooted at the repo (fails, names each exposed path, and rejects its directory listing at `/` as not the site).
+
+### Tasks
+- [x] Write tests
+- [x] `wrangler.jsonc`
+- [x] ADR-030, SPEC, CLAUDE.md
+- [x] SETUP_CLOUDFLARE.md, README, SETUP_SUPABASE.md
+- [x] Code comments and the config error text
+- [x] ISSUE-030, ISSUE-033 and the tracker conventions
+
+### Notes
+- Depends on: 001.
+- ADR-029 is taken by ISSUE-022 (PR #18, not merged yet), so this is ADR-030.
+- As built (ADR-030):
+  - `wrangler.jsonc`: `name` `boardgameolympics`, `compatibility_date` `2026-12-01`, `workers_dev` `true`, `assets.directory` `./public`, and no `main`.
+  - `tests/deploy/test_034_workers_site.sh <url>` checks a deployed site. With `--self-test`, it checks itself against two throwaway local servers, using Python's standard library.
+  - Dashboard field names in SETUP_CLOUDFLARE.md come from Cloudflare's Workers Builds docs, read on 2026-12-05. The guide says to go by meaning if a label differs.
+  - Cloudflare's docs didn't say whether `compatibility_date` may be in the future. The test refuses it anyway, because a future date is certainly a mistake.
+- Results:
+  - `tests/run.sh`: PASS 276/276 (10 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12.
+  - `tests/deploy/test_034_workers_site.sh --self-test`: PASS 8/8.
+  - Deliberate breaks:
+    - wrangler.jsonc: serving `.`, adding `main`, an uppercase name, a different valid name, a future date, an impossible date, a trailing comma, and a string `workers_dev`. All 8 were caught.
+    - The guide: the first run missed a guide whose setup table named a different Worker, because the right name appears elsewhere in the guide. The test now reads the table row.
+    - The deploy script: dropping a path from its list and always passing the 404 check were caught. Skipping the title check was missed at first; the self-test now covers it.
+- **Pending acceptance (Boss):**
+  - Create the Worker per SETUP_CLOUDFLARE.md Step 3, and check the first build succeeds.
+  - Run `tests/deploy/test_034_workers_site.sh https://boardgameolympics.<subdomain>.workers.dev`.
+  - Until ISSUE-030, the page shows "Board Game Olympics can't start". That's expected.
+  - If the `default_environment.script` error comes back, note what fixed it in SETUP_CLOUDFLARE.md.

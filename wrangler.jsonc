@@ -1,0 +1,54 @@
+// wrangler.jsonc: how Cloudflare hosts Board Game Olympics (ISSUE-034, ADR-030).
+//
+// WHAT THIS IS
+//   The site is a Cloudflare Worker that only serves static files ("static
+//   assets"). It runs no code of ours. This file tells Cloudflare which folder
+//   to upload and what the Worker is called. Cloudflare's build reads it on
+//   every push to master (Workers Builds, set up in SETUP_CLOUDFLARE.md) and
+//   runs `npx wrangler deploy`, Cloudflare's own tool on Cloudflare's machine.
+//   The repo still has no package.json and nothing to install (SPEC § Design
+//   Principles).
+//
+// WHY NOT CLOUDFLARE PAGES
+//   Pages was the original plan, but since late 2026 the dashboard no longer
+//   offers a way to create a Pages project. Cloudflare is merging Pages into
+//   Workers (ADR-030).
+//
+// FORMAT
+//   JSON with comments (JSONC). Don't leave trailing commas: Wrangler would
+//   accept them, but tests/js/test_034_hosting_config.js parses this file with
+//   JSON.parse after removing comments, and would fail.
+//
+// TESTS
+//   tests/js/test_034_hosting_config.js checks these settings.
+//   tests/deploy/test_034_workers_site.sh checks the deployed site from outside.
+{
+  // The Worker's name. It must match the name given in the Cloudflare
+  // dashboard, or every build fails. It's also the first part of the free
+  // address, https://boardgameolympics.<account-subdomain>.workers.dev.
+  "name": "boardgameolympics",
+
+  // Which version of Cloudflare's runtime behaviour to use. It hardly matters
+  // for a Worker that only serves files. It must be a real date that isn't in
+  // the future. There's no need to bump it each year.
+  "compatibility_date": "2026-12-01",
+
+  // Serve the free *.workers.dev address too. That's useful before the custom
+  // domain is attached (SETUP_CLOUDFLARE.md Step 4). ISSUE-030 decides whether
+  // to turn it off for launch. Change it HERE, not in the dashboard: the next
+  // deploy resets a dashboard change back to this value.
+  "workers_dev": true,
+
+  // There is deliberately no "main" key, so no Worker script runs. Every
+  // request is a static-asset request, which is free and unlimited, and the
+  // site has no server code. ISSUE-033's proposed proxy would add one.
+  "assets": {
+    // Upload public/ and nothing else (ADR-003). documentation/, db/, tests/,
+    // scripts/ and this file sit outside it, so they're never published.
+    // Paths are relative to this file.
+    //
+    // Unknown paths get a plain 404. The app uses hash routes (#/rules,
+    // ADR-023), so no rewrite rules are needed for reloads or shared links.
+    "directory": "./public"
+  }
+}

@@ -55,7 +55,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 - **Context:** The spec keeps Supabase settings in a gitignored `config.js` and auto-deploys from GitHub to Cloudflare Pages with no build step. Those two conflict: a git-based deploy never sees the gitignored file, so production would have no config. Separately, using the repo root as the Pages output directory would publicly serve `documentation/`, `db/`, `tests/`, and `scripts/`.
 - **Decision:**
   - **Layout:** everything the browser loads lives in `public/` (`index.html`, `config.example.js`, `css/`, `js/`, `assets/`). Repo-only material stays at the root.
-  - **Pages settings:**
+  - **Pages settings** (amended 2026-12-05: the site is now hosted as a Workers static-assets site, not on Pages. The same three settings now live in `wrangler.jsonc` and the Worker's build settings. See ADR-030):
     - Build command: `sh scripts/write-config.sh`, a few lines of POSIX shell with no npm.
     - Build output directory: `public/`.
     - Environment variables: `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. (Amended 2026-11-14: originally `SUPABASE_ANON_KEY`, see ADR-014.)
@@ -558,3 +558,61 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Link previews point at production even from a local or preview copy of the site, which is what they're for. `og-image.png` only resolves once ISSUE-030 has deployed it.
   - Placeholder text is visible on the page in square brackets, so nobody mistakes it for final copy.
   - When final artwork arrives, the two derived images must be regenerated, or replaced with supplied ones.
+
+---
+
+## [ADR-028] Activity feed: a security_invoker view, and a feed that scrolls in its own box
+- **Date:** 2026-12-02
+- **Status:** Accepted
+- **Context:** The dashboard's feed mixes two tables, country claims and messages, newest first, with infinite scroll (SPEC § Activity Feed). On phones it sits above the message board (SPEC § Responsive Design). Nothing yet stopped a view's infinite scroll when the member left the page (ISSUE-009's note under ISSUE-016).
+- **Decision:**
+  - **One view, `public.activity_feed`** (`db/migrations/004_activity_feed.sql`), a `union all` of both tables. One keyset cursor then pages the mix (ADR-022). Merging two separately paged lists in the browser would be far more code.
+  - **`security_invoker = true`**, so the caller's grants and RLS apply: strangers and deactivated people get no rows. Every privilege is revoked, then only `select` is granted, to `authenticated` alone. The view also filters on the current event year itself, so the indexes are used and the table owner sees the same feed.
+  - **Left joins** to `users`. A removed member's items stay, with a null name that the page shows as "Former member". The admin, who can read deactivated profiles, still sees the name.
+  - **Message previews are cut in the database**: 140 characters, then "…". The feed never downloads whole messages.
+  - **The feed scrolls inside its own box** (20rem on phones, 40rem from 64rem up), and the infinite scroll watches that box. If the page scrolled instead, a phone's feed would keep growing ahead of the reader and the message board below would stay out of reach. The box is focusable, so a keyboard can scroll it. Tabs, which the issue also allowed, would hide one half.
+  - **`onLeave(callback)`** joins the context every view gets. `app.js` runs the callbacks before it replaces a view, and when the app stops. ISSUE-016 uses it too.
+- **Consequences:**
+  - The migration must be applied before this code is used, or the feed says it couldn't load. The rest of the page still works.
+  - A new kind of activity means a new `union all` branch and a new case in `describeActivity()`, which throws on a kind it doesn't know.
+  - A message you post doesn't appear in the feed until you next open the dashboard.
+  - If the dashboard is left open, "5 minutes ago" goes stale. The exact time is on hover.
+## [ADR-027] Sidebar: one fetch per page load, and a CSS-only collapse
+- **Date:** 2026-12-02
+- **Status:** Accepted
+- **Context:** ISSUE-013 shows the event date and theme on every member page (SPEC § Sidebar — Yearly Theme). SPEC § Responsive Design lets it collapse to a banner or an expandable section on small screens. Assumption A9 says admin changes show on the next page load.
+- **Decision:**
+  - **`public/js/sidebar.js`** (not in SPEC § Project Structure; noted in its header) renders the `<aside>`. `app.js` builds it with the member layout, once per page load or sign-in, so moving between pages never refetches.
+  - **The query** is the `event_settings` row with the highest year (ADR-008), and only the three columns shown.
+  - **Four states**: loading, the event, nothing announced yet (no row; not an error), and couldn't load (logged, with "Reload the page to try again"). A failure never affects the page beside it.
+  - **Phones** get a banner with the date and title, and a button that opens the description. **From 48rem** the description always shows and the button is hidden. CSS alone makes the difference, keyed on the button's `aria-expanded`. JavaScript never looks at the screen width, so rotating a phone can't leave the description stuck hidden.
+  - **Line breaks** in the description show through `white-space: pre-line`; the text is still a text node.
+- **Consequences:**
+  - Someone who keeps a tab open doesn't see a changed date until they reload.
+  - The layout tests load the real stylesheet into iframes 360 px and 1024 px wide and check what is visible. ISSUE-029 can reuse `atWidth()` from `test_013_sidebar.js`.
+  - ADR-026 is reserved for ISSUE-033.
+
+---
+
+## [ADR-030] Host on Cloudflare Workers static assets instead of Pages
+- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Context:**
+  - SPEC and ADR-003 planned Cloudflare Pages. On 2026-12-05 the Boss set up Cloudflare and found no way to create a Pages project. **Workers & Pages → Create** offered only the Workers form, which asks for a Deploy command (`npx wrangler deploy`) and a Preview command (`npx wrangler preview`). It also showed `WorkerResource.getWorkerResult: response missing default_environment.script`. Others report the same. Cloudflare is folding Pages into Workers, and its Pages docs now say to start new projects on Workers.
+  - Workers can serve a folder of files with no code ("static assets"). Cloudflare's docs say requests for static assets are "free and unlimited". The Free plan allows 20,000 files per version and 25 MiB per file.
+  - Other routes were weaker. Creating a Pages project from a terminal would need Node and npm on the Boss's Mac. A direct-upload project can't be connected to GitHub later, so it would lose push-to-deploy. Another host would move the site off the Cloudflare account that already runs the domain.
+- **Decision:**
+  - **An assets-only Worker named `boardgameolympics`**, configured by a heavily commented `wrangler.jsonc` at the repo root:
+    - `assets.directory` is `./public`, so only `public/` is uploaded (ADR-003);
+    - there is no `main`, so no Worker script runs;
+    - `workers_dev` is set explicitly, and `compatibility_date` is fixed.
+  - **Deploys come from Workers Builds**, connected to GitHub. Production branch `master` (Settings → Build → Branch control). The deploy command and preview command keep Cloudflare's defaults. The build command stays blank until ISSUE-030 sets it to `sh scripts/write-config.sh`.
+  - **ADR-003 otherwise stands.** `config.js` is still written at deploy time. `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` become **build variables** (Settings → Build → Build variables and secrets), which the build command can read. A `public/_headers` file still works: Workers reads it and doesn't serve it.
+  - **No rewrites.** Hash routing (ADR-023) needs none, and unknown paths get Cloudflare's plain 404.
+- **Consequences:**
+  - One new file at the repo root. It isn't served, because it sits outside `public/`. Its `name` must match the Worker's name in the dashboard, or builds fail; `test_034_hosting_config.js` checks that SETUP_CLOUDFLARE.md gives the same name.
+  - Cloudflare's build machine runs Wrangler through `npx`. That's Cloudflare's own tool on Cloudflare's machine. The repo still has no `package.json` and no dependencies, and local development is unchanged. Wrangler isn't pinned. If a future version breaks the deploy, pin it in the deploy command, e.g. `npx wrangler@4 deploy`.
+  - Until ISSUE-030 decides otherwise, the site is also served at `boardgameolympics.<account-subdomain>.workers.dev`. Change `workers_dev` in `wrangler.jsonc`, not the dashboard: a deploy resets the dashboard setting.
+  - ISSUE-033's proposed proxy becomes a Worker script (`main`, with `assets.run_worker_first` covering `/api/*`) instead of a Pages Function. Its upstream URL becomes a runtime variable rather than a build variable. Only requests that run the script count toward the Free plan's 100,000 requests a day.
+  - SPEC's "No Cloudflare Workers" principle now means no Worker *code*. The site is technically a Worker, but runs none.
+  - ADR-029 belongs to ISSUE-022 (PR #18, not merged yet).

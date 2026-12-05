@@ -1,6 +1,6 @@
 # Board Game Olympics — Developer Guide
 
-An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS on Cloudflare Pages, with Supabase for the database, auth, storage and email.
+An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS hosted on Cloudflare (Workers static assets), with Supabase for the database, auth, storage and email.
 
 This project sits untouched for up to a year at a time. Start here, then read:
 
@@ -29,7 +29,7 @@ There is no npm, no Node, no bundler and no build step (ADR-001, ADR-005). The o
 ## Repository layout
 
 ```
-public/          Everything the browser loads. Cloudflare Pages serves only this folder (ADR-003).
+public/          Everything the browser loads. Cloudflare serves only this folder (ADR-003, ADR-030).
   index.html     The single page: landing page when logged out, dashboard when logged in.
   config.js      Your Supabase settings (gitignored; see below).
   js/  css/  assets/
@@ -38,6 +38,7 @@ tests/           Test harness, test page, and tests: js/, db/, deploy/.
 scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); deploy helpers (from ISSUE-030).
 .github/         workflows/keepalive.yml pings Supabase every 3 days (ADR-004).
 documentation/   You are here.
+wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
 ```
 
 Site code uses **relative paths only** (no leading `/`), so the site works at `/` in production and at `/public/` locally. A test enforces this.
@@ -191,7 +192,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 | Message mentions | Fix |
 |------------------|-----|
-| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Pages: check the build command is `sh scripts/write-config.sh`. |
+| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Cloudflare: check the Worker's build command is `sh scripts/write-config.sh` (Settings → Build). |
 | `placeholder` | `config.js` was copied but not filled in. Use the values from the dashboard's **Connect** button. |
 | `SECRET key` | A `sb_secret_…` key is in `config.js`. Replace it with the publishable key, and if it was ever deployed, revoke it in the dashboard (Project Settings → API Keys). |
 | `legacy anon or service_role key` / `not a publishable key` | Use the `sb_publishable_…` key (ADR-014). |
@@ -217,7 +218,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **Log out** signs out of this browser only, not the person's other devices.
 - **Hiding a page is not security.** Row Level Security decides what anyone can read or change (ADR-017).
 
-**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry }` and returns one element with a `data-view` attribute. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
+**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave }` and returns one element with a `data-view` attribute. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
 **Seeing member pages on dev before ISSUE-012.** Until ISSUE-012's `claim_membership` exists, signing in never links you to a profile. To link one by hand, sign in on dev once, then run this in the dev SQL Editor (never prod):
 
@@ -260,7 +261,7 @@ const scroller = createInfiniteScroll({
   text: { empty: 'No messages yet.' },
 });
 scroller.start();
-// When leaving the view: scroller.destroy();
+onLeave(() => scroller.destroy()); // onLeave comes from the view's context (app.js)
 ```
 
 Timestamps must be passed exactly as Supabase returns them. They're ISO strings with microseconds, and the pager needs those microseconds to avoid skipping or repeating rows.
@@ -285,12 +286,14 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ## Deploying
 
-Pushing to `master` deploys automatically through Cloudflare Pages:
+Pushing to `master` deploys automatically. The site is a Cloudflare Worker that serves static files and runs no code (ADR-030). Cloudflare Pages was the original plan, but new Pages projects can no longer be created.
 
-- **Build command:** `sh scripts/write-config.sh`. It writes `public/config.js` from the Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
-- **Output directory:** `public/`.
+- **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
+- **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
+- **Build command** (from ISSUE-030): `sh scripts/write-config.sh`. It writes `public/config.js` from the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Until then the deployed page says "Board Game Olympics can't start", which is expected.
+- **Check a deploy:** `tests/deploy/test_034_workers_site.sh <site URL>` confirms the page is served and the repo-only files aren't. `--self-test` checks the script itself, offline.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md) and ADR-003. ISSUE-030 sets this up.
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003 and ADR-030 for the reasons.
 
 ## Workflow
 
@@ -309,7 +312,7 @@ Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./C
 
 **Placeholder copy is marked** so none reaches production by accident (ADR-024):
 - On the page it reads "[Placeholder: …]".
-- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`).
+- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`).
 - To deliver a piece, replace the text and remove the mark.
 - To list what's left:
   ```sh

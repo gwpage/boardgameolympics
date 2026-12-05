@@ -52,6 +52,9 @@ import { initTheme } from './theme.js';
 import { SetupError, getSupabase, renderSetupError } from './supabase.js';
 import { ACCOUNT, VIEW, isAuthCallback, navLinks, parseRoute, readAuthCallbackError, resolveView } from './router.js';
 import { renderLanding } from './landing.js';
+import { renderFeed } from './feed.js';
+import { renderSidebar } from './sidebar.js';
+import { renderRules } from './rules.js';
 import { createElement as create } from './util.js';
 
 /** The site's name: the whole <title> on the home and landing pages, the suffix elsewhere. */
@@ -242,6 +245,8 @@ export async function startApp({
   // Each load gets a number. A load that finishes after a newer one started is
   // stale and is dropped, so the latest sign-in state always wins.
   let loadNumber = 0;
+  // What the view showing asked to have done when it goes away (onLeave in its context).
+  let leaveCallbacks = [];
 
   /** Rewrites the fragment without adding a history entry or firing hashchange. Keeps ?invite=… (ISSUE-012). */
   const replaceHash = (hash) => {
@@ -280,11 +285,24 @@ export async function startApp({
     logoutButton.hidden = true;
   };
 
+  /** Lets the view showing clean up, e.g. stop its infinite scroll, before it's replaced. */
+  const leaveView = () => {
+    const callbacks = leaveCallbacks;
+    leaveCallbacks = [];
+    for (const callback of callbacks) {
+      callback();
+    }
+  };
+
   const show = (view, route, { moveFocus }) => {
+    leaveView();
     const details = VIEWS[view];
-    const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh });
+    const onLeave = (callback) => {
+      leaveCallbacks.push(callback);
+    };
+    const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh, onLeave });
     if (details.memberLayout) {
-      showInMemberLayout(appRoot, content);
+      showInMemberLayout(appRoot, content, client);
     } else {
       appRoot.replaceChildren(content);
     }
@@ -383,6 +401,7 @@ export async function startApp({
     refresh,
     stop() {
       stopped = true;
+      leaveView();
       win.removeEventListener('hashchange', onHashChange);
       logoutButton.removeEventListener('click', onLogoutClick);
       subscription?.unsubscribe();
@@ -429,9 +448,11 @@ export function renderNav(nav, route, account) {
 /* ------------------------------------------------------------------------- */
 
 /*
- * Each view's render function gets { doc, client, account, route, retry } and
- * returns one element marked with data-view. Text always goes in as text
- * nodes, never as HTML (util.js's createElement).
+ * Each view's render function gets { doc, client, account, route, retry, onLeave }
+ * and returns one element marked with data-view. Text always goes in as text
+ * nodes, never as HTML (util.js's createElement). onLeave(callback) runs the
+ * callback when the view is replaced or the app stops: use it to stop anything
+ * that would outlive the page, such as an infinite scroll.
  *
  * Most are placeholders until their issue lands. To take one over, import the
  * feature module's render function and put it in VIEWS in place of the
@@ -502,14 +523,14 @@ function renderUnavailable({ doc, retry }) {
 }
 
 /** The dashboard: activity feed, then message board (SPEC § Logged-In View). */
-function renderHome({ doc }) {
-  const section = (id, heading, what, issue) =>
+function renderHome({ doc, client, onLeave }) {
+  const section = (id, heading, body) =>
     create(
       doc,
       'section',
       { class: 'dashboard-section', id, 'aria-labelledby': `${id}-heading` },
       create(doc, 'h2', { id: `${id}-heading` }, heading),
-      placeholder(doc, what, issue)
+      body
     );
   return create(
     doc,
@@ -517,8 +538,8 @@ function renderHome({ doc }) {
     { class: 'dashboard', 'data-view': VIEW.HOME },
     // The page has no visible title, but screen-reader users navigate by headings.
     pageHeading(doc, 'Dashboard', { class: 'visually-hidden' }),
-    section('activity-feed', 'Activity', 'the activity feed', 'ISSUE-018'),
-    section('message-board', 'Message board', 'the message board', 'ISSUE-016')
+    section('activity-feed', 'Activity', renderFeed({ doc, client, onLeave })), // feed.js (ISSUE-018)
+    section('message-board', 'Message board', placeholder(doc, 'the message board', 'ISSUE-016'))
   );
 }
 
@@ -538,11 +559,7 @@ const VIEWS = Object.freeze({
   [VIEW.NOT_INVITED]: { title: 'Not invited', memberLayout: false, render: renderNotInvited },
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
-  [VIEW.RULES]: {
-    title: 'Rules',
-    memberLayout: true,
-    render: memberPage(VIEW.RULES, 'Rules', 'the event rules and the link to the game list', 'ISSUE-019'),
-  },
+  [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
   [VIEW.PROFILE]: {
     title: 'Profile',
     memberLayout: true,
@@ -565,9 +582,10 @@ const MEMBER_PAGE_CLASS = 'member-page';
 
 /**
  * Puts `content` in the member layout's page slot. The layout (and so the
- * sidebar) is built once and kept while the visitor moves between member pages.
+ * sidebar) is built once and kept while the visitor moves between member
+ * pages, so the sidebar's data is fetched once per page load (A9).
  */
-function showInMemberLayout(appRoot, content) {
+function showInMemberLayout(appRoot, content, client) {
   const existingPage = appRoot.querySelector(`:scope > .${MEMBER_LAYOUT_CLASS} > .${MEMBER_PAGE_CLASS}`);
   if (existingPage) {
     existingPage.replaceChildren(content);
@@ -579,12 +597,7 @@ function showInMemberLayout(appRoot, content) {
     doc,
     'div',
     { class: MEMBER_LAYOUT_CLASS },
-    create(
-      doc,
-      'aside',
-      { class: 'sidebar', id: 'sidebar', 'aria-label': "This year's event" },
-      placeholder(doc, 'the event date and this year\'s theme', 'ISSUE-013')
-    ),
+    renderSidebar({ doc, client }), // sidebar.js (ISSUE-013)
     create(doc, 'div', { class: MEMBER_PAGE_CLASS }, content)
   );
   appRoot.replaceChildren(layout);
