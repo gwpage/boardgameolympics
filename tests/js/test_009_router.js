@@ -212,7 +212,7 @@ function createFakeClient({
           steps.push(['eq', column, value]);
           return builder;
         },
-        // order and limit are for the sidebar's event_settings query (ISSUE-013), which answers "no event yet".
+        // order, limit and then are for the activity feed (ISSUE-018), which answers "nothing yet".
         order(column, options) {
           steps.push(['order', column, options]);
           return builder;
@@ -220,6 +220,9 @@ function createFakeClient({
         limit(count) {
           steps.push(['limit', count]);
           return builder;
+        },
+        then(resolve, reject) {
+          return Promise.resolve({ data: [], error: null }).then(resolve, reject);
         },
         maybeSingle() {
           steps.push(['maybeSingle']);
