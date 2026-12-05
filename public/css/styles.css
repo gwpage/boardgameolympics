@@ -269,11 +269,82 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+/*
+ * Sidebar (ISSUE-013), rendered by js/sidebar.js. On narrow screens the
+ * description is closed until its button is expanded. On wide ones the button
+ * goes away and the description always shows, whatever the button's state.
+ */
 .sidebar {
   padding: 1rem 1.25rem;
   background-color: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-status {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sidebar-date {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sidebar-title {
+  margin: 0.5rem 0 0;
+  font-size: 1.125rem;
+}
+
+.sidebar-description {
+  margin: 0.5rem 0 0;
+  /* Shows the line breaks the admin typed. */
+  white-space: pre-line;
+}
+
+.sidebar-toggle {
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  font: inherit;
+  /* Not --text-link: on the dark card it's about 4:1, under the 4.5:1 that normal-size text needs. */
+  color: var(--text-primary);
+  text-decoration: underline;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.sidebar-toggle::after {
+  content: " ▾";
+}
+
+.sidebar-toggle[aria-expanded="true"]::after {
+  content: " ▴";
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.sidebar-toggle[aria-expanded="false"] + .sidebar-description {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .sidebar-toggle {
+    display: none;
+  }
+
+  .sidebar-toggle[aria-expanded] + .sidebar-description {
+    display: block;
+  }
 }
 
 .member-page {
@@ -287,7 +358,17 @@ h1[tabindex="-1"]:focus {
 
 .dashboard {
   display: grid;
+  /* minmax(0, …) lets long words wrap instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
+}
+
+@media (min-width: 64rem) {
+  /* The feed beside the message board, which gets the wider column (ISSUE-018). */
+  .dashboard {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
 }
 
 .dashboard-section {
@@ -566,15 +647,256 @@ h1[tabindex="-1"]:focus {
   border-radius: 0.5rem;
 }
 
-/* === Login & registration (ISSUE-011, ISSUE-012) === */
+/* === Login & registration (ISSUE-011, ISSUE-012) ===
+ *
+ * js/auth.js renders .login inside the landing page's .login-options panel:
+ * a failed sign-in's alert (if any), a button per provider, "or", the
+ * magic-link form, and a feedback line.
+ * - Buttons are outlined, like Log out: no filled-button text colour reaches
+ *   4.5:1 on the dark theme's blue (see .app-message-button).
+ * - Errors and confirmations keep the primary text colour, with a coloured bar
+ *   to the left. Neither red nor green text reaches 4.5:1 on both themes'
+ *   cards, so colour is never the only signal.
+ * - The email field's border is --text-muted (3:1 or better on both cards), so
+ *   the box itself is visible (WCAG 1.4.11); --border is too faint for that.
+ */
 
-/* === Activity feed (ISSUE-018) === */
+.login {
+  /* The landing page is centred; a form reads better left-aligned. */
+  text-align: left;
+  /* A long email address in "We've sent a sign-in link to …" wraps instead of widening the page. */
+  overflow-wrap: anywhere;
+}
+
+.login-callback-error,
+.login-field-error,
+.login-feedback[data-tone] {
+  padding: 0.5rem 0.75rem;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--btn-secondary);
+  border-radius: 0.25rem;
+}
+
+.login-callback-error {
+  margin: 0 0 1rem;
+}
+
+.login-providers {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.login-provider,
+.login-submit {
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-primary);
+  background-color: transparent;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.login-provider:hover,
+.login-submit:hover {
+  background-color: var(--bg-subtle);
+}
+
+.login-provider:focus-visible,
+.login-submit:focus-visible,
+.login-input:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.login-submit[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* "or", with a rule on each side. */
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  color: var(--text-secondary);
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.login-email-form {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.login-label {
+  font-weight: 600;
+}
+
+.login-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--text-primary);
+  background-color: var(--bg-card);
+  border: 1px solid var(--text-muted);
+  border-radius: 0.5rem;
+}
+
+.login-input[aria-invalid="true"] {
+  border-color: var(--btn-secondary);
+}
+
+.login-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.login-field-error {
+  margin: 0;
+}
+
+.login-submit {
+  margin-top: 0.5rem;
+}
+
+/* Kept in the page while empty, so screen readers are already watching it when text arrives. */
+.login-feedback {
+  margin: 1rem 0 0;
+}
+
+.login-feedback:empty {
+  margin: 0;
+}
+
+.login-feedback[data-tone="success"] {
+  border-left-color: var(--color-success);
+}
+
+/* === Activity feed (ISSUE-018) ===
+ *
+ * js/feed.js renders it into the dashboard's #activity-feed section. The list
+ * scrolls inside .feed-scroll, so on a phone the message board below it stays
+ * within reach.
+ */
+
+.feed-scroll {
+  max-height: 20rem;
+  overflow-y: auto;
+  border-radius: 0.5rem;
+}
+
+@media (min-width: 64rem) {
+  .feed-scroll {
+    max-height: 40rem;
+  }
+}
+
+.feed-scroll:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.feed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.feed-item {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed-avatar {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  object-fit: cover;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+}
+
+.feed-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feed-text,
+.feed-preview {
+  margin: 0;
+}
+
+.feed-time,
+.feed-preview {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
 
 /* === Message board & meeple likes (ISSUE-016, ISSUE-017) === */
 
 /* === Profile & flag upload (ISSUE-014, ISSUE-015) === */
 
-/* === Rules (ISSUE-019) === */
+/* === Rules (ISSUE-019) ===
+ *
+ * js/rules.js renders #/rules as a column of cards, one per section.
+ */
+
+.rules {
+  display: grid;
+  gap: 1.5rem;
+}
+
+/* The grid gap already spaces the heading. */
+.rules h1 {
+  margin-bottom: 0;
+}
+
+.rules-section {
+  padding: 1rem 1.25rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.rules-section h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.rules-section h3 {
+  margin: 1.25rem 0 0;
+  font-size: 1rem;
+}
+
+.rules-section h3 + p {
+  margin-top: 0.25rem;
+}
+
+.rules-section > :last-child {
+  margin-bottom: 0;
+}
+
+/* Copy still waiting for CONTENT_CHECKLIST.md (it also reads "[Placeholder: …]"). */
+.rules-section[data-placeholder] p {
+  color: var(--text-secondary);
+  font-style: italic;
+}
 
 /* === Admin panel (ISSUE-020 to ISSUE-028) === */
 

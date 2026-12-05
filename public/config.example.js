@@ -7,9 +7,9 @@
  *   Both are shown by the dashboard's Connect button (SETUP_SUPABASE.md Step 3).
  *
  * PRODUCTION
- *   Cloudflare Pages generates public/config.js at deploy time from its
- *   SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY environment variables
- *   (scripts/write-config.sh). Never commit real values.
+ *   Cloudflare's build step generates public/config.js at deploy time from
+ *   the Worker's SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY build variables
+ *   (scripts/write-config.sh, ADR-030). Never commit real values.
  *
  * SAFETY
  *   The publishable key is safe in the browser: Row Level Security protects the

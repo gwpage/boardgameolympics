@@ -31,7 +31,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
 
 | Key | Looks like | Replaces | Where it goes |
 |-----|------------|----------|---------------|
-| **Publishable** | `sb_publishable_…` | `anon` | Anywhere public: `public/config.js`, the Cloudflare Pages env var, the GitHub Actions secret |
+| **Publishable** | `sb_publishable_…` | `anon` | Anywhere public: `public/config.js`, the Cloudflare build variable, the GitHub Actions secret |
 | **Secret** | `sb_secret_…` | `service_role` | Server-side only. The `invite-user` Edge Function reads it from its environment automatically, so you never copy it anywhere. |
 
 ### Find the URL and publishable key
@@ -42,7 +42,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
    - **Publishable key**: starts with `sb_publishable_`.
 3. Put them where they're needed:
    - **Local development (dev project):** copy `public/config.example.js` to `public/config.js` and fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. See the [developer guide](./README.md#local-development).
-   - **Production:** set the Cloudflare Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (ISSUE-030).
+   - **Production:** set the Cloudflare build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Worker, under **Settings → Build → Build variables and secrets** (ISSUE-030, ADR-030).
 
 The app creates its Supabase client from these values in `public/js/supabase.js`. You don't need to paste any code.
 
@@ -61,7 +61,7 @@ Creating new keys does **not** turn off the old ones. This project never uses th
 ### Rules for the keys
 
 - **The publishable key is safe to expose.** Row Level Security protects the data, not the key. Requests made with it run as the Postgres role `anon` when nobody is signed in, and as `authenticated` when a user is. The RLS policies are written for those two roles, and the role names haven't changed.
-- **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Pages env var, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
+- **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Cloudflare build variable, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
 - **Send keys in the `apikey` header only.** `Authorization: Bearer …` is reserved for a signed-in user's access token. Supabase rejects a new-style key there as "Invalid JWT". supabase-js does this for you; it matters for hand-written `curl` calls such as the keep-alive ping (ISSUE-031).
 - **JWT signing keys are a separate migration.** Your users' sessions are still signed with the project's legacy JWT secret. Switching to JWT signing keys is a separate migration from the API key change and isn't needed for this guide.
 
@@ -69,23 +69,47 @@ Creating new keys does **not** turn off the old ones. This project never uses th
 
 ## Step 4: Set Up Authentication
 
-Supabase Auth handles both SSO (OAuth) and magic links out of the box.
+People sign in with Google, Facebook, or a magic link (a one-time link by email). Signing in only proves who someone is. Whether they get in is decided afterwards by the site's database: the `claim_membership` check (ISSUE-012) and Row Level Security. So Supabase itself must let new people sign up, and the site does the turning away. How the site uses all this is in ADR-025 and `public/js/auth.js`.
+
+The dashboard gets rearranged from time to time. If a menu below has moved, search the dashboard for the setting's name.
+
+### Keep sign-ups switched on
+
+**Authentication → Sign In / Providers → User Signups → Allow new users to sign up: on.**
+
+An invited guest's first sign-in creates their Supabase account. With sign-ups off, every new guest is locked out. Someone who signs up without an invitation gets an account with no profile behind it, so they see "You're not on the guest list" and can't read anything.
 
 ### Enable Magic Link (Email Login)
 
-1. Go to **Authentication** → **Providers** in the Supabase dashboard.
-2. **Email** provider is enabled by default. Magic link is supported natively.
-3. Under **Authentication** → **Email Templates**, you can customize the magic link email template to match your event branding.
+1. **Authentication → Sign In / Providers → Email**: enabled (it is by default). Leave **Confirm email** on.
+2. **Email OTP Expiration**: leave it at 3600 seconds (1 hour). A link used after that, or used twice, brings the visitor back to the site with "That sign-in link has expired or has already been used".
+3. Nothing else to set. The site decides who may get a *new* account by magic link. It asks Supabase to create one only when the visitor arrived with an invite token (`?invite=…`). Without one, an unknown address is refused (`otp_disabled`), and the site says there's no account yet.
 
-### Configure Email for Invitations
+Seeded and admin-created guests have a profile but no Supabase account yet. Their first sign-in must be with Google or Facebook, or through an invite link. (ISSUE-012 links the account to the profile by email.)
 
-Supabase includes a built-in email service (via GoTrue) that handles magic links out of the box. The same service can be used to send invitation emails. To keep the stack minimal, we'll use Supabase for all email needs.
+### Email templates
 
-**Important: Built-in email limitations**
+**Authentication → Emails → Templates** (older dashboards: **Authentication → Email Templates**). Three templates matter:
 
-Supabase's default email sender has rate limits (around 2–3 emails per hour on the free tier). This is fine for development and testing, but if you need to send a batch of invitations at once, you should configure a custom SMTP provider:
+| Template | When it's sent |
+|----------|----------------|
+| **Magic Link** | A returning guest asks for a sign-in link. |
+| **Confirm signup** | Probably: a first-time guest asks for a link with an invite token, while **Confirm email** is on. Supabase's docs don't say which of these two a brand-new address gets. The manual sign-in checklist (`tests/manual/test_011_sign_in.md`) records which one arrives. Brand both. |
+| **Invite** | The admin invites someone by email (ISSUE-022, ISSUE-023). |
 
-1. Go to **Project Settings** → **Authentication** → **SMTP Settings**.
+In every template, **the link must be `{{ .ConfirmationURL }}`**. It carries the `redirect_to` the site asked for, and that is where the invite token travels. A link built from `{{ .SiteURL }}` sends the guest to the home page without their token. If you ever build the link by hand, use `{{ .RedirectTo }}`, never `{{ .SiteURL }}`.
+
+The wording to use is in [CONTENT_CHECKLIST.md](./CONTENT_CHECKLIST.md) § Copy — Magic Link Email.
+
+### Configure Email (SMTP)
+
+Supabase's built-in email is for trying things out:
+- It only sends to members of your Supabase organization. Anyone else is refused (`email_address_not_authorized`), and the site says "The site can't send email to that address yet".
+- It sends about 2 emails an hour.
+
+So configure a custom SMTP provider before anyone else uses the site:
+
+1. Go to **Authentication → Emails → SMTP Settings** (older dashboards: **Project Settings → Authentication → SMTP Settings**).
 2. Toggle on **"Enable Custom SMTP"**.
 3. Enter your **Gmail SMTP** credentials:
    - **Host**: `smtp.gmail.com`
@@ -95,6 +119,7 @@ Supabase's default email sender has rate limits (around 2–3 emails per hour on
    - Free, 500 emails/day limit — more than enough for this project.
 4. Set the **Sender name** to "Board Game Olympics" and **Sender email** to your Gmail address.
 5. Click **Save**.
+6. **Authentication → Rate Limits**: with custom SMTP, Supabase allows 30 emails an hour by default. Raise it if you'll send a big batch of invitations at once.
 
 **How to generate a Gmail App Password:**
 
@@ -104,41 +129,49 @@ Supabase's default email sender has rate limits (around 2–3 emails per hour on
 4. Create a new app password (name it something like "Board Game Olympics").
 5. Copy the 16-character password and paste it into the Supabase SMTP settings.
 
-**Customize the invitation email template:**
-
-1. Go to **Authentication** → **Email Templates**.
-2. Select the **"Invite"** template.
-3. Customize the subject line and body to match the Board Game Olympics branding. The template supports variables like `{{ .Token }}` and `{{ .SiteURL }}` for generating the invite link.
-
 ### Enable Google OAuth
 
-1. Go to **Authentication** → **Providers** → **Google**.
-2. Toggle it on.
-3. You'll need a Google OAuth Client ID and Secret:
-   - Go to [console.cloud.google.com](https://console.cloud.google.com).
-   - Create a new project (or use an existing one).
-   - Go to **APIs & Services** → **Credentials** → **Create Credentials** → **OAuth Client ID**.
+1. In [console.cloud.google.com](https://console.cloud.google.com), create a project (or use an existing one).
+2. Set up the **OAuth consent screen** (Google Auth Platform → Branding, Audience):
+   - **App name**: Board Game Olympics. **User support email** and **developer contact**: your address.
+   - **Authorized domains**: `boardgameolympics.net`, and your Supabase project's domain, `<project-ref>.supabase.co`.
+   - **Scopes**: `openid`, `…/auth/userinfo.email` and `…/auth/userinfo.profile`. These are all Supabase asks for. They're non-sensitive, so Google doesn't need to review the app.
+   - **Audience → Publishing status: In production.** While it says **Testing**, only the test users you list can sign in, and everyone else is turned away by Google.
+3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
    - Application type: **Web application**.
-   - Authorized redirect URI: `https://your-project.supabase.co/auth/v1/callback`
-   - Copy the **Client ID** and **Client Secret** back into the Supabase provider settings.
-4. Click **Save**.
+   - **Authorized redirect URI**: `https://<project-ref>.supabase.co/auth/v1/callback` (shown on the Supabase Google provider page as **Callback URL**). No JavaScript origins are needed.
+4. In Supabase, **Authentication → Sign In / Providers → Google**: turn it on, and paste the **Client ID** and **Client Secret**. Click **Save**.
+
+Google's sign-in screen says you're continuing to `<project-ref>.supabase.co`, not to boardgameolympics.net. Changing that needs Supabase's paid custom-domain add-on; it isn't worth it for this site.
 
 ### Enable Facebook OAuth
 
-1. Go to **Authentication** → **Providers** → **Facebook**.
-2. Toggle it on.
-3. You'll need a Facebook App ID and Secret:
-   - Go to [developers.facebook.com](https://developers.facebook.com).
-   - Create a new app (type: **Consumer**).
-   - Under **Facebook Login** → **Settings**, add the redirect URI: `https://your-project.supabase.co/auth/v1/callback`
-   - Copy the **App ID** and **App Secret** back into the Supabase provider settings.
-4. Click **Save**.
+1. In [developers.facebook.com](https://developers.facebook.com), **Create app**. Choose the use case **Authenticate and request data from users with Facebook Login** (older dashboards ask for an app type instead: choose **Consumer**). Meta changes this flow often; the goal is an app with Facebook Login.
+2. In the Facebook Login use case, add the **email** permission next to **public_profile**. Without `email`, Supabase can't learn the guest's address, and the sign-in fails.
+3. **Facebook Login → Settings → Valid OAuth Redirect URIs**: `https://<project-ref>.supabase.co/auth/v1/callback`.
+4. **App settings → Basic**: fill in **App domains** (`boardgameolympics.net`), **Privacy Policy URL**, **User data deletion** (an instructions URL is enough), a category and an icon. Meta won't let the app go live without the privacy policy and deletion instructions. The site has neither yet; see [CONTENT_CHECKLIST.md](./CONTENT_CHECKLIST.md) § Legal Pages.
+5. **Publish** the app (switch it to **Live**). In development mode, only people with a role on the app can sign in.
+6. In Supabase, **Authentication → Sign In / Providers → Facebook**: turn it on, and paste the **App ID** and **App Secret**. Click **Save**.
+
+**Until Facebook is switched on in Supabase**, the "Continue with Facebook" button leads to a bare Supabase error page (`Unsupported provider: provider is not enabled`), not back to the site. If Facebook won't be set up, remove it from `LOGIN_PROVIDERS` in `public/js/auth.js`.
 
 ### Configure Redirect URLs
 
-1. Go to **Authentication** → **URL Configuration**.
-2. Set your **Site URL** to your custom domain: `https://boardgameolympics.net`.
-3. Add any additional redirect URLs if needed (e.g., `http://localhost:3000` for local development).
+After signing in, Supabase sends the visitor back to the address the site asks for: the page plus `?invite=<token>` when there is one. Supabase only does that for addresses on its allow list. **An address that isn't allowed is replaced by the Site URL**, so sign-in still works but the invite token is lost on the way, and the guest ends up "not on the guest list".
+
+**Authentication → URL Configuration**:
+
+| Project | Site URL | Redirect URLs |
+|---------|----------|---------------|
+| prod | `https://boardgameolympics.net` | `https://boardgameolympics.net/**` |
+| dev | `http://localhost:8000/public/` | `http://localhost:8000/**` and `http://127.0.0.1:8000/**` |
+
+- `**` matches anything, including `/public/` and `?invite=…`. A single `*` stops at `/` and `.`, so it isn't enough.
+- Supabase also accepts addresses on the Site URL's own host, but its docs don't promise it, so prod lists its own domain anyway.
+- If the site also answers at `www.boardgameolympics.net`, either redirect `www` to the bare domain (ISSUE-030) or add `https://www.boardgameolympics.net/**`.
+- Supabase's own callback (`https://<project-ref>.supabase.co/auth/v1/callback`) goes in the Google and Facebook consoles, not here.
+
+To check it works: follow the manual sign-in checklist (`tests/manual/test_011_sign_in.md`). The invite token must still be in the address bar after signing in.
 
 ---
 
@@ -176,7 +209,7 @@ The schema lives in `db/migrations/`, as numbered SQL files. Apply them **in ord
 
 Each migration runs in a single transaction, so it applies completely or not at all. Re-running one is harmless.
 
-**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
+**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_018_activity_feed.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
 
 ### Enable Row Level Security (RLS)
 
@@ -191,7 +224,7 @@ The access rules (details in [ADR-015 – ADR-017](./DECISIONS.md) and the comme
 |-----|--------|
 | **Signed out** (`anon`) | Nothing on any table. Can call `get_public_event_info()`, which returns only the current event's year and date. |
 | **Signed in, not a member** (never invited, or deactivated) | Nothing. Sees no rows anywhere. |
-| **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims and the event settings. |
+| **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims, the event settings, and the `activity_feed` view (this year's claims and messages together). |
 | **Admin** | Everything a member can, plus: see deactivated profiles, and every email via `admin_list_users()`. Edit anyone's name, country, flag and RSVP. Read, create and revoke invitations. Delete any message. Create and edit event settings. |
 
 Nobody can, through the API:
@@ -283,13 +316,36 @@ Expect `{"ok":true}` and an email whose link ends up at `localhost:8000/public/?
 
 ### Project Pausing
 
-**Supabase free tier projects are paused after 7 days of inactivity.** This means if nobody hits the API for a week, your project goes to sleep and users will see errors until it's manually reactivated from the dashboard.
+**Supabase pauses a free-tier project after 7 days of inactivity.** Visitors then see errors until someone restores it from the dashboard.
 
-Mitigation options:
+A GitHub Actions workflow, `.github/workflows/keepalive.yml`, prevents that ([ADR-004](./DECISIONS.md)). Every 3 days it runs `scripts/keepalive.sh`, which calls `get_public_event_info()` with the publishable key. If the ping fails, the run fails and GitHub emails you.
 
-- **Upgrade to the Pro plan** ($25/month) before the event registration period to ensure 24/7 availability.
-- **Set up a cron job** (e.g., via Cloudflare Workers with a scheduled trigger) to ping your Supabase project periodically and keep it active.
-- **Accept the limitation** if the site is only needed during a short registration window when people will be actively using it.
+**Set it up (once):**
+
+1. On GitHub, open the repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**. Add two, using the values from Step 3:
+   - `SUPABASE_URL`: the Project URL, `https://<ref>.supabase.co`.
+   - `SUPABASE_PUBLISHABLE_KEY`: the key starting `sb_publishable_`. Never the secret key; the script refuses it.
+2. Open **Actions** → **keepalive** → **Run workflow**, and check the run goes green. The button appears once the workflow is on `master`.
+
+**It pings one project.** Until production exists, use the dev project's values. At launch (ISSUE-030), change both secrets to the production values. From then on dev can pause when idle, and that's fine: restore it when you next need it.
+
+**Re-enable it when GitHub turns it off.** The repo is public, and GitHub disables scheduled workflows in a public repo after 60 days without repo activity. Between events, expect an email about it 2 or 3 times a year. When it comes:
+
+1. Open **Actions** → **keepalive** → **Enable workflow**.
+2. Click **Run workflow** once, because the next scheduled run may be 3 days away.
+
+**If a run fails**, its log says why:
+
+| Log says | Do this |
+|----------|---------|
+| `HTTP 540: the project is paused` | Open the project in the Supabase dashboard and click **Restore project**. Then run the workflow again. |
+| `is not set` | Add the missing repo secret (above). |
+| `is not a publishable key` | Replace the secret with the `sb_publishable_…` key. If it was a secret key, also revoke it in Supabase. |
+| `couldn't connect` | Check `SUPABASE_URL`, and [status.supabase.com](https://status.supabase.com). |
+| `HTTP 401` | The publishable key is wrong or was revoked. Copy it again from Step 3. |
+| `HTTP 404` | `db/migrations/002_rls.sql` isn't applied to that project. |
+
+The other way to avoid pausing is the Pro plan ($25/month), which never pauses.
 
 ### Free Tier Limits
 

@@ -212,8 +212,23 @@ function createFakeClient({
           steps.push(['eq', column, value]);
           return builder;
         },
+        // order, limit and then are for the activity feed (ISSUE-018), which answers "nothing yet".
+        order(column, options) {
+          steps.push(['order', column, options]);
+          return builder;
+        },
+        limit(count) {
+          steps.push(['limit', count]);
+          return builder;
+        },
+        then(resolve, reject) {
+          return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+        },
         maybeSingle() {
           steps.push(['maybeSingle']);
+          if (table === 'event_settings') {
+            return Promise.resolve({ data: null, error: null });
+          }
           if (profileError) {
             return Promise.resolve({ data: null, error: profileError });
           }

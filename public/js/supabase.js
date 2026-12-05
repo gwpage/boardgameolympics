@@ -276,7 +276,7 @@ export function validateConfig(config) {
     return [
       "config.js didn't load, so the site doesn't know which Supabase project to use. " +
         'Locally: copy public/config.example.js to public/config.js and fill it in. ' +
-        'In production: check that the Cloudflare Pages build command is "sh scripts/write-config.sh".',
+        'In production: check that the Cloudflare build command is "sh scripts/write-config.sh".',
     ];
   }
 

@@ -1,6 +1,6 @@
 # Board Game Olympics — Developer Guide
 
-An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS on Cloudflare Pages, with Supabase for the database, auth, storage and email.
+An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS hosted on Cloudflare (Workers static assets), with Supabase for the database, auth, storage and email.
 
 This project sits untouched for up to a year at a time. Start here, then read:
 
@@ -29,14 +29,16 @@ There is no npm, no Node, no bundler and no build step (ADR-001, ADR-005). The o
 ## Repository layout
 
 ```
-public/          Everything the browser loads. Cloudflare Pages serves only this folder (ADR-003).
+public/          Everything the browser loads. Cloudflare serves only this folder (ADR-003, ADR-030).
   index.html     The single page: landing page when logged out, dashboard when logged in.
   config.js      Your Supabase settings (gitignored; see below).
   js/  css/  assets/
 db/              SQL: migrations/ (the schema, applied in order) and seed/ (the admin everywhere; 2025 test data on dev only).
-tests/           Test harness, test page, and tests: js/, db/, deploy/.
-scripts/         Deploy helpers (from ISSUE-030).
+tests/           Test harness, test page, and tests: js/, db/, deploy/, and manual/ (checklists for what only a person can check).
+scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); deploy helpers (from ISSUE-030).
+.github/         workflows/keepalive.yml pings Supabase every 3 days (ADR-004).
 documentation/   You are here.
+wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
 ```
 
 Site code uses **relative paths only** (no leading `/`), so the site works at `/` in production and at `/public/` locally. A test enforces this.
@@ -58,7 +60,7 @@ Site code uses **relative paths only** (no leading `/`), so the site works at `/
 
 3. Open the site at **http://localhost:8000/public/**.
 
-Logged out, it shows the landing page, with the event date from the dev database. Text in square brackets is a placeholder: copy still to come, or a part a later issue builds. If it shows **"Board Game Olympics can't start"** instead, `config.js` is missing or wrong; the box says what to fix (see [Supabase client and sessions](#supabase-client-and-sessions)). Until ISSUE-012, signing in shows "You're not on the guest list" (see [App shell and routing](#app-shell-and-routing)).
+Logged out, it shows the landing page, with the event date from the dev database. Text in square brackets is a placeholder: copy still to come, or a part a later issue builds. If it shows **"Board Game Olympics can't start"** instead, `config.js` is missing or wrong; the box says what to fix (see [Supabase client and sessions](#supabase-client-and-sessions)). Signing in on dev needs dev's redirect URLs set up once (see [Signing in](#signing-in)). Until ISSUE-012, signing in shows "You're not on the guest list" (see [App shell and routing](#app-shell-and-routing)).
 
 ---
 
@@ -141,6 +143,10 @@ The stub only imitates Supabase, so the Supabase run is what counts. If the two 
 - **UPDATE and DELETE policies hide behind SELECT.** Postgres also applies a table's SELECT policy to an UPDATE or DELETE whose WHERE or RETURNING reads a column. A check like `delete … where id = …` therefore passes even if the DELETE policy is broken, as long as the SELECT policy is right. To check the UPDATE or DELETE policy on its own, use a statement with no WHERE that reads no column (`delete from t`, `update t set c = 'constant'`), inside a savepoint you roll back straight away. See `[policy-alone]` in `test_004_storage.sql`.
 - Add the new file to the Tests section of its issue in ISSUES.md.
 
+### Deploy tests (shell)
+
+`tests/deploy/test_###_*.sh` need only `bash` and `curl`. `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
+
 ### Applying migrations
 
 The schema lives in `db/migrations/` as numbered files (`001_schema.sql`, `002_…`). To set up a Supabase project, paste each file into **SQL Editor** → **New query** and click **Run**, in number order. Each file runs in one transaction, so it applies completely or not at all. Re-running one is harmless.
@@ -186,7 +192,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 | Message mentions | Fix |
 |------------------|-----|
-| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Pages: check the build command is `sh scripts/write-config.sh`. |
+| `config.js didn't load` | Locally: `cp public/config.example.js public/config.js` and fill it in. On Cloudflare: check the Worker's build command is `sh scripts/write-config.sh` (Settings → Build). |
 | `placeholder` | `config.js` was copied but not filled in. Use the values from the dashboard's **Connect** button. |
 | `SECRET key` | A `sb_secret_…` key is in `config.js`. Replace it with the publishable key, and if it was ever deployed, revoke it in the dashboard (Project Settings → API Keys). |
 | `legacy anon or service_role key` / `not a publishable key` | Use the `sb_publishable_…` key (ADR-014). |
@@ -208,11 +214,11 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 - **"Loading…"** shows until supabase-js has loaded the saved session, so a member never sees the landing page flash up.
 - **"Can't reach Board Game Olympics"** means Supabase couldn't be asked who's signed in. Try again reloads; the console says what failed.
-- **Sign-in returns** (`#access_token=…`, `#error=…`) are never routes. supabase-js reads them first; the app then removes whatever is left from the address bar. A failed sign-in logs `Sign-in: …` in the console and is kept for ISSUE-011's message as the `callbackError` that `startApp()` returns.
+- **Sign-in returns** (`#access_token=…`, `#error=…`) are never routes. supabase-js reads them first; the app then removes whatever is left from the address bar. A failed sign-in logs `Sign-in: …` in the console, and the landing page explains it once (see [Signing in](#signing-in)).
 - **Log out** signs out of this browser only, not the person's other devices.
 - **Hiding a page is not security.** Row Level Security decides what anyone can read or change (ADR-017).
 
-**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry }` and returns one element with a `data-view` attribute. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
+**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
 **Seeing member pages on dev before ISSUE-012.** Until ISSUE-012's `claim_membership` exists, signing in never links you to a profile. To link one by hand, sign in on dev once, then run this in the dev SQL Editor (never prod):
 
@@ -223,6 +229,33 @@ where lower(email) = lower('you@example.com');
 ```
 
 Set `auth_user_id = null` to undo it.
+
+---
+
+## Signing in
+
+`public/js/auth.js` draws the login panel the landing page opens, and makes the sign-in calls (ADR-025). Supabase setup for all of it is [SETUP_SUPABASE.md Step 4](./SETUP_SUPABASE.md#step-4-set-up-authentication).
+
+- **Three ways in:** Continue with Google, Continue with Facebook, or an emailed magic link. Each leaves the site and comes back to the page it started on, at `/` in production or `/public/` locally.
+- **The invite token rides along.** If the visitor arrived with `?invite=<token>`, the address they come back to carries it too, for ISSUE-012 to claim. Only a well-formed token counts: 64 lowercase hex characters.
+- **New accounts by magic link need a token.** Without one, an address Supabase doesn't know is refused, and the visitor reads "There's no account for that email address yet". Google and Facebook always create the account. Neither is the real gate: an account without an invitation behind it gets no profile and no access.
+- **Messages are the site's own.** Supabase's error codes become plain sentences (`AUTH_MESSAGE` in `auth.js`). Text in the URL's `#error_description` is never shown, because anyone can put words there.
+- **Log out** signs out of this browser only. supabase-js deletes the session, and with it every `sb-` cookie.
+
+**Setting up dev for sign-in (once).** In the dev dashboard, **Authentication → URL Configuration**: Site URL `http://localhost:8000/public/`, Redirect URLs `http://localhost:8000/**` and `http://127.0.0.1:8000/**`. Without them, Supabase sends you to its default Site URL after signing in, and the invite token is lost on the way.
+
+**When sign-in misbehaves:**
+
+| What you see | Likely cause |
+|--------------|--------------|
+| Back on the site, but `?invite=` is gone, or you land on a different address | The redirect URLs above aren't set for this project. |
+| A bare page saying `Unsupported provider: provider is not enabled` | That provider is switched off in Supabase. Switch it on, or take it out of `LOGIN_PROVIDERS` in `auth.js`. |
+| Google says the app is in testing, or only lets some people in | Google consent screen's publishing status is **Testing**. Set it to **In production**. |
+| Facebook only works for you | The Facebook app is in development mode. Publish it (it needs a privacy policy URL). |
+| "The site can't send email to that address yet" | Supabase's built-in email only reaches your Supabase organization. Set up custom SMTP. |
+| "Too many sign-in attempts…" | Supabase's email rate limit. Wait, or raise it under **Authentication → Rate Limits**. |
+
+The round trips through Google, Facebook and the mail app can only be checked by hand: [`tests/manual/test_011_sign_in.md`](../tests/manual/test_011_sign_in.md). Run it after any change to sign-in or to the auth settings.
 
 ---
 
@@ -255,7 +288,7 @@ const scroller = createInfiniteScroll({
   text: { empty: 'No messages yet.' },
 });
 scroller.start();
-// When leaving the view: scroller.destroy();
+onLeave(() => scroller.destroy()); // onLeave comes from the view's context (app.js)
 ```
 
 Timestamps must be passed exactly as Supabase returns them. They're ISO strings with microseconds, and the pager needs those microseconds to avoid skipping or repeating rows.
@@ -293,12 +326,14 @@ The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
 
 ## Deploying
 
-Pushing to `master` deploys automatically through Cloudflare Pages:
+Pushing to `master` deploys automatically. The site is a Cloudflare Worker that serves static files and runs no code (ADR-030). Cloudflare Pages was the original plan, but new Pages projects can no longer be created.
 
-- **Build command:** `sh scripts/write-config.sh`. It writes `public/config.js` from the Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
-- **Output directory:** `public/`.
+- **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
+- **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
+- **Build command** (from ISSUE-030): `sh scripts/write-config.sh`. It writes `public/config.js` from the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Until then the deployed page says "Board Game Olympics can't start", which is expected.
+- **Check a deploy:** `tests/deploy/test_034_workers_site.sh <site URL>` confirms the page is served and the repo-only files aren't. `--self-test` checks the script itself, offline.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md) and ADR-003. ISSUE-030 sets this up.
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003 and ADR-030 for the reasons.
 
 ## Workflow
 
@@ -317,7 +352,7 @@ Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./C
 
 **Placeholder copy is marked** so none reaches production by accident (ADR-024):
 - On the page it reads "[Placeholder: …]".
-- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`).
+- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`).
 - To deliver a piece, replace the text and remove the mark.
 - To list what's left:
   ```sh
