@@ -84,9 +84,12 @@ comment on column public.users.registered_at is
 -- deactivated, so a refusal reveals nothing about anyone's profile.
 --
 -- Rules that keep it safe (ADR-031):
---   * Steps that use the address need it confirmed. Supabase only issues a
---     session for a confirmed address while "Confirm email" is on, so this
---     only matters if that setting is ever switched off.
+--   * Steps that use the address need it confirmed (email_confirmed_at). With
+--     "Confirm email" on, as SETUP_SUPABASE.md Step 4 requires, Supabase never
+--     gives an unconfirmed address a session anyway, so this is a backstop.
+--     The real protection is that setting: with it off, Supabase confirms
+--     every new address without checking it, and anyone could sign up under a
+--     seeded guest's address and be linked to their profile.
 --   * A deactivated profile wins over any invitation: re-admitting someone is
 --     the admin's call (reactivation, ISSUE-024), not a new invitation's.
 --   * An email invitation is for its address only. Its token, used by someone
@@ -139,7 +142,7 @@ begin
   from auth.users a
   where a.id = caller_id;
 
-  -- Every step from here trusts the address.
+  -- Every step from here trusts the address (see the rules above).
   if caller_email is null or not coalesce(email_confirmed, false) then
     return query select 'not_invited'::text, null::uuid, null::text, null::text, null::boolean;
     return;
