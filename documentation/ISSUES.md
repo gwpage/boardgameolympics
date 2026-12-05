@@ -1885,7 +1885,7 @@ So the site becomes an assets-only Worker. A small `wrangler.jsonc` at the repo 
 - **Status:** Complete
 - **Branch:** `issue/035-test-server-backlog`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
-- **PR:** —
+- **PR:** #23
 
 ### Description
 `tests/run.sh` fails at random. One or two test modules, usually `test_007_cookie_storage.js`, are reported as `✗ load …` with "Failed to fetch dynamically imported module". That run then counts fewer tests than it should (290 of 320) and exits non-zero. Rerunning the same code often passes.
