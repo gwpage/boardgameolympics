@@ -653,7 +653,11 @@ describe('messages: in the app', () => {
 /* ------------------------------------------------------------------------- */
 
 describe('messages: layout', () => {
-  /** Renders a board in an iframe of the given width with styles.css, and measures it. */
+  /**
+   * Renders a board in an iframe of the given width with styles.css, and
+   * measures it before the frame goes: each message's text height by id, the
+   * compose box and Post, and whether anything is wider than the frame.
+   */
   async function boardAt(width, rows) {
     const { board } = await renderWith({ rows });
     const frame = document.createElement('iframe');
@@ -667,10 +671,12 @@ describe('messages: layout', () => {
       style.textContent = await response.text();
       doc.head.append(style);
       doc.body.append(doc.adoptNode(board));
-      const height = (id) => board.querySelector(`[data-message-id="${id}"] .board-text`).getBoundingClientRect().height;
+      const heights = Object.fromEntries(
+        rows.map(({ id }) => [id, board.querySelector(`[data-message-id="${id}"] .board-text`).getBoundingClientRect().height])
+      );
       const { input, post } = composer(board);
       return {
-        height,
+        heights,
         input: input.getBoundingClientRect(),
         post: post.getBoundingClientRect(),
         pageOverflows: doc.documentElement.scrollWidth > width,
@@ -684,8 +690,9 @@ describe('messages: layout', () => {
     const oneLine = { ...MESSAGE, id: '00000000-0000-4000-8000-000000000001', text: 'one two three' };
     const threeLines = { ...MESSAGE, id: '00000000-0000-4000-8000-000000000002', text: 'one\ntwo\nthree' };
     const longWord = { ...MESSAGE, id: '00000000-0000-4000-8000-000000000003', text: 'x'.repeat(300) };
-    const { height, input, post, pageOverflows } = await boardAt(PHONE_WIDTH_PX, [oneLine, threeLines, longWord]);
-    assert(height(threeLines.id) > height(oneLine.id) * 2, `three lines are taller: ${height(threeLines.id)} vs ${height(oneLine.id)}`);
+    const { heights, input, post, pageOverflows } = await boardAt(PHONE_WIDTH_PX, [oneLine, threeLines, longWord]);
+    assert(heights[oneLine.id] > 0, 'measured');
+    assert(heights[threeLines.id] > heights[oneLine.id] * 2, `three lines are taller: ${heights[threeLines.id]} vs ${heights[oneLine.id]}`);
     assertEqual(pageOverflows, false, 'nothing is wider than the phone');
     assert(input.width > PHONE_WIDTH_PX / 2, `the box uses the width: ${input.width}px`);
     assert(post.height >= MIN_TOUCH_TARGET_PX, `Post is a 44px touch target: ${post.height}px`);
