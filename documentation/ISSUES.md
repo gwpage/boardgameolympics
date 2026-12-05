@@ -1184,7 +1184,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
 - **Status:** Complete
 - **Branch:** `issue/020-admin-shell`
 - **Spec Reference:** SPEC.md § Admin Panel
-- **PR:** —
+- **PR:** #25
 
 ### Description
 An admin-only area with one panel per admin capability. Later issues fill in each panel.
