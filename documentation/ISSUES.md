@@ -1012,7 +1012,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
 - **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_016_messages.md` on dev)
 - **Branch:** `issue/016-message-board`
 - **Spec Reference:** SPEC.md § Message Board
-- **PR:** —
+- **PR:** #26
 
 ### Description
 Post and read plain-text messages, newest first, with infinite scroll.
