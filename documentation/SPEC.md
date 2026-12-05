@@ -7,7 +7,7 @@ Board Game Olympics is a lightweight, invitation-only event registration website
 ## Design Principles
 
 - **Static-first**: The front end is plain HTML, CSS, and vanilla JavaScript — no frameworks, no build step, no library dependencies.
-- **No custom backend**: All server-side logic (auth, database, storage, email) is handled by Supabase. The only custom server code is one small Supabase Edge Function that sends invitations (see [ADR-002](./DECISIONS.md)). No Cloudflare Workers or custom API layer needed.
+- **No custom backend**: All server-side logic (auth, database, storage, email) is handled by Supabase. The only custom server code is one small Supabase Edge Function that sends invitations (see [ADR-002](./DECISIONS.md)). No Worker code or custom API layer: Cloudflare only serves the static files. Technically the site is a Cloudflare Worker, but one that runs no code (see [ADR-030](./DECISIONS.md)).
 - **Cheap to run**: All infrastructure should target free tiers wherever possible.
 - **Document everything**: This project will sit untouched for up to a year between events. Every function, module, and configuration choice should be thoroughly commented and documented as if the person reading it has never seen the codebase before — because by next year, that person is effectively you. Inline comments should explain *why*, not just *what*. Each JS file should have a header comment describing its purpose and how it fits into the app. Any non-obvious Supabase configuration (RLS policies, storage rules, auth settings) should be documented in the code or in the `documentation/` folder.
 
@@ -252,7 +252,7 @@ The reasons are in [ADR-007 – ADR-011](./DECISIONS.md), and the field limits a
 
 - **HTML / CSS / vanilla JavaScript** — no frameworks, no bundler, no transpilation.
 - Single-page or multi-page static site (developer's choice during build).
-- Hosted on **Cloudflare Pages** (free tier). Custom domain already reserved — will be configured via Cloudflare DNS.
+- Hosted on **Cloudflare Workers static assets** (free tier; requests for static files are free and unlimited). `wrangler.jsonc` at the repo root tells Cloudflare to serve `public/`, and every push to `master` deploys. Cloudflare Pages was the original plan, but new Pages projects can no longer be created from the dashboard (see [ADR-030](./DECISIONS.md)). Custom domain already reserved — will be configured via Cloudflare DNS.
 
 ### Configuration
 
@@ -269,7 +269,7 @@ const CONFIG = {
 A `public/config.example.js` with placeholder values is committed to the repo. The real `config.js` is gitignored so credentials stay out of version control.
 
 - **Local development:** copy `public/config.example.js` to `public/config.js` and fill in the dev project's values.
-- **Production:** Cloudflare Pages runs `sh scripts/write-config.sh` as its build command, which writes `public/config.js` from the Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. This one file write is the only "build" step; there is no bundling, transpiling, or npm. See [ADR-003](./DECISIONS.md).
+- **Production:** Cloudflare runs `sh scripts/write-config.sh` as the Worker's build command, which writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. This one file write is the only "build" step; there is no bundling, transpiling, or npm. See [ADR-003](./DECISIONS.md).
 
 ### Database & Auth
 
@@ -304,11 +304,11 @@ Tests are written before implementation and need no installed tooling beyond Pyt
 
 ### Project Structure
 
-Everything the browser loads lives in `public/`, which is the Cloudflare Pages output directory. Everything else stays in the repo but is never served (see [ADR-003](./DECISIONS.md)).
+Everything the browser loads lives in `public/`, the only folder Cloudflare serves (`assets.directory` in `wrangler.jsonc`). Everything else stays in the repo but is never served (see [ADR-003](./DECISIONS.md)).
 
 ```
 board-game-olympics/
-├── public/                     ← Served by Cloudflare Pages (build output dir)
+├── public/                     ← Served by Cloudflare (wrangler.jsonc assets.directory)
 │   ├── index.html              ← Landing page / dashboard (single URL, two views)
 │   ├── config.js               ← Real Supabase settings (gitignored; generated at deploy)
 │   ├── config.example.js       ← Placeholder settings (committed to repo)
@@ -348,7 +348,7 @@ board-game-olympics/
 │   ├── db/                     ← SQL tests (run in Supabase SQL Editor)
 │   └── deploy/                 ← bash/curl deploy checks
 ├── scripts/
-│   └── write-config.sh         ← Pages build command: writes public/config.js from env vars
+│   └── write-config.sh         ← Cloudflare build command: writes public/config.js from build variables
 ├── .github/
 │   └── workflows/
 │       └── keepalive.yml       ← Pings Supabase every 3 days so the free tier doesn't pause
@@ -362,6 +362,7 @@ board-game-olympics/
 │   ├── SEED_DATA_2025.md
 │   ├── CONTENT_CHECKLIST.md
 │   └── COLORS.md
+├── wrangler.jsonc              ← Cloudflare hosting config: serve public/ as static assets (ADR-030)
 └── .gitignore
 ```
 

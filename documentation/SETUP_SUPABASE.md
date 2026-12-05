@@ -31,7 +31,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
 
 | Key | Looks like | Replaces | Where it goes |
 |-----|------------|----------|---------------|
-| **Publishable** | `sb_publishable_…` | `anon` | Anywhere public: `public/config.js`, the Cloudflare Pages env var, the GitHub Actions secret |
+| **Publishable** | `sb_publishable_…` | `anon` | Anywhere public: `public/config.js`, the Cloudflare build variable, the GitHub Actions secret |
 | **Secret** | `sb_secret_…` | `service_role` | Server-side only. The `invite-user` Edge Function reads it from its environment automatically, so you never copy it anywhere. |
 
 ### Find the URL and publishable key
@@ -42,7 +42,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
    - **Publishable key**: starts with `sb_publishable_`.
 3. Put them where they're needed:
    - **Local development (dev project):** copy `public/config.example.js` to `public/config.js` and fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. See the [developer guide](./README.md#local-development).
-   - **Production:** set the Cloudflare Pages environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (ISSUE-030).
+   - **Production:** set the Cloudflare build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Worker, under **Settings → Build → Build variables and secrets** (ISSUE-030, ADR-030).
 
 The app creates its Supabase client from these values in `public/js/supabase.js`. You don't need to paste any code.
 
@@ -61,7 +61,7 @@ Creating new keys does **not** turn off the old ones. This project never uses th
 ### Rules for the keys
 
 - **The publishable key is safe to expose.** Row Level Security protects the data, not the key. Requests made with it run as the Postgres role `anon` when nobody is signed in, and as `authenticated` when a user is. The RLS policies are written for those two roles, and the role names haven't changed.
-- **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Pages env var, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
+- **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Cloudflare build variable, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
 - **Send keys in the `apikey` header only.** `Authorization: Bearer …` is reserved for a signed-in user's access token. Supabase rejects a new-style key there as "Invalid JWT". supabase-js does this for you; it matters for hand-written `curl` calls such as the keep-alive ping (ISSUE-031).
 - **JWT signing keys are a separate migration.** Your users' sessions are still signed with the project's legacy JWT secret. Switching to JWT signing keys is a separate migration from the API key change and isn't needed for this guide.
 

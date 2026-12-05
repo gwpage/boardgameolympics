@@ -10,7 +10,7 @@ Board Game Olympics is a lightweight, invitation-only event registration website
 
 - **Frontend**: Static HTML, CSS, vanilla JavaScript — no frameworks, no build step, no npm
 - **Backend**: Supabase (PostgreSQL, Auth, Storage, Email) — no custom server
-- **Hosting**: Cloudflare Pages (auto-deploys on push to master)
+- **Hosting**: Cloudflare Workers static assets: an assets-only Worker with no code, configured by `wrangler.jsonc`, that serves `public/`. It auto-deploys on push to master via Workers Builds. Not Cloudflare Pages, which can no longer be created from the dashboard (ADR-030)
 - **Supabase JS client**: Loaded via CDN (`@supabase/supabase-js@2`), not npm
 
 ## Development
@@ -23,7 +23,7 @@ There is no build step, package manager, or test runner. The site is served as s
 
 - **Static-first**: No frameworks, no build step, no library dependencies.
 - **No custom backend**: Supabase handles all server-side logic.
-- **Cheap to run**: Target free tiers (Supabase, Cloudflare Pages).
+- **Cheap to run**: Target free tiers (Supabase, Cloudflare).
 - **Document everything**: This project sits untouched for up to a year. Every function, module, and config choice must be heavily commented. Inline comments should explain *why*, not just *what*. Each JS file needs a header comment describing its purpose and integration.
 
 ## Code Organization
