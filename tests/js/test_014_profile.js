@@ -360,6 +360,11 @@ describe('profile: buildProfileUpdate', () => {
     assertEqual(buildProfileUpdate(saved, { name: 'Casey', country: 'Genovia', rsvp: 'no_response' }), {});
   });
 
+  it('a field left out is not sent, never as null (rsvp may not be null)', () => {
+    assertEqual(buildProfileUpdate(saved, { name: 'Casey J' }), { name: 'Casey J' });
+    assertEqual(buildProfileUpdate(saved, {}), {});
+  });
+
   it('clearing the country sends null; a country that was already none stays out of the update', () => {
     assertEqual(buildProfileUpdate(saved, { name: 'Casey', country: null, rsvp: 'no_response' }), { country: null });
     assertEqual(buildProfileUpdate({ ...saved, country: null }, { name: 'Casey', country: null, rsvp: 'no_response' }), {});
