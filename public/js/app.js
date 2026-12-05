@@ -510,14 +510,15 @@ export function renderNav(nav, route, account) {
 /* ------------------------------------------------------------------------- */
 
 /*
- * Each view's render function gets { doc, client, account, route, retry, onLeave, logOut }
- * and returns one element marked with data-view. logOut() does what the header's
- * Log out button does. Views drawn after the visitor is known also get
+ * Each view's render function gets { doc, client, account, route, retry, onLeave,
+ * logOut } and returns one element marked with data-view. logOut() does what the
+ * header's Log out button does. Views drawn after the visitor is known also get
  * { callbackError, inviteToken, baseUrl } for signing in (takeSignInContext in
- * startApp); inviteToken is the address's, or the one saved before sign-in. Text always goes in as text nodes, never as
- * HTML (util.js's createElement). onLeave(callback) runs the callback when the
- * view is replaced or the app stops: use it to stop anything that would outlive
- * the page, such as an infinite scroll.
+ * startApp); inviteToken is the address's, or the one saved before sign-in.
+ * Text always goes in as text nodes, never as HTML (util.js's createElement).
+ * onLeave(callback) runs the callback when the view is replaced or the app
+ * stops: use it to stop anything that would outlive the page, such as an
+ * infinite scroll.
  *
  * Most are placeholders until their issue lands. To take one over, import the
  * feature module's render function and put it in VIEWS in place of the
