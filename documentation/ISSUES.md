@@ -1181,7 +1181,7 @@ A reverse-chronological feed of country claims and new messages, which gives the
 ## [ISSUE-020] Admin panel shell & access control
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/020-admin-shell`
 - **Spec Reference:** SPEC.md § Admin Panel
 - **PR:** —
