@@ -173,6 +173,7 @@ async function launchApp(client, hash = '#/') {
     nav: document.createElement('nav'),
     logoutButton: document.createElement('button'),
     doc: { title: '' },
+    storage: null, // storage: null keeps the test page's own localStorage out of it (the invite token store, ISSUE-012).
     win: {
       location,
       history: { state: null, replaceState() {} },

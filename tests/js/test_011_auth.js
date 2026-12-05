@@ -215,7 +215,8 @@ async function launch({ client, url = SITE_URL, loadMembership } = {}) {
   container.append(nav, logoutButton, appRoot);
   document.body.append(container);
   const win = createFakeWindow(url);
-  const options = { client, appRoot, nav, logoutButton, win, doc: { title: '' } };
+  // storage: null keeps the test page's own localStorage out of it (the invite token store, ISSUE-012).
+  const options = { client, appRoot, nav, logoutButton, win, doc: { title: '' }, storage: null };
   if (loadMembership) {
     options.loadMembership = loadMembership;
   }
