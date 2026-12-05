@@ -270,6 +270,62 @@ where lower(email) = 'gwpage@gmail.com';
 
 ---
 
+## Step 8: Deploy the `invite-user` Function
+
+This small Edge Function sends email invitations ([ADR-002](./DECISIONS.md), [ADR-029](./DECISIONS.md)). Do this on each project, after Step 6. Try it on dev first.
+
+1. In the left sidebar, click **Edge Functions**.
+2. Click **Deploy a new function** → **Via Editor**.
+3. Name it exactly `invite-user`.
+4. Replace all the sample code with the whole of `supabase/functions/invite-user/index.ts`.
+5. Click **Deploy function**. It takes under a minute.
+
+**Nothing else to set.** Supabase gives the function its URL and keys (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`). Never paste a key into the code. If the function has a JWT verification setting, leave it on, which is the default.
+
+**The Invite email.** In **Authentication** → email templates, open **Invite**. Set the subject to `You're invited to Board Game Olympics!` and the body to `documentation/email-templates/invite.html`. That file is the reference copy, so change it there first. Its link must stay `{{ .ConfirmationURL }}`: that's what carries the invite token. Replace the placeholder text before launch (CONTENT_CHECKLIST § Invitation Email).
+
+**To update the function later**, change `index.ts` in the repo, run `tests/run.sh`, then paste the file into the function's code editor and click **Deploy updates**. The dashboard keeps no history, so the repo copy is the only one.
+
+**Check it (dev only).** `tests/deploy/test_022_invite_function.sh` checks that the function turns away everyone it should. It sends no email. It needs the access tokens of two people signed in on dev: one linked member who isn't the admin, and the admin. (Until ISSUE-012, link their profiles by hand: [README § App shell and routing](./README.md#app-shell-and-routing).) Use one terminal window throughout, because the tokens only exist in the window where you load them. For each person in turn:
+
+1. Sign in on the local site. Use a second browser or a private window for the second person.
+2. Open DevTools → **Console** and run this, which copies the access token:
+   ```js
+   copy(JSON.parse(decodeURIComponent(document.cookie.split('; ')
+     .filter((c) => /^sb-.*-auth-token/.test(c)).sort()
+     .map((c) => c.slice(c.indexOf('=') + 1)).join(''))).access_token)
+   ```
+3. Straight away, before you copy anything else, run that person's line in the terminal. It takes the token from the clipboard (`pbpaste`, built into macOS), so the token never appears on screen or in your shell history.
+   ```sh
+   export MEMBER_JWT="$(pbpaste)"   # just after copying the member's token
+   export ADMIN_JWT="$(pbpaste)"    # just after copying the admin's token
+   ```
+
+**Don't paste a token into the terminal.** A token is usually longer than 1,023 characters, which is all macOS accepts on one line of terminal input. Past that, Return does nothing and the terminal seems frozen. Press Ctrl-C to get out. Pasted onto a command line instead, it ends up in your shell history, and zsh may say `export: not valid in this context`.
+
+Then, in the same window, clear the clipboard, check both tokens, and run the script:
+
+```sh
+pbcopy < /dev/null
+echo "member: ${#MEMBER_JWT} characters, starts ${MEMBER_JWT:0:3}; admin: ${#ADMIN_JWT} characters, starts ${ADMIN_JWT:0:3}"
+tests/deploy/test_022_invite_function.sh
+```
+
+The `echo` prints only each token's length and first three characters. Both should be several hundred characters or more and start with `eyJ`, as every token does. Anything else means the clipboard held something else, so copy that person's token again and rerun their line. Tokens last an hour. Anyone holding one can act as that person until then, so don't paste them anywhere else.
+
+**Then send one real invitation**, because the script never does. With `ADMIN_JWT` set, and an address of yours that has no account on dev:
+
+```sh
+curl -i -X POST "https://<dev-ref>.supabase.co/functions/v1/invite-user" \
+  -H "apikey: <dev publishable key>" -H "Authorization: Bearer $ADMIN_JWT" \
+  -H 'Content-Type: application/json' \
+  -d "{\"email\":\"<your address>\",\"redirectTo\":\"http://localhost:8000/public/?invite=$(printf 'a1%.0s' {1..32})\"}"
+```
+
+Expect `{"ok":true}` and an email whose link ends up at `localhost:8000/public/?invite=a1a1…`. If `?invite=` is missing, the address isn't on the redirect allow list (Step 4). Supabase's built-in email only reaches the project's own team; anyone else needs SMTP (Step 4).
+
+---
+
 ## Important: Free Tier Limitations
 
 ### Project Pausing

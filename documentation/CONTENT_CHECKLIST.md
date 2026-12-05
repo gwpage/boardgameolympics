@@ -36,6 +36,8 @@ These are entered via the admin panel, but you should have them ready for the in
 
 ## Copy — Invitation Email
 
+The template's reference copy is `documentation/email-templates/invite.html`. Edit it there, then paste it into the dashboard (SETUP_SUPABASE.md Step 8). Keep its `{{ .ConfirmationURL }}` link: `{{ .SiteURL }}` loses the invite token.
+
 - [ ] **Email subject line** — something that grabs attention in an inbox (e.g., "You're Invited to Board Game Olympics 2026!").
 - [ ] **Email body** — a short message explaining what the event is, when it is, and that the recipient has been invited. Should include a clear call-to-action linking to the site. Supabase email templates support variables like `{{ .SiteURL }}` and `{{ .Token }}` for the invite link.
 

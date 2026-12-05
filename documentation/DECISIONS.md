@@ -265,7 +265,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 - **Consequences:**
   - Nothing breaks when Supabase removes the legacy keys.
   - A leaked secret key can be revoked on its own. Rotating the legacy `service_role` key meant rotating the JWT secret, which signed every user out.
-  - Supabase's gateway check, `verify_jwt`, doesn't understand the new keys, and Supabase now recommends checking callers inside the function. The `invite-user` function has to verify the caller's access token and admin role itself anyway (ADR-002). ISSUE-022 decides the `verify_jwt` setting.
+  - Supabase's gateway check, `verify_jwt`, doesn't understand the new keys, and Supabase now recommends checking callers inside the function. (Amended 2026-12-02: that has changed, see ADR-029.) The `invite-user` function has to verify the caller's access token and admin role itself anyway (ADR-002). ISSUE-022 decides the `verify_jwt` setting.
   - Supabase's docs suggest an `@supabase/server` helper for Edge Functions. It would be a new dependency, so it is adopted only if ISSUE-022 justifies it.
   - User access tokens are still signed by the legacy JWT secret. Moving to JWT signing keys is a separate migration and isn't part of this decision.
 
@@ -631,6 +631,31 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ---
 
+## [ADR-029] Email delivery: a dependency-free Edge Function that checks callers itself, and `mailto:` with a copy fallback
+- **Date:** 2026-12-02
+- **Status:** Accepted
+- **Context:** ADR-002 chose an Edge Function for invitations and `mailto:` for bulk emails. ISSUE-022 builds both. Points that needed settling:
+  - **Dependencies.** Supabase's examples use `@supabase/server` or supabase-js inside functions. This project sits untouched for a year at a time.
+  - **`verify_jwt`.** ADR-014 left it to this issue. Supabase's docs (read 2026-12-02) now say the check accepts both legacy tokens and tokens signed with the new signing keys, and to leave it on for functions that users call. They also say it lets through a request carrying only an API key, so it doesn't identify anyone.
+  - **Testing.** There is no Deno on the dev machine, and adding it would be a new tool.
+  - **`mailto:` length.** Windows cuts off an address passed to another app at about 2,080 characters, silently. A cut-off BCC list would leave guests out without anyone noticing.
+- **Decision:**
+  - **No dependencies.** The function makes two `fetch` calls. `POST /rest/v1/rpc/is_admin` goes out with the caller's own token. PostgREST checks the token's signature and expiry, and the database checks for an active admin. Then `POST /auth/v1/invite?redirect_to=…` goes out with the secret key in `apikey`. That's the request `auth.admin.inviteUserByEmail()` makes.
+  - **`verify_jwt` stays on (the default), and nothing relies on it.** The function refuses a missing or bad token (401) and anyone but an active admin (403) before it reads the body.
+  - **Only `true` from `is_admin` counts.** Any other answer is a no.
+  - **Errors are codes** (`already_registered`, `rate_limited`, …), which `email.js` turns into messages. Details such as SMTP failures go to the function's log, never to the browser. No key is ever logged.
+  - **CORS allows any origin.** Access depends on a token that a browser never attaches by itself.
+  - **The file is plain JavaScript in a `.ts` file** with `@ts-nocheck` and no imports. The browser test suite loads the real source and runs it with a fake `fetch`.
+  - **The admin panel passes `redirectTo`**, so one function serves dev and prod. Supabase's redirect allow list is what limits where links can lead.
+  - **Bulk emails:** everyone in BCC, nobody in To, CRLF line breaks (RFC 6068), and a 2,000-character limit on the whole link. Past that, `buildBulkEmail()` returns text to copy. An address that isn't one plain address is refused by name, because a mail app could read it as two people.
+- **Consequences:**
+  - Nothing inside the function needs upgrading, but it depends on Auth's `/invite` endpoint and its error codes. `X-Supabase-Api-Version` pins the error format.
+  - The running copy is pasted into the dashboard by hand, and the dashboard keeps no history. The repo copy must be changed first.
+  - With ordinary addresses, about 50 to 70 guests fit in a link with a short message. Longer lists use copy and paste.
+  - Someone who already has an account can't be invited by email (ADR-002). The message points the admin to the RSVP follow-up.
+
+---
+
 ## [ADR-030] Host on Cloudflare Workers static assets instead of Pages
 - **Date:** 2026-12-05
 - **Status:** Accepted
@@ -652,4 +677,4 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Until ISSUE-030 decides otherwise, the site is also served at `boardgameolympics.<account-subdomain>.workers.dev`. Change `workers_dev` in `wrangler.jsonc`, not the dashboard: a deploy resets the dashboard setting.
   - ISSUE-033's proposed proxy becomes a Worker script (`main`, with `assets.run_worker_first` covering `/api/*`) instead of a Pages Function. Its upstream URL becomes a runtime variable rather than a build variable. Only requests that run the script count toward the Free plan's 100,000 requests a day.
   - SPEC's "No Cloudflare Workers" principle now means no Worker *code*. The site is technically a Worker, but runs none.
-  - ADR-029 belongs to ISSUE-022 (PR #18, not merged yet).
+  - ADR-029 belongs to ISSUE-022.
