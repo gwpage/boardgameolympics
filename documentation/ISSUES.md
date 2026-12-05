@@ -931,7 +931,7 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 ## [ISSUE-014] Profile page — name, country, RSVP
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/014-profile-page`
 - **Spec Reference:** SPEC.md § User Registration & Profile, § RSVP Flow, § Page Structure (Profile)
 - **PR:** —
