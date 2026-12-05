@@ -9,7 +9,9 @@
  *     address not valid, link expired, too many tries, provider refused.
  *   - sendMagicLink() and startOAuthSignIn() make the two kinds of sign-in
  *     call. Both send the visitor back to this page, carrying the invite
- *     token (?invite=…) when there is one, so ISSUE-012 can claim it.
+ *     token (?invite=…) when there is one, so app.js can claim it
+ *     (claim_membership, ISSUE-012). registration.js also keeps a copy of the
+ *     token, in case the visitor comes back without it.
  *   - logOut() signs this browser out, which deletes every session cookie.
  *
  * THE INVITE TOKEN AND shouldCreateUser
@@ -163,6 +165,17 @@ const TONE = Object.freeze({ SUCCESS: 'success', ERROR: 'error' });
 /* ------------------------------------------------------------------------- */
 
 /**
+ * Whether a value is a well-formed invite token. A malformed token can never
+ * be valid, so callers treat it as no token at all.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+export function isInviteToken(value) {
+  return typeof value === 'string' && INVITE_TOKEN_PATTERN.test(value);
+}
+
+/**
  * The invite token from a query string, or null if there isn't a well-formed
  * one. A malformed token can never be valid, so it's treated as no token.
  *
@@ -171,7 +184,7 @@ const TONE = Object.freeze({ SUCCESS: 'success', ERROR: 'error' });
  */
 export function parseInviteToken(search) {
   const token = new URLSearchParams(search).get(INVITE_PARAM);
-  return token !== null && INVITE_TOKEN_PATTERN.test(token) ? token : null;
+  return isInviteToken(token) ? token : null;
 }
 
 /**
