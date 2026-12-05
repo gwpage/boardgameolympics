@@ -1882,7 +1882,7 @@ So the site becomes an assets-only Worker. A small `wrangler.jsonc` at the repo 
 ## [ISSUE-035] Test server drops connections when Chrome loads many modules at once
 
 - **Type:** Bugfix
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/035-test-server-backlog`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
 - **PR:** —
@@ -1903,11 +1903,11 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 ### Tests
 - **Test file(s):** `tests/test_035_test_server.sh`, next to `tests/server.py`. It uses only `bash` and `curl` (ADR-001).
 - [ ] 64 simultaneous requests to `tests/server.py` (`curl --parallel --parallel-immediate`) all get HTTP 200. A prototype on 2026-12-05 got 34–39 failures out of 64 against today's server in each of 3 tries, and none in 3 tries with the queue raised.
-- [ ] When any request doesn't get HTTP 200, the script fails and says how many didn't. To prove it, run it against today's server before the fix.
-- [ ] It stops the server it started, even when it fails.
+- [x] When any request doesn't get HTTP 200, the script fails and says how many didn't. To prove it, run it against today's server before the fix.
+- [x] It stops the server it started, even when it fails.
 
 ### Tasks
-- [ ] Write the test, and watch it fail against today's server
+- [x] Write the test, and watch it fail against today's server
 - [ ] Raise the listen queue in `tests/server.py`
 - [ ] README and SPEC § Testing
 - [ ] Run `tests/run.sh` 10 times in a row, and record the result
@@ -1917,3 +1917,5 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 - Found on 2026-12-05 while merging `master` into PR #13 (ISSUE-011).
 - Not retrying failed loads in `tests/index.html` or `run.sh`: that would hide the cause, and could hide a module that really fails to load.
 - No ADR needed. It's a one-line fix to the test tooling, and its comment explains it.
+- **Test against today's server (2026-12-05):** FAIL in 4 runs out of 4. 35, 38, 39 and 40 of the 64 requests got no response (`curl: (56) Recv failure: Connection reset by peer`). The single request passed each time. No `tests/server.py` process was left running afterwards.
+  - The script also checks one request on its own first, so a moved or broken test page isn't mistaken for a queue problem.
