@@ -60,7 +60,7 @@ Site code uses **relative paths only** (no leading `/`), so the site works at `/
 
 3. Open the site at **http://localhost:8000/public/**.
 
-Logged out, it shows the landing page, with the event date from the dev database. Text in square brackets is a placeholder: copy still to come, or a part a later issue builds. If it shows **"Board Game Olympics can't start"** instead, `config.js` is missing or wrong; the box says what to fix (see [Supabase client and sessions](#supabase-client-and-sessions)). Signing in on dev needs dev's redirect URLs set up once (see [Signing in](#signing-in)). Until ISSUE-012, signing in shows "You're not on the guest list" (see [App shell and routing](#app-shell-and-routing)).
+Logged out, it shows the landing page, with the event date from the dev database. Text in square brackets is a placeholder: copy still to come, or a part a later issue builds. If it shows **"Board Game Olympics can't start"** instead, `config.js` is missing or wrong; the box says what to fix (see [Supabase client and sessions](#supabase-client-and-sessions)). Signing in on dev needs dev's redirect URLs set up once (see [Signing in](#signing-in)). Signing in with an address that has a profile on dev (the seeded admin's, say) links it and shows the dashboard; any other address needs an invitation (see [Joining](#joining-invitations-and-registration)).
 
 ---
 
@@ -226,17 +226,9 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **Log out** signs out of this browser only, not the person's other devices.
 - **Hiding a page is not security.** Row Level Security decides what anyone can read or change (ADR-017).
 
-**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
+**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave, logOut }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. `logOut()` does what the header's Log out button does. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
-**Seeing member pages on dev before ISSUE-012.** Until ISSUE-012's `claim_membership` exists, signing in never links you to a profile. To link one by hand, sign in on dev once, then run this in the dev SQL Editor (never prod):
-
-```sql
-update public.users
-set auth_user_id = (select id from auth.users where lower(email) = lower('you@example.com'))
-where lower(email) = lower('you@example.com');
-```
-
-Set `auth_user_id = null` to undo it.
+**Seeing member pages on dev.** Sign in with the address of a profile that already exists on dev, such as the seeded admin. `claim_membership` links your account to it on that first sign-in (see [Joining](#joining-invitations-and-registration)).
 
 ---
 
@@ -245,7 +237,7 @@ Set `auth_user_id = null` to undo it.
 `public/js/auth.js` draws the login panel the landing page opens, and makes the sign-in calls (ADR-025). Supabase setup for all of it is [SETUP_SUPABASE.md Step 4](./SETUP_SUPABASE.md#step-4-set-up-authentication).
 
 - **Three ways in:** Continue with Google, Continue with Facebook, or an emailed magic link. Each leaves the site and comes back to the page it started on, at `/` in production or `/public/` locally.
-- **The invite token rides along.** If the visitor arrived with `?invite=<token>`, the address they come back to carries it too, for ISSUE-012 to claim. Only a well-formed token counts: 64 lowercase hex characters.
+- **The invite token rides along.** If the visitor arrived with `?invite=<token>`, the address they come back to carries it too, for the claim (see [Joining](#joining-invitations-and-registration)). Only a well-formed token counts: 64 lowercase hex characters.
 - **New accounts by magic link need a token.** Without one, an address Supabase doesn't know is refused, and the visitor reads "There's no account for that email address yet". Google and Facebook always create the account. Neither is the real gate: an account without an invitation behind it gets no profile and no access.
 - **Messages are the site's own.** Supabase's error codes become plain sentences (`AUTH_MESSAGE` in `auth.js`). Text in the URL's `#error_description` is never shown, because anyone can put words there.
 - **Log out** signs out of this browser only. supabase-js deletes the session, and with it every `sb-` cookie.
@@ -264,6 +256,46 @@ Set `auth_user_id = null` to undo it.
 | "Too many sign-in attempts…" | Supabase's email rate limit. Wait, or raise it under **Authentication → Rate Limits**. |
 
 The round trips through Google, Facebook and the mail app can only be checked by hand: [`tests/manual/test_011_sign_in.md`](../tests/manual/test_011_sign_in.md). Run it after any change to sign-in or to the auth settings.
+
+---
+
+## Joining (invitations and registration)
+
+Signing in only proves who someone is. Whether they get in is decided right after, by the database function `claim_membership` (`db/migrations/005_membership.sql`, ADR-031). `app.js` calls it after every sign-in, on every page load. Claiming again changes nothing.
+
+It looks for, in order:
+
+1. the profile already linked to this sign-in;
+2. a profile with the same address that nobody has signed in to yet (seed data, or made by the admin), and links it;
+3. a pending email invitation to that address, from this year, and makes a profile from it;
+4. a pending invite **link** with the token from `?invite=`, from this year, and makes a profile from it.
+
+Otherwise the visitor reads "You're not on the guest list", with a Log out button. A profile the admin removed gets "This account has been deactivated" instead, even if there's a fresh invitation to that address.
+
+- **A new profile means the registration form** (`public/js/registration.js`): name (prefilled with what Google or Facebook gave, or the address's first part), "Are you coming?" (yes or no), and an optional country. It saves through `complete_registration`, which stamps `users.registered_at`. Until then the form comes back on every visit. Linked profiles (seeded or admin-made) count as registered and go straight to the dashboard.
+- **The token is kept through sign-in.** A token in the address is saved in localStorage, so it survives a sign-in that comes back without it. The saved copy lasts a day. Once the visitor is in, it's deleted and the token is removed from the address bar, so a copied link can't let someone else in.
+- **An email invitation is for its address only.** Its link signs the guest in as that address. If someone else uses the link while signed in with a different address, they get nothing.
+
+**Trying it on dev.** The admin panel's invitation tools come in ISSUE-021 and ISSUE-023. Until then, make an invitation in the dev SQL Editor (never prod):
+
+```sql
+-- A one-use link. Open http://localhost:8000/public/?invite=<token> in a private window.
+insert into public.invitations (type) values ('link') returning token;
+
+-- Or an invitation to an address: sign in with that address, no token needed.
+insert into public.invitations (type, email) values ('email', 'friend@example.com');
+```
+
+The whole round trip, through Google, Facebook or a magic link, is in [`tests/manual/test_012_registration.md`](../tests/manual/test_012_registration.md).
+
+**When joining misbehaves:**
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Can't reach Board Game Olympics" right after signing in, every time | `005_membership.sql` isn't applied to this project. The console shows `claim_membership` failing (404), or "unexpected answer". |
+| "Not on the guest list" with an invite link | The link is used up, revoked, or from last year. Check its `status`, `use_count` and `event_year`. Or it's an email invitation's link, used while signed in with another address. |
+| "Not on the guest list" for a seeded guest | They signed in with a different address from the one on their profile. |
+| "This account has been deactivated" | The profile with that address has `is_active = false`. Reactivate it; a new invitation won't help. |
 
 ---
 

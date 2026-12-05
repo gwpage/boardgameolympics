@@ -81,11 +81,11 @@ An invited guest's first sign-in creates their Supabase account. With sign-ups o
 
 ### Enable Magic Link (Email Login)
 
-1. **Authentication → Sign In / Providers → Email**: enabled (it is by default). Leave **Confirm email** on.
+1. **Authentication → Sign In / Providers → Email**: enabled (it is by default). Leave **Confirm email** on. **This one is a security setting.** The site links a new account to an existing profile, or to an email invitation, by its address (ADR-031). With **Confirm email** off, Supabase accepts any address without checking it, so anyone could sign up as a seeded guest and take over their profile.
 2. **Email OTP Expiration**: leave it at 3600 seconds (1 hour). A link used after that, or used twice, brings the visitor back to the site with "That sign-in link has expired or has already been used".
 3. Nothing else to set. The site decides who may get a *new* account by magic link. It asks Supabase to create one only when the visitor arrived with an invite token (`?invite=…`). Without one, an unknown address is refused (`otp_disabled`), and the site says there's no account yet.
 
-Seeded and admin-created guests have a profile but no Supabase account yet. Their first sign-in must be with Google or Facebook, or through an invite link. (ISSUE-012 links the account to the profile by email.)
+Seeded and admin-created guests have a profile but no Supabase account yet. Their first sign-in must be with Google or Facebook, or through an invite link. Whichever they use, `claim_membership` then links the new account to their profile by address (ISSUE-012, ADR-031).
 
 ### Email templates
 
@@ -209,7 +209,7 @@ The schema lives in `db/migrations/`, as numbered SQL files. Apply them **in ord
 
 Each migration runs in a single transaction, so it applies completely or not at all. Re-running one is harmless.
 
-**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_018_activity_feed.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
+**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_012_claim_membership.sql`, `test_018_activity_feed.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
 
 ### Enable Row Level Security (RLS)
 
@@ -286,7 +286,7 @@ This small Edge Function sends email invitations ([ADR-002](./DECISIONS.md), [AD
 
 **To update the function later**, change `index.ts` in the repo, run `tests/run.sh`, then paste the file into the function's code editor and click **Deploy updates**. The dashboard keeps no history, so the repo copy is the only one.
 
-**Check it (dev only).** `tests/deploy/test_022_invite_function.sh` checks that the function turns away everyone it should. It sends no email. It needs the access tokens of two people signed in on dev: one linked member who isn't the admin, and the admin. (Until ISSUE-012, link their profiles by hand: [README § App shell and routing](./README.md#app-shell-and-routing).) Use one terminal window throughout, because the tokens only exist in the window where you load them. For each person in turn:
+**Check it (dev only).** `tests/deploy/test_022_invite_function.sh` checks that the function turns away everyone it should. It sends no email. It needs the access tokens of two people signed in on dev: one linked member who isn't the admin, and the admin. (Each is linked to their profile the first time they sign in with its address: [README § Joining](./README.md#joining-invitations-and-registration).) Use one terminal window throughout, because the tokens only exist in the window where you load them. For each person in turn:
 
 1. Sign in on the local site. Use a second browser or a private window for the second person.
 2. Open DevTools → **Console** and run this, which copies the access token:
