@@ -86,6 +86,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 031 | Supabase keep-alive | 003, 032 |
 | 032 | Switch to publishable and secret API keys | 001 |
 | 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011 |
+| 034 | Host on Workers static assets instead of Pages | 001 |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -1735,3 +1736,50 @@ Two parts:
 - Also fix SETUP_SUPABASE.md Step 3, found during the investigation:
   - "Supabase rejects a new-style key there as 'Invalid JWT'" is wrong. Dev treats a publishable key sent as `Bearer` as signed out (42501), not as an invalid JWT.
   - "Your users' sessions are still signed with the project's legacy JWT secret" is wrong. Dev signs them with the newer signing keys (ES256), and recently created projects start that way. Amend ADR-014's matching consequence too.
+
+---
+
+## [ISSUE-034] Host on Workers static assets instead of Pages
+
+- **Type:** Enhancement
+- **Status:** In Progress
+- **Branch:** `issue/034-workers-static-assets`
+- **Spec Reference:** SPEC.md § Design Principles, § Tech Stack (Front End, Configuration), § Project Structure; SETUP_CLOUDFLARE.md; DECISIONS.md ADR-003
+- **PR:** —
+
+### Description
+The plan was to host the site on Cloudflare Pages (SPEC, ADR-003). On 2026-12-05 the Boss set up Cloudflare and found the dashboard no longer offers a way to create a Pages project. **Workers & Pages → Create** leads only to the Workers form, with a Deploy command (`npx wrangler deploy`) and a Preview command (`npx wrangler preview`). It also showed the error `WorkerResource.getWorkerResult: response missing default_environment.script`. Cloudflare is folding Pages into Workers. Workers can serve a folder of static files ("static assets") with no code, and requests for them are free and unlimited.
+
+So the site becomes an assets-only Worker. A small `wrangler.jsonc` at the repo root tells Cloudflare to serve `public/` and nothing else. Push-to-deploy, the `public/` layout and the deploy-time `config.js` (ADR-003) all carry over.
+
+### Acceptance Criteria
+- [ ] `wrangler.jsonc` at the repo root, heavily commented:
+  - `name` is `boardgameolympics`, the Worker name used in the dashboard;
+  - `assets.directory` is `./public`, so `documentation/`, `db/`, `tests/` and `scripts/` are never uploaded;
+  - no `main`, so no Worker script runs;
+  - `compatibility_date` and `workers_dev` set explicitly.
+- [ ] Still no `package.json`, and nothing new to install for local development.
+- [ ] ADR-030 records the switch. ADR-003 notes the amendment.
+- [ ] Docs match: SETUP_CLOUDFLARE.md is rewritten for the Workers flow (also fixing A12: production branch `master`, serve `public/`), plus SPEC, README, SETUP_SUPABASE.md, CLAUDE.md, the comments in `config.example.js` and `index.html`, and the config error text in `supabase.js`.
+- [ ] ISSUE-030 and ISSUE-033 are updated for Workers.
+
+### Tests
+- **Test file(s):** `tests/js/test_034_hosting_config.js`, `tests/deploy/test_034_workers_site.sh`
+- [ ] JS: `wrangler.jsonc` parses, with comments allowed. The test's own comment stripper leaves `//` inside strings alone.
+- [ ] JS: `assets.directory` is `./public`, and `public/index.html` exists there.
+- [ ] JS: no `main` key, so the Worker is assets-only.
+- [ ] JS: `name` is a valid Worker name and appears in SETUP_CLOUDFLARE.md. A mismatch between the dashboard name and the config's `name` fails the build.
+- [ ] JS: `compatibility_date` is a real `YYYY-MM-DD` date, not in the future. `workers_dev` is a boolean.
+- [ ] Deploy script: `/` returns 200 with the site's title. `/wrangler.jsonc` and repo-only paths (`/documentation/SPEC.md`, `/db/`, `/tests/`, `/scripts/`, `/CLAUDE.md`) return 404. Checked against a local server rooted at `public/` (passes) and one rooted at the repo (fails and names each exposed path).
+
+### Tasks
+- [ ] Write tests
+- [ ] `wrangler.jsonc`
+- [ ] ADR-030, SPEC, CLAUDE.md
+- [ ] SETUP_CLOUDFLARE.md, README, SETUP_SUPABASE.md
+- [ ] Code comments and the config error text
+- [ ] ISSUE-030, ISSUE-033 and the tracker conventions
+
+### Notes
+- Depends on: 001.
+- ADR-029 is taken by ISSUE-022 (PR #18, not merged yet), so this is ADR-030.
