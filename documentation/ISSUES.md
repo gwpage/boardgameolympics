@@ -1562,7 +1562,7 @@ Set the current year's event date, theme title, and description.
 ## [ISSUE-026] Admin — message moderation
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (pending dev acceptance: the Boss runs `tests/db/test_026_moderation.sql` in the dev SQL Editor, then `tests/manual/test_026_moderation.md` on dev; no migration needed)
 - **Branch:** `issue/026-admin-moderation`
 - **Spec Reference:** SPEC.md § Message Moderation, § Message Board (Admin moderation)
 - **PR:** —
@@ -1571,26 +1571,45 @@ Set the current year's event date, theme title, and description.
 The admin can delete any message, from the board or from the admin panel.
 
 ### Acceptance Criteria
-- [ ] A delete control appears on every message for the admin, both on the board and in a moderation list.
-- [ ] Deletion requires confirmation. Afterwards the message, its likes, and its feed entry are gone.
+- [x] A delete control appears on every message for the admin, both on the board and in a moderation list.
+- [x] Deletion requires confirmation. Afterwards the message, its likes, and its feed entry are gone.
 
 ### Tests
-- **Test file(s):** `tests/db/test_026_moderation.sql`, `tests/js/test_026_moderation.js`
-- [ ] SQL: An admin delete removes the likes and the `activity_feed` entry.
-- [ ] SQL: A member delete is denied.
-- [ ] JS: The delete control renders only for the admin.
-- [ ] JS: Cancelling the confirmation sends no request.
-- [ ] JS: A successful delete removes the message from the DOM.
+- **Test file(s):** `tests/db/test_026_moderation.sql`, `tests/js/test_026_moderation.js`, `tests/manual/test_026_moderation.md`
+- [x] SQL: An admin delete removes the likes and the `activity_feed` entry.
+- [x] SQL: A member delete is denied.
+- [x] JS: The delete control renders only for the admin.
+- [x] JS: Cancelling the confirmation sends no request.
+- [x] JS: A successful delete removes the message from the DOM.
+- [x] Added (SQL): a member can't delete even their own message; a deactivated admin, a signed-in stranger and a bulk delete by a member delete nothing; anon is refused (42501); the admin's delete returns the id and leaves other messages and their likes alone; deleting it again returns no row; the admin can delete anyone's message; last year's messages can't be deleted through the API, even by the admin.
+- [x] Added (JS): `deleteMessage` filters on the id only, asks for `id` back, rejects with Supabase's error, and rejects when no row comes back; the button's accessible name names the author ("Former member" for a removed one) and it sits after the meeple; the question names the author and says it can't be undone; focus moves to the next message's Delete, or the previous one's at the end; a failure keeps the message, shows an alert, logs the error and can be retried; no row back is a failure; presses while deleting are ignored (one question, one request), and the button stays focusable; the admin panel's Messages section replaces its placeholder, lists this year's messages newest first with Delete and without likes, the compose box or meeples, deletes from there, says when there are none, and registers its teardown; with the real stylesheet, in both themes on a 360 px phone, Delete is a 44 px target on the meeple's row in the theme's red, and a failure message wraps inside the message.
+- [ ] Manual (Boss, on dev): `tests/manual/test_026_moderation.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Board delete control
-- [ ] Moderation panel
+- [x] Write tests
+- [x] Board delete control
+- [x] Moderation panel
+- [ ] Run `tests/db/test_026_moderation.sql` and `tests/manual/test_026_moderation.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016, 018, 020.
 - From ISSUE-016 (ADR-033): on the board, add the delete control inside `renderMessage()`'s `.board-body` when `account.profile.role` is `admin`; `renderBoard` has `account`, so pass the role down. Each message is an `li.board-message[data-message-id]`; after a delete, remove it. If it was the last one, the board shows nothing rather than "No messages yet" until the next load, which is fine.
 - From ISSUE-017 (ADR-036): each message now has a `.board-actions` row after its text, holding the meeple. Add the delete button to `messageControls(message)` in `renderBoard()` (it returns that row's controls; `renderMessage(doc, message, now, controls)` places them), only when `account.profile.role` is `admin`. The row wraps, so a second control fits on a phone. A message's likes go with it (`ON DELETE CASCADE`), so the delete needs nothing extra for them.
+- **As built (2026-12-06), ADR-039:**
+  - `public/js/moderation.js` exports `deleteMessage`, `renderDeleteControl`, `removeMessageFromList` and `MODERATION_TEXT`. `public/js/admin-messages.js` exports `renderModerationPanel` and `MODERATION_PANEL_TEXT`. `admin.js` changed only by importing `renderModerationPanel` into the `messages` entry of `ADMIN_PANELS`.
+  - **Board:** `renderBoard()` adds Delete after the meeple in `messageControls()` when `account.profile.role` is `admin`, and takes a `confirm` option (default: the browser's). `loadCurrentYear` is now exported for the panel.
+  - **Request:** `.delete().eq('id', id).select('id')`. No row back is a failure (RLS refused it, or it was already gone). Cancelling `confirm()` sends nothing. One request at a time; the button shows "Deleting…" and `aria-busy`, and isn't disabled, so focus stays.
+  - **After a delete:** the message leaves that list, and focus moves to the next message's Delete (or the previous one's). Its id stays in the board's `shown` set.
+  - **Panel:** this year's messages with `id,text,created_at,author:users(id,name,flag_url)`, paged like the board, each with Delete; an intro saying what a delete removes; "No messages this year." when empty.
+  - **Styles:** `.login-submit` with `--btn-secondary` text and outline, a 44 px target, in the `.board-actions` row.
+  - **No migration.** The grant, the `messages_delete` policy and the cascade were already there.
+  - **Layout fix found by eye:** at 360 px, an error line first dragged Delete onto its own row, away from the meeple. Now `.moderation-delete` is `display: contents` and the error has `flex-basis: 100%`, so Delete stays beside the meeple and the error takes the line under both. A test checks it (it failed before the fix).
+- Results:
+  - `tests/run.sh`: PASS 617/617 (19 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 8/8 SQL files, `test_026_moderation.sql` included. `tests/test_035_test_server.sh`: PASS.
+  - 21 deliberate breaks, each alone and then restored:
+    - 18 to `moderation.js`, `messages.js`, `admin-messages.js`, `admin.js` and `styles.css`: no confirm; no row counted as success; no id asked back; no one-at-a-time guard; the button disabled while deleting; the failure not logged; the failure not shown; focus not moved; the label without the author; everyone treated as admin; Delete before the meeple; the deleted message left on the board; the placeholder left in `admin.js`; the panel not filtered to the year; the panel asking for likes; the panel not stopped on leave; no red in the stylesheet; a small touch target. All 18 caught.
+    - 3 to the migrations: members allowed by the delete policy; likes not cascaded; anon granted DELETE. The first run caught 2. The third was a gap in the SQL test: anon's delete was still refused, because its WHERE clause also needs SELECT. The test now checks anon's grants directly, and it catches the break.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: the board with Delete beside each meeple, the admin panel's Messages section, and a failed delete.
 
 ---
 
@@ -1729,6 +1748,8 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
 - From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
+- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`).
+
 ---
 
 ## [ISSUE-030] Production deployment

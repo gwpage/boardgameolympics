@@ -907,3 +907,41 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - If Start New Year (ISSUE-028) runs in another tab between opening the panel and saving, the save still goes to the year the panel loaded, because the update is filtered by that year. Reloading the panel moves it to the new year.
   - The same save changes the date on the public landing page (`get_public_event_info()`), on its next load.
   - ISSUE-028's form can reuse `validateThemeSettings` and the two limits for the new year's date and theme. Once it has created the new year's row, this panel edits that row, because `current_event_year()` moves to it.
+
+---
+
+## [ADR-039] Message moderation: one Delete control for the board and the admin panel, confirm() first, and no row back counted as a failure
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-026: the admin can delete any message, from the board and from a moderation list in the admin panel. Deleting needs confirmation, and afterwards the message, its likes and its activity feed line must be gone.
+  - The database already had everything (ISSUE-002, ISSUE-003, ISSUE-018):
+    - `authenticated` has DELETE on `messages`, and the `messages_delete` policy lets only an active admin (`is_admin()`) through.
+    - `message_likes.message_id` is `ON DELETE CASCADE`.
+    - `activity_feed` is a view over the messages, so a deleted message's line disappears with it.
+  - Row Level Security turns a delete the caller may not make into one that matches no row, and PostgREST reports success with an empty list.
+  - A DELETE with a WHERE clause also needs the row to pass the SELECT policy, which shows only the current year. So earlier years' messages (the archive, ADR-017) can't be deleted through the API, even by the admin.
+  - SPEC § Project Structure puts moderation in `admin.js`, which ISSUE-020 made the admin page's shell (ADR-034).
+- **Decision:**
+  - **No migration.** `tests/db/test_026_moderation.sql` pins what the app relies on:
+    - members, even a message's author, a deactivated admin and a signed-in stranger delete nothing;
+    - anon is refused;
+    - the admin's delete returns the id and takes the likes and the feed line with it, and nothing else;
+    - deleting it again returns nothing;
+    - last year's messages can't be deleted.
+  - **One control, two places.** `public/js/moderation.js` has `deleteMessage`, `renderDeleteControl` and `removeMessageFromList`.
+    - On the board, `messages.js` adds the control to each message's `.board-actions` row after the meeple, only when `account.profile.role` is `admin`.
+    - The admin panel's **Messages** section (`public/js/admin-messages.js`, `renderModerationPanel`) lists this year's messages with the same control and no meeple or compose box.
+    - It's its own module, so the board needn't import the admin page. That's a SPEC deviation, like `flags.js` and `admin-theme.js`.
+  - **The request:** `.delete().eq('id', id).select('id')`. No row back is a failure, because it means RLS refused it or the message was already gone. The message says to try again, or to reload if it keeps failing. The message stays on the page until a delete is confirmed by the row coming back.
+  - **Confirmation:** the browser's `confirm()`, naming the author: "Delete this message by Sam? Its meeples go with it, and it can't be undone." It's built in, accessible and blocking, and deletes are rare. Cancelling sends nothing. Tests pass a fake `confirm`.
+  - **One request at a time:** presses while a delete is on its way are ignored, so a double click asks once and sends once. The button shows "Deleting…" and `aria-busy`, but isn't disabled, because a disabled button drops keyboard focus.
+  - **After a delete:** the message is removed from that list. If focus was in it, focus moves to the next message's Delete, or the previous one's at the end, so a keyboard user isn't dropped at the top of the page. A deleted id stays in the board's "shown" set, so a page already on its way can't bring it back.
+  - **The look:** the login panel's `.login-submit` button with the theme's red (`--btn-secondary`) text and outline, a 44px touch target, beside the meeple on a phone. The word "Delete" and the question say what it does, so colour isn't the only signal. Its error line reuses `.login-feedback`'s red bar, with `role="alert"`.
+  - The panel pages exactly as the board does (`createInfiniteScroll`, `applyKeysetPage`, `current_event_year()`), without likes in its columns, and stops its scroller through `onLeave`.
+- **Consequences:**
+  - A message deleted in one place (say the panel) stays visible elsewhere (say the board in another tab) until that page reloads. Nothing is live (SPEC § Non-Goals). Pressing Delete on it there says it couldn't be deleted and suggests reloading.
+  - If the board's last message is deleted, the board shows an empty list rather than "No messages yet" until the next load, which ISSUE-016's note accepted. The panel behaves the same.
+  - `confirm()` looks like the browser, not the site. A custom dialog could come with ISSUE-029's accessibility pass if the Boss wants one.
+  - There's no undo and no "deleted by admin" placeholder: the message is simply gone, as SPEC says ("delete any message").
+  - Earlier years' messages can only be removed in the SQL Editor.
