@@ -834,3 +834,39 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics. The count, in `--text-secondary`, and the pill keep the button findable. COLORS.md sets the token, so a change starts there; ISSUE-029's accessibility pass can revisit it.
   - The admin sees removed members' names in the list, because Row Level Security lets the admin read deactivated profiles; members see "former member".
   - Deleting a message (ISSUE-026) deletes its likes (`ON DELETE CASCADE`). Archived years (ISSUE-028) hide their messages, and their likes with them.
+
+---
+
+## [ADR-038] Theme panel: update what changed or create the year's row (no upsert), the database's limits, and the sidebar on the next load
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-025 lets the admin set the current year's event date, theme title and description, and says saving "upserts the current year's row".
+  - The admin's rights on `event_settings` (002_rls.sql, ADR-015, ADR-017): `authenticated` may INSERT `(year, event_date, theme_title, theme_desc)` and UPDATE only `(event_date, theme_title, theme_desc)`; Row Level Security lets only an active admin do either; nobody may delete. PostgREST's upsert (`Prefer: resolution=merge-duplicates`) becomes `INSERT … ON CONFLICT (year) DO UPDATE SET` every column sent, `year` included, which is refused (42501) because `year` isn't updatable. Leaving `year` out isn't possible either: it's `NOT NULL` with no default.
+  - "This year" is `current_event_year()` (ADR-008): the newest row's year, or the calendar year before any row exists.
+  - The database already checks the limits (ISSUE-002): the title isn't blank and is at most 100 characters, the description at most 1,000, both counted with `char_length` (code points).
+  - SPEC § Theme Management says changes show in the sidebar "immediately". Assumption A9 says on the next page load, and the sidebar is fetched once per page load (ADR-027).
+  - SPEC § Project Structure has a single `admin.js`, which ISSUE-020 made the admin page's shell (ADR-034).
+- **Decision:**
+  - **Its own module.** `public/js/admin-theme.js` holds the panel; `admin.js` imports `renderThemePanel` into its `theme` entry in `ADMIN_PANELS`. It's a SPEC deviation like `sidebar.js` and `registration.js`: one panel's form and queries would otherwise grow the shell.
+  - **Loading:** `rpc('current_event_year')`, then `event_settings` with listed columns (`id,year,event_date,theme_title,theme_desc,updated_at`), `year=eq.<year>`, `maybeSingle()`. When rows exist that's the newest one, the row the sidebar shows; before any exist the panel still knows which year to create.
+  - **Saving is an update or a create, never PostgREST's upsert:**
+    - The year has a row: update only the fields that changed among the three (`buildThemeUpdate`), filtered to that year.
+    - It has none (a fresh install): insert the year with all three fields.
+    - Both end in `.select(columns).maybeSingle()`. No row back is a failure, because RLS turns a refused update into one that matches nothing. The row that comes back is the baseline for the next save.
+    - A create that hits the year's unique key (23505: another tab created it meanwhile) says to reload, since trying again would fail the same way. Nothing changed sends nothing ("Nothing to save").
+  - **No migration.** Everything needed has been there since 001 and 002. `tests/db/test_025_event_settings.sql` pins what the panel relies on, including the refusal of the upsert form.
+  - **Limits are the database's:** `MAX_THEME_TITLE_LENGTH` (100) and `MAX_THEME_DESC_LENGTH` (1,000), counted by code point after trimming, as the message board and profile count. `test_025_admin_theme.js` reads both numbers out of `001_schema.sql`, so the two can't drift. No `maxlength`, which counts UTF-16 units.
+  - **The date** is an `<input type="date">`, required, and must pass `formatEventDate` (util.js): `YYYY-MM-DD`, a day that exists, and a year from 0100 on. Postgres would take years 0001 to 0099, but the sidebar couldn't show them. There's no rule tying the date to the event year: the database has none, and an event could fall early in the next calendar year.
+  - **The description** is optional and trimmed; blank is saved as `''`. Line breaks inside it are kept.
+  - **The admin's own sidebar updates at once; everyone else's on their next load.** After a save (or a create), the panel swaps the sidebar beside it for a new `renderSidebar({ doc, client })`, found by `SIDEBAR_ID` (sidebar.js), which reads the settings again. That meets SPEC's "immediately" for the person who made the change. Nothing is live (A9), so other people see it the next time they open or reload the site. The confirmation says both: "Saved. Your sidebar shows it now; everyone else sees it the next time they open or reload the site." A failed save, or "Nothing to save", leaves the sidebar alone.
+    - *Changed 2026-12-06, after the Boss's dev test:* as first built, the panel left the sidebar alone, and a saved date didn't show on Home until a reload, because the member layout keeps one sidebar per page load. The Boss reported that as a problem.
+    - Not `retry()` (the other way to rebuild the layout, ISSUE-020's note): it would redraw the whole page and wipe the "Saved" confirmation.
+  - The form reuses `registration.js`'s `fieldError` and `showFieldErrors`, and the login and registration styles, like the profile page.
+- **Consequences:**
+  - A save costs one more request: the redrawn sidebar reads the settings again. It shows "Loading…" for a moment while it does.
+  - Other members' open pages still show the old values until they reload (A9).
+  - Opening the panel takes two requests (the year, then the row).
+  - If Start New Year (ISSUE-028) runs in another tab between opening the panel and saving, the save still goes to the year the panel loaded, because the update is filtered by that year. Reloading the panel moves it to the new year.
+  - The same save changes the date on the public landing page (`get_public_event_info()`), on its next load.
+  - ISSUE-028's form can reuse `validateThemeSettings` and the two limits for the new year's date and theme. Once it has created the new year's row, this panel edits that row, because `current_event_year()` moves to it.

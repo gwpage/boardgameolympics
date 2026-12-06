@@ -1477,36 +1477,56 @@ View, edit, register on behalf of, and remove users.
 ## [ISSUE-025] Admin — event date & theme
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev, re-checking steps 2 and 4 after the sidebar fix; no migration needed)
 - **Branch:** `issue/025-admin-theme`
 - **Spec Reference:** SPEC.md § Theme Management
-- **PR:** —
+- **PR:** #28
 
 ### Description
 Set the current year's event date, theme title, and description.
 
 ### Acceptance Criteria
-- [ ] The form is prefilled from current settings. Saving upserts the current year's row.
-- [ ] Title is required and ≤100 characters; description ≤1000. Limits are named constants mirrored by DB checks.
-- [ ] The sidebar reflects changes on the next load (A9).
+- [x] The form is prefilled from current settings. Saving upserts the current year's row. *As built (ADR-038):* an update of what changed, or an insert when the year has no row yet; PostgREST's upsert is refused by the grants.
+- [x] Title is required and ≤100 characters; description ≤1000. Limits are named constants mirrored by DB checks.
+- [x] The sidebar reflects changes on the next load (A9).
 
 ### Tests
-- **Test file(s):** `tests/js/test_025_admin_theme.js`, `tests/db/test_025_event_settings.sql`
-- [ ] JS: The date is required and must be valid; title and description limits are enforced.
-- [ ] SQL: An admin upsert works and bumps `updated_at`.
-- [ ] SQL: A member upsert is denied.
-- [ ] SQL: An over-length title is rejected.
+- **Test file(s):** `tests/js/test_025_admin_theme.js`, `tests/db/test_025_event_settings.sql`, `tests/manual/test_025_admin_theme.md`
+- [x] JS: The date is required and must be valid; title and description limits are enforced.
+- [x] SQL: An admin upsert works and bumps `updated_at`.
+- [x] SQL: A member upsert is denied.
+- [x] SQL: An over-length title is rejected.
+- [x] Added (JS): limits counted by code point after trimming (100 and 1,000 emoji pass) and read from `001_schema.sql`'s checks; a date the sidebar couldn't show (years 0000–0099) is refused; a blank description is saved as `''` and line breaks are kept; every error at once; `buildThemeUpdate` sends only what changed and never `year`, `id` or `updated_at`; the load asks `current_event_year()` and reads that year's row with listed columns; save and create send exactly the allowed columns, ask for the row back and treat no row as a failure; loading, load failure with Try again, database text shown as text, field errors with focus, "Nothing to save" (tidying stray spaces), the next save compared with the last saved row, typing clears the confirmation, a double submit ignored, a failed save keeps the input and can be retried; a year with no row says so, creates it, then updates it; a create that hits the year's unique key says to reload; the Theme panel in `renderAdmin` instead of its placeholder; the sidebar shows what was saved on its next load, and the sidebar already showing is left alone.
+- [x] Added (SQL): the admin's load (`current_event_year()`, then the row); a save of one field leaves the others; the description can be cleared; members' sidebars and `get_public_event_info()` read what was saved; a member, a deactivated admin and anon can't save, create or upsert; blank, 101-character and 101-emoji titles, a 1,001-character description and a null date are refused, while 100 emoji and 1,000 emoji fit; the admin can't change `year`, set `updated_at` or delete; PostgREST's upsert form is refused even for the admin, and creating an existing year hits the unique key (23505); on a fresh install the admin creates the calendar year's row and members read it.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_025_admin_theme.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Constraint migration (if not in 002)
-- [ ] Theme panel UI
+- [x] Write tests
+- [x] Constraint migration (if not in 002): not needed; 001 and 002 already have everything
+- [x] Theme panel UI
+- [x] Run `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev (Boss)
 
 ### Notes
 - Depends on: 013, 020.
 
 - DB checks already enforce title 1–100 characters (not blank) and description ≤1000 (ISSUE-002). The form's constants must match.
 - From ISSUE-003: the admin updates `event_date`, `theme_title` and `theme_desc` directly. `year` can't be changed, and settings can't be deleted.
+- **As built (2026-12-06), ADR-038:**
+  - `public/js/admin-theme.js` exports `renderThemePanel`, `validateThemeSettings`, `buildThemeUpdate`, `loadThemeSettings`, `saveThemeSettings`, `createThemeSettings`, `MAX_THEME_TITLE_LENGTH`, `MAX_THEME_DESC_LENGTH`, `THEME_COLUMNS` and `THEME_MESSAGE`. `admin.js` changed only by importing `renderThemePanel` into the `theme` entry of `ADMIN_PANELS`.
+  - **Loading:** `rpc('current_event_year')`, then `event_settings` → `id,year,event_date,theme_title,theme_desc,updated_at`, `year=eq.<year>`, `maybeSingle()`. The intro names the year.
+  - **Saving:** the year has a row → `update(<changed fields>).eq('year', year).select(…).maybeSingle()`; it has none → `insert({ year, event_date, theme_title, theme_desc }).select(…).maybeSingle()`. No row back is a failure. Nothing changed sends nothing. A create that hits the year's unique key (23505) says "just set up somewhere else, reload".
+  - **Rules:** the date is required and must pass `formatEventDate` (so the sidebar can always show it); the title is required, ≤100 characters; the description is optional, ≤1,000; all trimmed and counted by code point. Reuses `fieldError` and `showFieldErrors` from `registration.js`.
+  - **Feedback** (`role="status"`): "Saved. Your sidebar shows it now; everyone else sees it the next time they open or reload the site." After a save or create, the panel swaps the sidebar beside it for a new `renderSidebar()` (found by `SIDEBAR_ID`, now exported from `sidebar.js`), so the admin sees the change at once; other people's sidebars catch up on their next load (A9).
+  - **Decisions beyond the issue text:** "upsert" is an update or a create (the grants refuse PostgREST's upsert); the admin's own sidebar is redrawn after a save (first built without this; changed after the Boss's dev test, below); no rule ties the date to the event year; the panel has its own module, `admin-theme.js`, rather than growing the shell.
+  - No migration and no change to the sidebar.
+- Results:
+  - `tests/run.sh`: PASS 493/493 (44 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. `tests/db/run_local.sh`: PASS 7/7 SQL files, `test_025_event_settings.sql` included.
+  - 18 deliberate breaks to `admin-theme.js` and `admin.js` (title limit 101, UTF-16 counting, no date check, no trimming, every field sent, extra keys copied into the update, no row back taken as success, no year filter, the year not asked for, extra keys in the insert, the baseline not moved, no double-press guard, no "reload" on a conflicting create, stray spaces not tidied, the placeholder left in `admin.js`, the sidebar redrawn on save, the "nothing set yet" notice left after creating, a form drawn after a failed load): all 18 caught. 6 deliberate breaks to the migrations (`year` or `updated_at` updatable, members allowed to update or create, a title limit of 101, no `updated_at` trigger): all 6 caught by `test_025_event_settings.sql`.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: the prefilled form, field errors, "Saved.", "Nothing to save" and a year with nothing set yet. Not yet checked signed in on dev.
+- **First dev test (the Boss, 2026-12-06):** everything passed except one thing. A saved date didn't show on Home until a reload, because the member layout keeps one sidebar per page load and the panel left it alone (A9, as first built). SPEC § Theme Management says "immediately", so the panel now redraws the sidebar beside it after a save or create. `sidebar.js` exports `SIDEBAR_ID` for that.
+  - Tests: the old "saving leaves the sidebar alone" test became four: a save redraws the sidebar in place with the new date and title, and the confirmation stays; a create redraws it too; a failed save or "Nothing to save" leaves it alone; with no sidebar on the page, saving still works. The two redraw tests failed before the change.
+  - `tests/run.sh`: PASS 496/496 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. Deliberate breaks: no redraw (2 tests fail), and a redraw on a failed save (1 test fails); both caught.
+  - The manual checklist's steps 2 and 4 now expect the sidebar to change at once, and step 4 checks Home without a reload, which is what failed.
 
 ---
 
@@ -1625,6 +1645,7 @@ One admin action that archives the past year and resets the site for the next ev
 - From ISSUE-003: the admin can insert the new year's `event_settings` row and clear profiles directly, but those are separate requests that can half-fail. Prefer one `SECURITY DEFINER`, admin-checked RPC that does it all in one transaction.
 - From ISSUE-004: old flag files stay in each member's folder after the reset. The folder policies still let that member, or the admin, delete them, so the archive of flag files is best-effort, not protected. ISSUE-015's "delete the previous file" step won't touch them, because `flag_url` is null after the reset.
 - From ISSUE-005: after Start New Year runs on dev, there's a 2026 event, so `db/seed/002_test_data_2025.sql` refuses to run again (ADR-019). Getting dev back to the 2025 test state would need a reset script, which hasn't been built.
+- From ISSUE-025 (ADR-038): the new year's date, title and description follow the Theme panel's rules. Reuse `validateThemeSettings` and `MAX_THEME_TITLE_LENGTH`/`MAX_THEME_DESC_LENGTH` from `admin-theme.js` for them. After the reset, the Theme panel edits the new year's row, because it asks `current_event_year()` each time it opens; call `retry()` so the sidebar shows the new year too.
 
 ---
 
