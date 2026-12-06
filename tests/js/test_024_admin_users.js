@@ -17,6 +17,10 @@
  *     edit form, and Remove (after confirmation) and Bring back. The admin
  *     can't remove themselves.
  *  7. In the admin page: the Users panel replaces its placeholder.
+ *  8. The look, with the real stylesheet: on a phone the table scrolls
+ *     inside its frame and the page doesn't scroll sideways; on a wider
+ *     screen long addresses wrap so the table fits; Remove is the theme's
+ *     red and a 44 px touch target.
  *
  * Nothing touches the network: the Supabase client is a fake that keeps the
  * users in memory. The database's side (who may list, create, edit, remove
@@ -351,7 +355,7 @@ function submit(form) {
 
 /** The date the panel shows for a timestamp, in this browser's zone. */
 function shownDate(timestamp) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp));
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(timestamp));
 }
 
 /** The visible text of the element matching `selector`, or null. */
@@ -1001,5 +1005,112 @@ describe('admin users: in the admin page', () => {
     } finally {
       page.remove();
     }
+  });
+});
+
+/* ------------------------------------------------------------------------- */
+/* 8. The look                                                               */
+/* ------------------------------------------------------------------------- */
+
+const PHONE_WIDTH_PX = 360;
+/**
+ * A desktop's admin card: the member layout is at most 72rem with a 16rem
+ * sidebar and a 1.5rem gap, leaving 872px for the page; this frame gives the
+ * table about the same room once the card's padding is taken off.
+ */
+const DESKTOP_CONTENT_WIDTH_PX = 890;
+const MIN_TOUCH_TARGET_PX = 44;
+
+/** A long address, to check that it wraps rather than widening the table. */
+const LONG_EMAIL_USERS = Object.freeze(
+  USERS.map((user) => (user.id === MORGAN_ID ? { ...user, email: 'morgan.ellis.the.third@a-rather-long-domain.example.test' } : user))
+);
+
+/**
+ * The admin page at #/admin/users/<subpath…> in an iframe `width` px wide,
+ * with styles.css and the given theme, drawn with renderAdmin as app.js
+ * draws it (the admin page is a grid, which is what could let a wide table
+ * push the page sideways).
+ */
+async function inFrame({ width, theme, subpath = [] }, check) {
+  const response = await fetch(new URL('public/css/styles.css', REPO_ROOT));
+  assert(response.ok, `fetch styles.css: HTTP ${response.status}`);
+  const frame = document.createElement('iframe');
+  frame.style.width = `${width}px`;
+  frame.style.height = '600px';
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument;
+    doc.documentElement.dataset.theme = theme;
+    const style = doc.createElement('style');
+    style.textContent = await response.text();
+    doc.head.append(style);
+    doc.body.append(
+      renderAdmin({
+        doc,
+        client: createFakeClient({ users: LONG_EMAIL_USERS }),
+        account: ADMIN_ACCOUNT,
+        route: { page: PAGE.ADMIN, subpath: ['users', ...subpath], known: true },
+        onLeave: () => {},
+      })
+    );
+    await settle();
+    await settle();
+    await check(doc, frame.contentWindow);
+  } finally {
+    frame.remove();
+  }
+}
+
+/** The colour a token resolves to in this document, as getComputedStyle writes colours. */
+function tokenColor(doc, win, token) {
+  const probe = doc.createElement('span');
+  probe.style.color = `var(${token})`;
+  doc.body.append(probe);
+  const color = win.getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}
+
+describe('admin users: the look', () => {
+  for (const theme of ['light', 'dark']) {
+    it(`${theme} theme, phone: the table scrolls inside its frame, and the page doesn't scroll sideways`, async () => {
+      await inFrame({ width: PHONE_WIDTH_PX, theme }, (doc) => {
+        const wrap = doc.querySelector('.admin-users-table-wrap');
+        assert(wrap, 'the table is there');
+        assert(wrap.scrollWidth > wrap.clientWidth, 'the table is wider than a phone, so its frame scrolls');
+        assert(
+          doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+          `the page is ${doc.documentElement.scrollWidth}px wide in a ${doc.documentElement.clientWidth}px window`
+        );
+      });
+    });
+
+    it(`${theme} theme, phone: a person's page fits, and Remove is a 44px target in the theme's red`, async () => {
+      await inFrame({ width: PHONE_WIDTH_PX, theme, subpath: [SAM_ID] }, (doc, win) => {
+        const button = doc.querySelector('.admin-user-remove button');
+        assert(button, 'the Remove button');
+        assert(button.getBoundingClientRect().height >= MIN_TOUCH_TARGET_PX, 'at least 44px tall');
+        const red = tokenColor(doc, win, '--btn-secondary');
+        assertEqual(win.getComputedStyle(button).color, red, 'red text');
+        assertEqual(win.getComputedStyle(button).borderTopColor, red, 'red outline');
+        assert(
+          doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+          `the page is ${doc.documentElement.scrollWidth}px wide in a ${doc.documentElement.clientWidth}px window`
+        );
+      });
+    });
+  }
+
+  it('wider screen: a long address wraps, so the whole table fits without scrolling', async () => {
+    await inFrame({ width: DESKTOP_CONTENT_WIDTH_PX, theme: 'light' }, (doc) => {
+      const wrap = doc.querySelector('.admin-users-table-wrap');
+      assert(wrap.scrollWidth <= wrap.clientWidth, `the table is ${wrap.scrollWidth}px wide in a ${wrap.clientWidth}px frame`);
+      // Without this, a table that widened the page would pass the check above.
+      assert(
+        doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+        `the page is ${doc.documentElement.scrollWidth}px wide in a ${doc.documentElement.clientWidth}px window`
+      );
+    });
   });
 });

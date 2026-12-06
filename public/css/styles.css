@@ -1178,6 +1178,8 @@ h1[tabindex="-1"]:focus {
 
 .admin {
   display: grid;
+  /* minmax(0, …): a wide panel (the Users table) scrolls inside its own frame instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
 }
 
@@ -1506,4 +1508,254 @@ h1[tabindex="-1"]:focus {
 
 .flag-upload .login-feedback[data-tone="info"] {
   border-left-color: var(--text-muted);
+}
+
+/* === Admin: Users panel (ISSUE-024) ===
+ *
+ * js/admin-users.js renders the Users panel's content inside the admin card,
+ * in one of three views:
+ * - the list: a "Register someone" link, the search and RSVP filter, a
+ *   count, and everyone in a table that scrolls sideways on a narrow screen;
+ * - a person's page: their details, their flag (js/flags.js, styled under
+ *   "Flag upload" above), the edit form, and Remove or Bring back;
+ * - "Register someone": the form.
+ * The forms reuse the registration form's layout and the login panel's
+ * fields, hints, errors and buttons (Login & registration, above).
+ */
+
+.admin-users-actions {
+  margin: 0 0 1rem;
+}
+
+/* "Register someone" and "Back to everyone" are links that go somewhere, styled to be easy to hit. */
+.admin-users-register {
+  display: inline-flex;
+  align-items: center;
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.admin-users-register:hover {
+  background-color: var(--bg-subtle);
+}
+
+.admin-users-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text-link);
+}
+
+/*
+ * The arrow is decoration: the empty alternative text keeps screen readers
+ * from saying "left arrow". A margin, not a space: a flex item drops
+ * trailing spaces.
+ */
+.admin-users-back::before {
+  content: "←" / "";
+  margin-right: 0.375rem;
+}
+
+.admin-users-register:focus-visible,
+.admin-users-back:focus-visible,
+.admin-users-table-wrap:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.admin-users-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+
+.admin-users-filters .registration-field {
+  flex: 1 1 14rem;
+}
+
+/* The RSVP filter has four short choices: no need for a full-width box. */
+.admin-users-filters .registration-field:last-child {
+  flex: 0 1 12rem;
+}
+
+.admin-users-count,
+.admin-users-status,
+.admin-users-empty {
+  color: var(--text-secondary);
+}
+
+.admin-users-count {
+  margin: 0.75rem 0;
+}
+
+.admin-users-load-error p {
+  margin-top: 0;
+}
+
+/* Wider than a phone: it scrolls sideways inside its frame, not the whole page. */
+.admin-users-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.admin-users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  /* The card breaks long words anywhere; in a table that would squeeze columns instead of scrolling. */
+  overflow-wrap: normal;
+}
+
+.admin-users-table th,
+.admin-users-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-users-table thead th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background-color: var(--bg-subtle);
+}
+
+.admin-users-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* Names, addresses and countries can be long: they wrap within a sensible width. */
+.admin-users-table tbody th,
+.admin-users-table .admin-users-email,
+.admin-users-table .admin-users-country {
+  /* Small enough that the table fits the admin card on a desktop (about 830px of it at most). */
+  min-width: 6rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the table scrolls sideways anyway, so addresses get room to stay whole. */
+@media (max-width: 48rem) {
+  .admin-users-table .admin-users-email {
+    min-width: 13rem;
+  }
+}
+
+.admin-users-table tbody th a {
+  color: var(--text-link);
+}
+
+/* Removed people stay in the list, a step quieter. */
+.admin-users-table tr[data-active="false"] > * {
+  color: var(--text-secondary);
+}
+
+/* Round, like the avatars in the activity feed and on the board. */
+.admin-users-avatar {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+/* A person's page, and "Register someone". As wide as the profile page's card. */
+.admin-user {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 40rem;
+}
+
+.admin-user h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.admin-user-intro,
+.admin-user-missing {
+  margin: 0;
+}
+
+/* "Sam is on the guest list": a confirmation, so a green bar. */
+.admin-user-flash {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--color-success);
+  border-radius: 0.25rem;
+}
+
+/* Term and value side by side, or stacked on a phone. */
+.admin-user-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.admin-user-facts dt {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.admin-user-facts dd {
+  margin: 0;
+}
+
+@media (max-width: 30rem) {
+  .admin-user-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-user-facts dd + dt {
+    margin-top: 0.5rem;
+  }
+}
+
+/* "Nothing to save": neither a success nor a failure, so a neutral bar, as on the profile page. */
+.admin-user-form .login-feedback[data-tone="info"] {
+  border-left-color: var(--text-muted);
+}
+
+.admin-user-remove {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.admin-user-remove h4 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.admin-user-remove-body p {
+  margin: 0 0 0.75rem;
+}
+
+.admin-user-remove .login-feedback {
+  margin: 0.75rem 0 0;
+}
+
+.admin-user-remove .login-feedback:empty {
+  margin: 0;
+}
+
+/* Remove takes someone's access away: the theme's red, as the board's Delete is. */
+.admin-user-remove-button {
+  color: var(--btn-secondary);
+  border-color: var(--btn-secondary);
+}
+
+.admin-user-remove-button:hover {
+  color: var(--btn-secondary-hover);
+  border-color: var(--btn-secondary-hover);
 }
