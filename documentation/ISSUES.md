@@ -1476,7 +1476,7 @@ Invite one or more people by email.
 ## [ISSUE-024] Admin — user management
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: apply `007_admin_users.sql`, run `tests/db/test_024_admin_users.sql` and `tests/manual/test_024_admin_users.md` on dev)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss applied `db/migrations/007_admin_users.sql` to dev, ran `tests/db/test_024_admin_users.sql` there and `tests/manual/test_024_admin_users.md` on dev; all passed)
 - **Branch:** `issue/024-admin-users`
 - **Spec Reference:** SPEC.md § User Management, § RSVP Flow (admin changes RSVP)
 - **PR:** #33
@@ -1506,13 +1506,13 @@ View, edit, register on behalf of, and remove users.
 - [x] JS: Remove requires confirmation.
 - [x] Added (SQL): removed people listed; the admin can't change role (their own or anyone's), email, activation, `registered_at` or the sign-in link with an UPDATE; removed people can still be edited; `admin_create_user` trims, counts the profile as registered, logs a claim for a country, returns the id, defaults the RSVP, and refuses a taken address in any case (removed guests too), a bad RSVP (22023), a blank name, a bad address and an over-long country; members, a removed admin, a stranger and anon can't call any of the three functions; the registered person signs in and gets `linked` with `registered` true; removal keeps the sign-in link (signing in says `deactivated`), blocks reading and posting, keeps messages and meeples, and members see the message but not the profile; removing again keeps the first time; a link gets its use back once (a used-up link opens again), a revoked link is untouched, no invitation is fine; a removed address can't be registered again; bringing back restores access (`existing`) and leaves the invitation alone; unknown ids are P0002; EXECUTE for `authenticated` only. Also passes with ISSUE-021's `006_invitation_revocation.sql` applied.
 - [x] Added (JS): the email rule matches `users_email_format` (one @, no spaces, ≤254, read from the migration); names counted by character; messages about "them"; `loadUsers`, `loadUser`, `saveUser`, `createUser`, `deactivateUser`, `reactivateUser` send what they should and fail on no row; the list's loading, table, headings, links, keyboard-scrollable frame, live count, no-match line, failure with Try again; "Register someone": errors with focus, no flag picker yet, success opens the new page with the confirmation, the address and focus, a taken address as an email error, other failures logged and retryable, a double press sends once; a person's page: details, flag picker worded "their flag", prefilled form, only changes sent, a new country mentioned, unanswered RSVP kept, failed save keeps input, Remove asks naming them, cancel sends nothing, removal shows Removed with Bring back focused, a failed removal logged and retryable, Bring back asks nothing, no Remove on your own page, an unknown id says so; in the admin page instead of the placeholder; the look in light and dark: on a phone the table scrolls in its frame and the page doesn't, Remove is a 44 px red target; at desktop width the table fits.
-- [ ] Manual (Boss, on dev): `tests/manual/test_024_admin_users.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_024_admin_users.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] Admin user RPCs (`db/migrations/007_admin_users.sql`)
 - [x] Users panel UI (`public/js/admin-users.js`)
-- [ ] Apply `007_admin_users.sql` to dev, run `tests/db/test_024_admin_users.sql` and `tests/manual/test_024_admin_users.md` there (Boss)
+- [x] Apply `007_admin_users.sql` to dev, run `tests/db/test_024_admin_users.sql` and `tests/manual/test_024_admin_users.md` there (Boss)
 
 ### Notes
 - Depends on: 015, 020.
