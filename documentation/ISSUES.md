@@ -931,7 +931,7 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 ## [ISSUE-014] Profile page — name, country, RSVP
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: `tests/manual/test_014_profile.md`; no migration needed)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_014_profile.md` on dev; no migration needed)
 - **Branch:** `issue/014-profile-page`
 - **Spec Reference:** SPEC.md § User Registration & Profile, § RSVP Flow, § Page Structure (Profile)
 - **PR:** #27
@@ -955,12 +955,12 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 - [x] `buildProfileUpdate` includes only changed fields and never `role`, `email`, or `is_active`.
 - [x] Save success shows a confirmation; an error shows a message and keeps the inputs.
 - [x] Added: name length counted in code points; validateProfile agrees with validateRegistration on every sample name and country; a field left out is never sent as null; loadProfile and saveProfile send listed columns for the member's own row, and treat "no row" as a failure; loading, load failure with Try again, the email shown from the session as text, the flag slot, "no response" shown as neither chosen and kept on save, "nothing to save" sends nothing, the next save compares with the last saved row, typing clears the confirmation, a double submit is ignored, `account.profile.name` follows a rename, and #/profile through `startApp`.
-- [ ] Manual (Boss, on dev): `tests/manual/test_014_profile.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_014_profile.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] `public/js/profile.js` view and save
-- [ ] Run the manual checklist on dev (Boss)
+- [x] Run the manual checklist on dev (Boss)
 
 ### Notes
 - Depends on: 012.
