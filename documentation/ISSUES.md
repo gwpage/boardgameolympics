@@ -985,7 +985,7 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 ## [ISSUE-015] Flag image upload
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_015_flag_upload.md` on dev; no migration needed)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_015_flag_upload.md` on dev; no migration needed)
 - **Branch:** `issue/015-flag-upload`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image), § Profile Rules
 - **PR:** #29
@@ -1012,14 +1012,14 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - the flow: only `flag_url` is sent, the row is asked for back, and a no-row update is a failure; nothing is deleted when there was no flag or the old one is outside the folder; a failed save reads the row back, then deletes the new file if it wasn't saved, carries on if it was, and leaves it if that can't be told; a client that throws is a failure, not a crash; a failed or skipped delete is a warning and still saved; it works on another member's flag (the admin, ISSUE-024); `removeFlag` clears then deletes, deletes nothing when the clear fails, and counts a lost answer that landed as done;
   - the component: its states with and without a flag, the hint, the chooser (`accept`), progress and disabled buttons, success, a refused file, a failed upload, save or remove, Remove moving focus to the upload button, one change at a time, the input emptied for the same file again, a later failure replacing a confirmation, the second upload deleting the first's file, the admin's wording, unique ids, and a non-https `flag_url` never shown;
   - the profile page: the slot holds the component; uploads go to `account.profile.id`'s folder and row; `account.profile.flag_url` follows an upload and a removal; the form's Save never sends `flag_url`; with the real stylesheet at 360 px, nothing overflows, buttons are 44 px, and the round picture sits beside the text.
-- [ ] Manual (Boss, on dev): `tests/manual/test_015_flag_upload.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_015_flag_upload.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] Validation and upload component
 - [x] Wire into the profile page
 - [x] Styles, README § Flag upload, ADR-035, manual checklist
-- [ ] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
+- [x] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
 
 ### Notes
 - Depends on: 004, 014.
