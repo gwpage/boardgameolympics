@@ -743,10 +743,10 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **Only what changed.** `buildProfileUpdate(saved, value)` compares against the row as last loaded or saved and returns only the changed fields among `name`, `country` and `rsvp`. Nothing changed means no request and a "Nothing to save" note. A field left out is never sent as null.
   - **The row comes back.** The update ends in `.select(columns).maybeSingle()`. No row back is a failure ("Couldn't save your changes"), never a silent success. The returned row becomes the new baseline, so the next save doesn't resend anything.
   - **The email is shown from the session** (`session.user.email`) as text, not an input, with a note that only the host can see it.
-  - **RSVP is yes or no**, as the issue says. "No response" shows as neither chosen, with "You haven't said yet", and saving other changes keeps it. There's no way back to "no response" from this page.
+  - **RSVP is yes or no**, as the issue says. "No response" shows as neither chosen, with "You haven't said yet", and saving other changes keeps it. There's no way back to "no response" from this page. The Boss confirmed this on 2026-12-06: "maybes don't get seats."
   - **After a save, `account.profile.name` is updated in place** instead of reloading the account. Nothing on the page shows the name outside the form, and a reload would replace the confirmation with "Loading…".
 - **Consequences:**
   - Changing a limit or message in `registration.js` changes both forms. `tests/js/test_014_profile.js` checks that the two agree on every sample name and country.
-  - A member can't undo an RSVP to "no response" themselves. If that turns out to matter, add a third choice to the profile form only; `validateProfile` already accepts the value.
+  - A member can't undo an RSVP to "no response" themselves. That's intended: the Boss doesn't want a way back to "unanswered". Don't add a third choice without asking. `validateProfile` still accepts `no_response`, so a profile that hasn't answered yet can save its other fields.
   - Views that read the member's name from `account.profile` (ISSUE-016's new posts, say) see a rename at once; anything loaded from the database sees it on its next load.
   - ISSUE-015 puts the flag upload in the `.profile-flag` slot and saves `flag_url` its own way (upload, then update, then delete the old file); it shouldn't go through `buildProfileUpdate`, which ignores `flag_url`.

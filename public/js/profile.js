@@ -34,8 +34,8 @@
  *   Two choices, as at registration: coming or not (SPEC § RSVP Flow).
  *   "No response" is where everyone starts each year (ISSUE-028 resets it).
  *   The page shows it as neither chosen and says so; saving other changes
- *   keeps it. There's deliberately no way back to "no response" here: the
- *   issue asks for attending / not attending (ADR-032).
+ *   keeps it. There's deliberately no way back to "no response" here. The
+ *   Boss decided this on 2026-12-06: "maybes don't get seats" (ADR-032).
  *
  * HOW IT FITS
  *   app.js's VIEWS table calls renderProfile() with the view context for
