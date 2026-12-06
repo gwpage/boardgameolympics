@@ -701,7 +701,8 @@ describe('admin invitations: the list', () => {
   });
 
   it("a row's Copy link without a clipboard shows the link selected in that row", async () => {
-    const { panel } = await renderLoaded({ clipboard: undefined });
+    // null, not undefined: undefined would mean "use the default" (navigator.clipboard).
+    const { panel } = await renderLoaded({ clipboard: null });
     await attached(panel, async () => {
       const row = tableRows(panel).find((candidate) => candidate.id === PENDING_LINK.id).row;
       buttonIn(row, INVITATIONS_TEXT.COPY).click();
