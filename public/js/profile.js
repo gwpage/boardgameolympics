@@ -1,7 +1,7 @@
 /**
  * profile.js: the #/profile page (ISSUE-014, ADR-032; SPEC § User
- * Registration & Profile, § RSVP Flow, § Page Structure). Flag upload comes
- * in ISSUE-015.
+ * Registration & Profile, § RSVP Flow, § Page Structure). The flag upload in
+ * its flag slot is flags.js (ISSUE-015, ADR-035).
  *
  * WHAT IT SHOWS
  *   Your name, your email (read only), your country, a slot for your flag,
@@ -19,8 +19,9 @@
  *   - validateProfile(): the registration form's name and country rules,
  *     imported from registration.js so the two forms can't drift apart.
  *   - buildProfileUpdate(): only what changed, and only name, country and
- *     rsvp. Members may also update flag_url (ISSUE-015) and nothing else;
- *     the database refuses any other column anyway (002_rls.sql).
+ *     rsvp. Members may also update flag_url, which the flag slot saves on
+ *     its own (flags.js), and nothing else; the database refuses any other
+ *     column anyway (002_rls.sql).
  *   - A country change becomes a claim on the activity feed through the
  *     users_record_country_claim trigger (001_schema.sql), so this module
  *     never writes claims. Clearing the country isn't a claim.
@@ -43,21 +44,26 @@
  *   account.profile.name to the saved name, so anything reading the
  *   signed-in member's name from the account sees the new one without a
  *   reload. Nothing else on the page shows the name, so it doesn't reload
- *   the account (which would wipe the confirmation). ISSUE-015 fills the
- *   flag slot (.profile-flag) with the upload component, which the admin
- *   panel reuses (ISSUE-024). Text goes in as text nodes, never as HTML
- *   (util.js's createElement).
+ *   the account (which would wipe the confirmation). The flag slot
+ *   (.profile-flag) holds flags.js's upload component (ISSUE-015), which the
+ *   admin panel reuses (ISSUE-024). It saves flag_url itself (upload, save
+ *   the URL, delete the old file), apart from the form and its Save button.
+ *   After each change it sets account.profile.flag_url, for anything that
+ *   shows the signed-in member's flag from the account. claim_membership
+ *   doesn't return flag_url, so it's undefined there until a change is made
+ *   here. Text goes in as text nodes, never as HTML (util.js's createElement).
  */
 
-import { DEFAULT_AVATAR_URL, avatarUrl, createElement as create } from './util.js';
+import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
+import { renderFlagUpload } from './flags.js';
 import { REGISTRATION_MESSAGE, RSVP_CHOICES, fieldError, showFieldErrors, validateCountry, validateName } from './registration.js';
 
 /** The table, and the columns the page reads: all readable by members (002_rls.sql), so no select=*. */
 const USERS_TABLE = 'users';
 export const PROFILE_COLUMNS = 'id,name,country,flag_url,rsvp';
 
-/** The columns this page may change. flag_url is ISSUE-015's; nothing else is a member's to change. */
+/** The columns this form may change. flag_url is the flag slot's (flags.js); nothing else is a member's to change. */
 const EDITABLE_FIELDS = Object.freeze(['name', 'country', 'rsvp']);
 
 /** users.rsvp before the member has answered (SPEC § Required Fields). */
@@ -87,9 +93,6 @@ const TONE = Object.freeze({ SUCCESS: 'success', ERROR: 'error', INFO: 'info' })
 /** The submit button, and what it says while saving. */
 const SUBMIT_LABEL = 'Save changes';
 const SUBMIT_BUSY_LABEL = 'Saving…';
-
-/** The flag slot's image size in pixels, so the card doesn't jump as it loads. Matches .profile-flag-image. */
-const FLAG_SIZE_PX = 64;
 
 /** ids inside the page. Only one profile page is ever showing. */
 const ID = Object.freeze({
@@ -239,7 +242,7 @@ export function renderProfile({ doc, client, account }) {
         doc,
         'div',
         { class: 'profile-card' },
-        renderFlagSlot(doc, row.flag_url),
+        renderFlagSlot(doc, { client, account, row }),
         renderEmail(doc, account.session?.user?.email),
         renderForm(doc, { client, account, row })
       )
@@ -266,29 +269,25 @@ function renderLoadFailed(doc, tryAgain) {
   return create(doc, 'div', { class: 'profile-load-error', role: 'alert' }, create(doc, 'p', {}, PROFILE_MESSAGE.LOAD_FAILED), button);
 }
 
-/** The flag, or the default avatar, and a marker until ISSUE-015 adds the upload here. */
-function renderFlagSlot(doc, flagUrl) {
-  const src = avatarUrl(flagUrl);
+/**
+ * The flag slot: flags.js's upload component (ISSUE-015) for the member's own
+ * flag. It sits outside the form, and saves flag_url by itself.
+ */
+function renderFlagSlot(doc, { client, account, row }) {
   return create(
     doc,
     'div',
     { class: 'profile-flag' },
-    create(doc, 'img', {
-      class: 'profile-flag-image',
-      src,
-      alt: src === DEFAULT_AVATAR_URL ? 'No flag yet: the default picture' : 'Your flag',
-      width: FLAG_SIZE_PX,
-      height: FLAG_SIZE_PX,
-    }),
-    create(
+    renderFlagUpload({
       doc,
-      'div',
-      { class: 'profile-flag-text' },
-      create(doc, 'p', { class: 'login-label' }, 'Flag'),
-      create(doc, 'p', { class: 'login-hint' }, 'Your flag is your picture everywhere on the site.'),
-      // Same marker as app.js's placeholders, so the unbuilt part can't go unnoticed.
-      create(doc, 'p', { class: 'placeholder' }, '[Placeholder: uploading a flag, built in ISSUE-015]')
-    )
+      client,
+      memberId: account.profile.id,
+      flagUrl: row.flag_url,
+      // See HOW IT FITS in the header.
+      onChange: (flagUrl) => {
+        account.profile.flag_url = flagUrl;
+      },
+    })
   );
 }
 

@@ -807,6 +807,43 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ---
 
+## [ADR-035] Flag upload: one component in `flags.js`, checks before anything is sent, upload then save then delete, and a read-back before tidying up
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-015 lets a member upload, replace and remove their flag. ISSUE-024's admin user editor must set any member's flag with the same component.
+  - The bucket (ADR-018) checks the type and size the client declares, not the bytes, and can't check pixels. Browsers report a file's type from its name.
+  - A change touches two places, the bucket and the `users` row, with no transaction across them. Any step can fail, including in a way where the browser can't tell whether the server did it (the answer was lost on the way back).
+  - Storage's `remove()` skips a file the caller may not delete without reporting an error. The admin may delete in every folder.
+  - ISSUE-030 will add a Content Security Policy. ISSUE-033 may move public URLs to the site's own `/api`.
+- **Decision:**
+  - **A module of its own**, `public/js/flags.js`: the checks, the upload and removal, and the component `renderFlagUpload()`. Its header notes the SPEC § Project Structure deviation, as `util.js` and `email.js` do. `profile.js` puts the component in its `.profile-flag` slot; the admin's editor passes the other member's id and its own wording (`text`). `onChange(url or null)` tells the page after each change. The profile page uses it to keep `account.profile.flag_url` current.
+  - **Checks before anything is sent** (`checkFlagFile`):
+    - the type is JPEG or PNG, and the size at most 2,097,152 bytes;
+    - the file's first bytes are that format's signature, so a renamed GIF isn't stored labelled as a PNG and the type declared to the bucket is always true;
+    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px.
+
+    `createImageBitmap`, not an `<img>` with a `blob:` URL, so a CSP's `img-src` needs no `blob:`.
+  - **The order of a change.**
+    - Upload to `{users.id}/{epoch-ms}.{jpg|png}` with an explicit `contentType`, `upsert: false` and a one-year `cacheControl` (a name is never reused).
+    - Then update `flag_url` to `getPublicUrl(path)`, asking for the row back (no row back is a failure, as in ADR-032).
+    - Then delete the old file.
+
+    Removing clears `flag_url`, then deletes the file. The row never points at a file that isn't there.
+  - **A failed save reads the row back** before tidying up. If the new URL is there, the save landed and only its answer was lost: carry on as saved. If something else is there, delete the just-uploaded file. If the row can't be read, leave the file. A file the row might point at is never deleted.
+  - **Only the module's own files are deleted.** The old path is the URL's part after `/object/public/flags/`, and it must be `{that member's id}/{digits}.{jpg|png}`. Anything else is left alone, so a `flag_url` pointing at another member's file can't make the admin's editor delete it. This works for direct Supabase URLs and for the `/api` proxy's.
+  - **Deleting is best effort.** A failed or skipped delete is a console warning. The member sees their new flag saved, and the old file stays in the bucket, unused.
+  - **No confirmation before Remove.** Removing deletes the file just as replacing does, which nobody would confirm, and uploading again undoes it. Listed for the Boss to overrule.
+- **Consequences:**
+  - Unused files can pile up in the bucket: after a failed delete, after a lost answer that couldn't be read back, or when the flag was changed in another tab meanwhile. Each is at most 2 MB, public only to someone with its URL, and nothing links to it. The admin can delete them in the dashboard (Storage → flags). Nothing finds them automatically.
+  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG.
+  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture".
+  - A browser may keep showing a replaced file from its cache for a while, but only where it's still linked: nothing links to it once `flag_url` changes.
+  - `account.profile.flag_url` is undefined until the member changes their flag on the profile page, because `claim_membership` doesn't return it. A view that needs the flag on first load should read `users.flag_url`.
+  - ISSUE-024 reuses `renderFlagUpload` with `memberId` set to the edited member's `users.id`. A profile made on someone's behalf needs its id before a flag can be uploaded. ISSUE-028 clears `flag_url` and keeps the files as the archive. This module never deletes them afterwards, because it only deletes the file the current `flag_url` names.
+
+---
+
 ## [ADR-036] Meeple likes: embedded in the board's query, an optimistic toggle with one request at a time, and the likers as a tooltip
 - **Date:** 2026-12-06
 - **Status:** Accepted
