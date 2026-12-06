@@ -306,6 +306,24 @@ The whole round trip, through Google, Facebook or a magic link, is in [`tests/ma
 
 ---
 
+## Profile page
+
+`#/profile` (`public/js/profile.js`, ISSUE-014, ADR-032) lets a member change their name, country and RSVP. Flag upload is ISSUE-015; until then the flag slot shows their picture and a placeholder.
+
+- **It reads the member's own row** by `account.profile.id`, listing its columns (`id,name,country,flag_url,rsvp`): `select=*` on `users` is refused. The email comes from the sign-in (`session.user.email`), because members can't read `users.email`, not even their own.
+- **The rules are the registration form's.** `validateName` and `validateCountry` live in `registration.js` and both forms use them: name required, name and country at most 100 characters (counted as Postgres counts them), blank country saved as none.
+- **Save sends only what changed** (`buildProfileUpdate`), and only `name`, `country` and `rsvp`. Saving with nothing changed sends nothing. The update asks for the row back, because Row Level Security makes a refused update match no row instead of failing.
+- **A new country posts a claim to the activity feed.** The `users_record_country_claim` trigger does it, not the page. Clearing the country posts nothing.
+- **RSVP is yes or no.** "No response" (where everyone starts each year) shows as neither chosen, and saving other changes keeps it. There's no way back to it from this page.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load your profile" | The read of `users` failed: offline, or the profile was deactivated a moment ago. The console has the error. |
+| "Couldn't save your changes", every time | The update was refused or matched no row. Check the console: 42501 means a column other than name, country, flag or RSVP was sent; no error means the row wasn't updatable (deactivated). |
+| A country saved but no claim on the feed | It was the same country as before, or blank. Only a change to a new, non-blank country is a claim. |
+
+---
+
 ## Shared UI helpers
 
 `public/js/util.js` (ADR-022) holds what the feed, message board, sidebar and admin all need. Use these rather than writing your own:

@@ -929,7 +929,77 @@ h1[tabindex="-1"]:focus {
 
 /* === Message board & meeple likes (ISSUE-016, ISSUE-017) === */
 
-/* === Profile & flag upload (ISSUE-014, ISSUE-015) === */
+/* === Profile & flag upload (ISSUE-014, ISSUE-015) ===
+ *
+ * js/profile.js renders #/profile as one card: the flag slot (ISSUE-015 puts
+ * the upload there), the email (read only), then the form. The form reuses
+ * the registration form's layout and the login panel's fields, hints, errors
+ * and button (Login & registration, above); these rules add the card.
+ */
+
+.profile {
+  display: grid;
+  gap: 1.5rem;
+}
+
+/* The grid gap already spaces the heading. */
+.profile h1 {
+  margin-bottom: 0;
+}
+
+.profile-card {
+  display: grid;
+  gap: 1.25rem;
+  /* A form much wider than this is hard to read on a big screen. */
+  max-width: 40rem;
+  padding: 1rem 1.25rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  /* A long email address or country wraps instead of widening the page. */
+  overflow-wrap: anywhere;
+}
+
+.profile-flag {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* Round, like the avatars in the activity feed, just bigger. */
+.profile-flag-image {
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  object-fit: cover;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+}
+
+.profile-flag-text {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.profile-flag-text p,
+.profile-email-field p {
+  margin: 0;
+}
+
+.profile-status {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.profile-load-error p {
+  margin-top: 0;
+}
+
+/* "Nothing to save": neither a success nor a failure, so a neutral bar. */
+.profile-form .login-feedback[data-tone="info"] {
+  border-left-color: var(--text-muted);
+}
 
 /* === Rules (ISSUE-019) ===
  *

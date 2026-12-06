@@ -38,8 +38,10 @@
  *   app.js calls rememberInviteToken() at start-up, gives recallInviteToken()'s
  *   answer to claim_membership and to the sign-in views, forgets the token
  *   after a successful claim, and shows renderRegistration() to visitors whose
- *   account state is NEEDS_REGISTRATION. The profile page (ISSUE-014) edits
- *   the same fields afterwards.
+ *   account state is NEEDS_REGISTRATION. The profile page (profile.js,
+ *   ISSUE-014) edits the same fields afterwards, so it imports the limits,
+ *   the RSVP choices, validateName(), validateCountry(), and the field-error
+ *   helpers from here rather than keeping a second copy that could drift.
  */
 
 import { createElement as create } from './util.js';
@@ -217,6 +219,38 @@ function characterCount(text) {
 }
 
 /**
+ * The name rule, shared with the profile page (profile.js, ISSUE-014):
+ * required, and at most MAX_NAME_LENGTH characters once trimmed.
+ *
+ * @param {*} name  What was typed.
+ * @returns {{value: string, error: string|null}}  The trimmed name, and a message if it needs fixing.
+ */
+export function validateName(name) {
+  const value = typeof name === 'string' ? name.trim() : '';
+  if (value === '') {
+    return { value, error: REGISTRATION_MESSAGE.NAME_REQUIRED };
+  }
+  if (characterCount(value) > MAX_NAME_LENGTH) {
+    return { value, error: REGISTRATION_MESSAGE.NAME_TOO_LONG };
+  }
+  return { value, error: null };
+}
+
+/**
+ * The country rule, shared with the profile page: optional, and at most
+ * MAX_COUNTRY_LENGTH characters once trimmed. Blank means none (null), which
+ * is what the database stores (users_country_check refuses blanks).
+ *
+ * @param {*} country  What was typed.
+ * @returns {{value: string|null, error: string|null}}
+ */
+export function validateCountry(country) {
+  const trimmed = typeof country === 'string' ? country.trim() : '';
+  const error = characterCount(trimmed) > MAX_COUNTRY_LENGTH ? REGISTRATION_MESSAGE.COUNTRY_TOO_LONG : null;
+  return { value: trimmed === '' ? null : trimmed, error };
+}
+
+/**
  * Checks the form before anything is sent. The database checks the same
  * rules again (005_membership.sql, 001_schema.sql).
  *
@@ -228,26 +262,24 @@ function characterCount(text) {
 export function validateRegistration({ name, rsvp, country } = {}) {
   const errors = {};
 
-  const cleanName = typeof name === 'string' ? name.trim() : '';
-  if (cleanName === '') {
-    errors.name = REGISTRATION_MESSAGE.NAME_REQUIRED;
-  } else if (characterCount(cleanName) > MAX_NAME_LENGTH) {
-    errors.name = REGISTRATION_MESSAGE.NAME_TOO_LONG;
+  const cleanName = validateName(name);
+  if (cleanName.error) {
+    errors.name = cleanName.error;
   }
 
   if (!RSVP_VALUES.has(rsvp)) {
     errors.rsvp = REGISTRATION_MESSAGE.RSVP_REQUIRED;
   }
 
-  const cleanCountry = typeof country === 'string' ? country.trim() : '';
-  if (characterCount(cleanCountry) > MAX_COUNTRY_LENGTH) {
-    errors.country = REGISTRATION_MESSAGE.COUNTRY_TOO_LONG;
+  const cleanCountry = validateCountry(country);
+  if (cleanCountry.error) {
+    errors.country = cleanCountry.error;
   }
 
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
   }
-  return { ok: true, value: { name: cleanName, rsvp, country: cleanCountry === '' ? null : cleanCountry } };
+  return { ok: true, value: { name: cleanName.value, rsvp, country: cleanCountry.value } };
 }
 
 /* ------------------------------------------------------------------------- */
@@ -334,35 +366,13 @@ export function renderRegistration({ doc, client, account, retry }) {
   // role="alert": a failed save is announced the moment it appears.
   const feedback = create(doc, 'p', { class: 'login-feedback registration-feedback', role: 'alert' });
 
-  // Each field, in the order the form shows them: where its error goes, which
-  // element it describes, what gets aria-invalid, and where focus goes to fix it.
+  // Each field, in the order the form shows them (see showFieldErrors).
   const fields = [
     { key: 'name', error: nameError, described: nameInput, hintId: ID.NAME_HINT, invalid: [nameInput], focus: nameInput },
     { key: 'rsvp', error: rsvpError, described: rsvpFieldset, hintId: null, invalid: radios, focus: radios[0] },
     { key: 'country', error: countryError, described: countryInput, hintId: ID.COUNTRY_HINT, invalid: [countryInput], focus: countryInput },
   ];
-
-  const showErrors = (errors) => {
-    for (const field of fields) {
-      const message = errors[field.key];
-      field.error.textContent = message ?? '';
-      field.error.hidden = !message;
-      const describedBy = [field.hintId, message ? field.error.id : null].filter(Boolean).join(' ');
-      if (describedBy) {
-        field.described.setAttribute('aria-describedby', describedBy);
-      } else {
-        field.described.removeAttribute('aria-describedby');
-      }
-      for (const element of field.invalid) {
-        if (message) {
-          element.setAttribute('aria-invalid', 'true');
-        } else {
-          element.removeAttribute('aria-invalid');
-        }
-      }
-    }
-    fields.find((field) => errors[field.key])?.focus.focus();
-  };
+  const showErrors = (errors) => showFieldErrors(fields, errors);
 
   const setBusy = (busy) => {
     submit.disabled = busy;
@@ -448,7 +458,51 @@ export function renderRegistration({ doc, client, account, retry }) {
   );
 }
 
-/** A field's error line: empty and hidden until there's something to fix. */
-function fieldError(doc, id) {
+/*
+ * Field errors, shared with the profile page (profile.js, ISSUE-014), so both
+ * forms show and announce mistakes the same way.
+ */
+
+/**
+ * A field's error line: empty and hidden until there's something to fix.
+ *
+ * @param {Document} doc
+ * @param {string} id  Unique on the page; aria-describedby points at it.
+ * @returns {HTMLParagraphElement}
+ */
+export function fieldError(doc, id) {
   return create(doc, 'p', { id, class: 'login-field-error', hidden: true });
+}
+
+/**
+ * Shows each field's message (or clears it), points the field's
+ * aria-describedby at its hint and error, marks it aria-invalid, and moves
+ * focus to the first field to fix, so screen-reader users hear what's wrong.
+ *
+ * @param {Array<{key: string, error: HTMLElement, described: HTMLElement, hintId: string|null,
+ *   invalid: HTMLElement[], focus: HTMLElement}>} fields  In the order the form shows them:
+ *   the key in `errors`, its error line (fieldError), the element it describes, its hint's id,
+ *   what gets aria-invalid, and where focus goes to fix it.
+ * @param {Object<string, string>} errors  A message per key to fix; keys left out are fine.
+ */
+export function showFieldErrors(fields, errors) {
+  for (const field of fields) {
+    const message = errors[field.key];
+    field.error.textContent = message ?? '';
+    field.error.hidden = !message;
+    const describedBy = [field.hintId, message ? field.error.id : null].filter(Boolean).join(' ');
+    if (describedBy) {
+      field.described.setAttribute('aria-describedby', describedBy);
+    } else {
+      field.described.removeAttribute('aria-describedby');
+    }
+    for (const element of field.invalid) {
+      if (message) {
+        element.setAttribute('aria-invalid', 'true');
+      } else {
+        element.removeAttribute('aria-invalid');
+      }
+    }
+  }
+  fields.find((field) => errors[field.key])?.focus.focus();
 }

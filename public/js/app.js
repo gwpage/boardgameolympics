@@ -75,6 +75,7 @@ import { browserStorage, forgetInviteToken, recallInviteToken, rememberInviteTok
 import { renderFeed } from './feed.js';
 import { renderSidebar } from './sidebar.js';
 import { renderRules } from './rules.js';
+import { renderProfile } from './profile.js';
 import { renderAdmin } from './admin.js';
 import { createElement as create } from './util.js';
 
@@ -636,11 +637,7 @@ const VIEWS = Object.freeze({
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
   [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
-  [VIEW.PROFILE]: {
-    title: 'Profile',
-    memberLayout: true,
-    render: memberPage(VIEW.PROFILE, 'Your profile', 'your name, country, flag and RSVP', 'ISSUE-014 and ISSUE-015'),
-  },
+  [VIEW.PROFILE]: { title: 'Profile', memberLayout: true, render: renderProfile }, // profile.js (ISSUE-014; the flag upload is ISSUE-015)
   [VIEW.ADMIN]: {
     title: 'Admin',
     memberLayout: true,

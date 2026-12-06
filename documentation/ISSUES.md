@@ -931,38 +931,54 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 ## [ISSUE-014] Profile page — name, country, RSVP
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_014_profile.md` on dev; no migration needed)
 - **Branch:** `issue/014-profile-page`
 - **Spec Reference:** SPEC.md § User Registration & Profile, § RSVP Flow, § Page Structure (Profile)
-- **PR:** —
+- **PR:** #27
 
 ### Description
 `#/profile`: view and edit your name, country, and RSVP. Flag upload is added in ISSUE-015.
 
 ### Acceptance Criteria
-- [ ] Shows name, email (read-only), country, flag slot, and RSVP.
-- [ ] Edit name, country (free text, ≤100, blank allowed), and RSVP (attending / not attending).
-- [ ] Saving a country change produces a feed claim through the trigger.
-- [ ] Success and error feedback; form values are kept on error.
+- [x] Shows name, email (read-only), country, flag slot, and RSVP.
+- [x] Edit name, country (free text, ≤100, blank allowed), and RSVP (attending / not attending).
+- [x] Saving a country change produces a feed claim through the trigger.
+- [x] Success and error feedback; form values are kept on error.
 
 ### Tests
-- **Test file(s):** `tests/js/test_014_profile.js`
-- [ ] `validateProfile`:
+- **Test file(s):** `tests/js/test_014_profile.js`, `tests/manual/test_014_profile.md`; the database side is already in `tests/db/test_003_rls.sql` [profiles-write]
+- [x] `validateProfile`:
   - blank name rejected
   - 101-character country rejected
   - country trimmed; blank → `null`
   - invalid RSVP rejected
-- [ ] `buildProfileUpdate` includes only changed fields and never `role`, `email`, or `is_active`.
-- [ ] Save success shows a confirmation; an error shows a message and keeps the inputs.
+- [x] `buildProfileUpdate` includes only changed fields and never `role`, `email`, or `is_active`.
+- [x] Save success shows a confirmation; an error shows a message and keeps the inputs.
+- [x] Added: name length counted in code points; validateProfile agrees with validateRegistration on every sample name and country; a field left out is never sent as null; loadProfile and saveProfile send listed columns for the member's own row, and treat "no row" as a failure; loading, load failure with Try again, the email shown from the session as text, the flag slot, "no response" shown as neither chosen and kept on save, "nothing to save" sends nothing, the next save compares with the last saved row, typing clears the confirmation, a double submit is ignored, `account.profile.name` follows a rename, and #/profile through `startApp`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_014_profile.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/profile.js` view and save
+- [x] Write tests
+- [x] `public/js/profile.js` view and save
+- [x] Run the manual checklist on dev (Boss)
 
 ### Notes
 - Depends on: 012.
 - From ISSUE-009 (ADR-023): replace the `VIEW.PROFILE` placeholder in `app.js`'s `VIEWS`. `account.profile` holds only `id, name, role`; select the other columns you need. After saving a name change, call `retry()` from the view context if the header or other views should pick it up.
 - From ISSUE-003 (ADR-015): `users.email` can't be read through the API, not even your own. Show the email from the Auth session (`session.user.email`). Reads of `users` must list columns (`id,name,country,flag_url,rsvp,role,created_at`), because `select=*` is refused. Updates may send only `name`, `country`, `flag_url` and `rsvp`; any other column is refused.
+
+- **As built (2026-12-05), ADR-032:**
+  - `public/js/profile.js` exports `renderProfile`, `validateProfile`, `buildProfileUpdate`, `loadProfile`, `saveProfile`, `PROFILE_COLUMNS` and `PROFILE_MESSAGE`. `app.js`'s `VIEWS` uses `renderProfile`; `memberPage()` stays for the Admin placeholder.
+  - **Shared rules:** `registration.js` now exports `validateName`, `validateCountry`, `fieldError` and `showFieldErrors`, and `validateRegistration` uses them. Its behaviour and test_012 are unchanged.
+  - **Saving:** only the changed fields among `name`, `country` and `rsvp`, through `update(…).eq('id', …).select(PROFILE_COLUMNS).maybeSingle()`. No row back (RLS) is a failure. Nothing changed sends nothing ("Nothing to save"). The saved row becomes the baseline for the next save.
+  - **Feedback** (`role="status"`): "Saved.", or "Saved. Your country claim is on the activity feed." when a new non-blank country was sent; "Couldn't save your changes…" keeps what was typed. Typing clears it.
+  - **Decisions beyond the issue text:** RSVP is yes or no only; "no response" shows as neither chosen with "You haven't said yet" and is kept when other fields are saved. ISSUE-012's note suggested allowing a return to "no response"; the issue's "attending / not attending" won, and the Boss confirmed it on 2026-12-06 ("maybes don't get seats"; ADR-032). After a save, `account.profile.name` is updated in place instead of calling `retry()`, because nothing outside the form shows the name and a reload would wipe the confirmation. The email is plain text with "Only the host can see it".
+  - The flag slot shows `avatarUrl(flag_url)` and a "[Placeholder: uploading a flag, built in ISSUE-015]" line.
+  - Results: `tests/run.sh` PASS 404/404 (33 new) in America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 15 deliberate breaks to `profile.js`, `registration.js` and `app.js` were all caught (one only after adding the "field left out" test). Checked by eye in both themes at 1280 px and 500 px (headless Chrome's narrowest) against a fake client; not yet checked signed in on dev.
+- **Changes for other issues:**
+  - 015: put the upload in the `.profile-flag` slot (replace its placeholder line and update its `<img>`). Save `flag_url` your own way (upload, update, delete); `buildProfileUpdate` ignores `flag_url` on purpose. `PROFILE_COLUMNS` already reads `flag_url`.
+  - 016: `account.profile.name` follows a rename made on the profile page, so it's safe to use for a just-posted message's author.
+  - 024: the admin's edit form can reuse `validateName`/`validateCountry` from `registration.js`, and `buildProfileUpdate` for "only what changed" on another member's row (it never includes anything but name, country and RSVP).
 
 ---
 
@@ -1003,6 +1019,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - Pass `contentType` explicitly (`image/jpeg` or `image/png`). The bucket checks the declared type and the 2 MB size, and the Storage API rejects anything else with an error. Validate first anyway, for a friendly message.
   - Timestamped names mean no `upsert`. Order: upload the new file, then update `flag_url` to `getPublicUrl(path)` (an https URL, which satisfies `users_flag_url_check`), then `remove()` the old file. Get the old path by stripping the public-URL prefix up to `/flags/`. If removing fails, the only cost is an orphaned file.
   - `remove()` works only in your own folder (the admin's: any folder). A file the caller may not delete is skipped, not reported as an error, so check the returned list if it matters.
+- From ISSUE-014 (ADR-032): the profile page's flag slot is `.profile-flag` in `profile.js`'s `renderFlagSlot()`: an `<img class="profile-flag-image">` from `avatarUrl(flag_url)` and a placeholder line to replace. The profile form's Save doesn't send `flag_url`, so the upload saves it itself; afterwards update the slot's image (and, if other views need it, `account.profile`).
 
 ---
 
