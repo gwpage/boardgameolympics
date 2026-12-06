@@ -1507,3 +1507,51 @@ h1[tabindex="-1"]:focus {
 .flag-upload .login-feedback[data-tone="info"] {
   border-left-color: var(--text-muted);
 }
+
+/* === Message moderation (ISSUE-026) ===
+ *
+ * js/moderation.js's Delete control sits in each message's .board-actions
+ * row, after the meeple (on the board, for the admin only), and alone in
+ * the admin panel's Messages list (js/admin-messages.js). It's the login
+ * panel's .login-submit button with red text and a red outline, the theme's
+ * --btn-secondary, because it destroys something; the confirm() question
+ * and the word "Delete" say what it does, so colour isn't the only signal.
+ * Its error line reuses .login-feedback's red bar.
+ */
+
+/*
+ * The wrapper adds no box of its own, so the button and its error line join
+ * the .board-actions row directly: Delete stays beside the meeple, and an
+ * error takes a whole line under both instead of dragging Delete down with it.
+ * (A plain div has no role, so display: contents hides nothing from screen readers.)
+ */
+.moderation-delete {
+  display: contents;
+}
+
+.moderation-delete .moderation-delete-button {
+  /* .login-submit's top margin is for the login panel; the row's gap spaces it here. */
+  margin-top: 0;
+  /* 44px touch target, like the meeple beside it. */
+  min-width: 2.75rem;
+  color: var(--btn-secondary);
+  border-color: var(--btn-secondary);
+}
+
+.moderation-delete .moderation-delete-button:hover {
+  color: var(--btn-secondary-hover);
+  border-color: var(--btn-secondary-hover);
+}
+
+.moderation-delete .moderation-feedback {
+  /* Its own line in the row, under the buttons; it wraps inside the message. */
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+/* The panel's intro line, above the list. */
+.moderation-intro {
+  margin: 0 0 1rem;
+  color: var(--text-secondary);
+}
