@@ -95,7 +95,7 @@ const FLAG_FORMATS = Object.freeze({
   'image/png': Object.freeze({ extension: 'png', signature: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }),
 });
 
-/** The file input's accept list. On phones it also makes the photo picker convert to JPEG (an iPhone's HEIC, say). */
+/** The file input's accept list. It also tells a phone's photo picker to hand over a JPEG rather than, say, an iPhone's HEIC. */
 export const FLAG_ACCEPT = Object.keys(FLAG_FORMATS).join(',');
 
 /**
@@ -381,7 +381,9 @@ export async function uploadFlag(client, { memberId, file, currentFlagUrl = null
   const path = buildFlagPath(memberId, checked.contentType, now());
   const bucket = client.storage.from(FLAG_BUCKET);
   try {
-    // contentType is declared explicitly (ADR-018); checkFlagFile has made sure it's true.
+    // contentType is declared explicitly (ADR-018). For a File, supabase-js
+    // sends it as a form part with the file's own type instead; checkFlagFile
+    // has made sure the two are the same, and that the bytes agree.
     const { error } = await bucket.upload(path, file, { contentType: checked.contentType, upsert: false, cacheControl: FLAG_CACHE_SECONDS });
     if (error) {
       throw error;

@@ -885,7 +885,7 @@ describe('flags: the upload component', () => {
     assertEqual(ids(first).filter((id) => ids(second).includes(id)), []);
   });
 
-  it('text from outside goes in as text: a flag URL that is not https never becomes the picture', () => {
+  it("a flag_url that isn't https:// never becomes the picture", () => {
     const { image } = renderWith({ flagUrl: 'javascript:alert(1)' });
     assertEqual(image.getAttribute('src'), DEFAULT_AVATAR_URL);
   });
