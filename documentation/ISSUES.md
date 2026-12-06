@@ -1293,7 +1293,7 @@ An admin-only area with one panel per admin capability. Later issues fill in eac
 - **Status:** Complete (pending dev acceptance: apply `db/migrations/006_invitation_revocation.sql` to dev, run `tests/db/test_021_invitations.sql` there, and run `tests/manual/test_021_invitations.md`)
 - **Branch:** `issue/021-admin-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management
-- **PR:** —
+- **PR:** #31
 
 ### Description
 Generate shareable invite links, list all invitations, revoke unused ones, and see non-responders.
