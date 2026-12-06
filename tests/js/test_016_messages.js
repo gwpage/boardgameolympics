@@ -36,8 +36,11 @@ const MIN_TOUCH_TARGET_PX = 44;
 const NOW = new Date('2025-02-14T20:30:05Z');
 const YEAR = 2025;
 
-/** What the board selects, and what an insert must return to be shown the same way. */
-const COLUMNS = 'id,text,created_at,author:users(id,name,flag_url)';
+/**
+ * What the board selects, and what an insert must return to be shown the same
+ * way. The likes are ISSUE-017's (tests/js/test_017_meeples.js).
+ */
+const COLUMNS = 'id,text,created_at,author:users(id,name,flag_url),likes:message_likes(user_id,liker:users(name))';
 
 /** The signed-in member. */
 const ME = Object.freeze({ id: '5d1c2b3a-2222-4c3d-8e9f-000000000016', name: 'Alex', role: ROLE.USER });
@@ -135,6 +138,7 @@ function createFakeClient({ rows = [], year = YEAR, yearFailures = 0, failures =
       text: request.insert.text,
       created_at: `2025-03-01T09:00:0${saved}.654321+00:00`,
       author: { id: request.insert.user_id, name: ME.name, flag_url: null },
+      likes: [], // A new message has none yet; PostgREST returns an empty embed as [].
     };
     rows.push(row);
     return { data: row, error: null };

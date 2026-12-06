@@ -397,14 +397,44 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 `public/js/messages.js` (ISSUE-016, ADR-033) draws the board in the dashboard's `#message-board` section: a box to write in, with a counter and Post, then this year's messages, newest first, 20 at a time.
 
 - **Limits.** 1 to 1,000 characters, counted the way Postgres's `char_length` counts them, so an emoji is one. Spaces and line breaks around a message are dropped before it's counted and saved. Use `validateMessage(text)` for both, never `.length` or `maxlength`.
-- **Reading.** `messages`, with the author embedded as `author:users(id,name,flag_url)` and filtered on `event_year`. The year comes from `current_event_year()`, asked once per visit. A null author is someone the host removed, shown as "Former member".
+- **Reading.** `messages`, with the author embedded as `author:users(id,name,flag_url)` and the likes as `likes:message_likes(user_id,liker:users(name))`, filtered on `event_year`. The year comes from `current_event_year()`, asked once per visit. A null author is someone the host removed, shown as "Former member".
 - **Posting.** Only `user_id` and `text` are sent; the database adds the year and time. The insert returns the saved row, which goes on top. Nothing is live: other people's posts show the next time the dashboard loads.
-- **Adding to a message** (meeples, ISSUE-017; the admin's delete, ISSUE-026): `renderMessage(doc, message)` builds one `<li data-message-id>`. Put new controls inside its `.board-body`, and add any columns they need to `MESSAGE_COLUMNS`, which the list and the insert share.
+- **Adding to a message** (the admin's delete, ISSUE-026): `renderMessage(doc, message, now, controls)` builds one `<li data-message-id>` and puts `controls` in a `.board-actions` row after the text. Add the new control to `messageControls()` in `renderBoard()`, and any columns it needs to `MESSAGE_COLUMNS`, which the list and the insert share. The board never redraws a message, so a control updates itself.
+
+### Meeples
+
+`public/js/meeples.js` (ISSUE-017, ADR-036) draws each message's meeple ("like") button: a count, gray until you give one and orange after. Pointing at it, focusing it with the keyboard, or tapping it shows who gave meeples ("You, Priya, and Sam"; removed members as "1 former member").
+
+- **Saving.** A press changes the button at once, then inserts `{ message_id, user_id }` (give) or deletes your own like on that message (take back). If that fails, the button goes back and says so. Presses while a save is on its way are ignored, so a double-click gives one meeple. "Already liked" (23505, from another tab) counts as saved.
+- **Colours.** The icon is `assets/images/meeple.svg#meeple`, drawn inline with `<use>` and painted with `currentColor`, so `--meeple-inactive` and `--meeple-active` (COLORS.md) colour it. Replace the art in that file and every button follows; keep the shape's `id="meeple"` and `fill="currentColor"`.
+- **Testing.** `tests/js/test_017_meeples.js` runs against a fake client; `tests/manual/test_017_meeples.md` is the check on dev.
 
 | Symptom | Likely cause |
 |---------|--------------|
 | "Couldn't load. Check your connection…" under the board | The console has the error. Signed in but not a member, or something stripping the sign-in header from requests to Supabase (an ad blocker, see ISSUE-033). |
 | "Couldn't post your message" | The console has Supabase's error. 42501: the poster isn't an active member, or the year changed since the page loaded (reload). |
+| "Couldn't give your meeple" or "Couldn't take back your meeple" | The console has Supabase's error. 42501: not an active member, or since the page loaded the host deleted the message or archived its year (reload). |
+| Meeple buttons with no icon, just a count | `assets/images/meeple.svg` is missing, or its shape lost `id="meeple"`. |
+| Every meeple shows 0 after a deploy | The board's columns lost the likes embed. `tests/js/test_017_meeples.js` checks it. |
+
+---
+
+## Admin: Theme panel
+
+`#/admin/theme` (`public/js/admin-theme.js`, ISSUE-025, ADR-038) sets this year's event date, theme title and description, which the sidebar shows to members and the landing page's date shows to everyone.
+
+- **This year** is `current_event_year()`: the panel asks for it, then reads that year's `event_settings` row, listing its columns. The intro line names the year.
+- **Limits are the database's** (`001_schema.sql`): a real date; a title that isn't blank and is at most 100 characters; a description of at most 1,000, optional. Characters are counted as Postgres counts them, after trimming. `MAX_THEME_TITLE_LENGTH` and `MAX_THEME_DESC_LENGTH` must match the checks; a test reads them out of the migration. Use `validateThemeSettings` (ISSUE-028's form can too).
+- **Save updates only what changed**, filtered to the year, and asks for the row back: no row back is a failure (Row Level Security). If the year has no row yet (a fresh install), Save creates it. There's no PostgREST upsert, because it would also try to set `year`, which the admin may not change.
+- **Your own sidebar updates as soon as you save**: the panel redraws it (it reads the settings again). Everyone else's catches up the next time they open or reload the site (A9: nothing is live). The confirmation says so.
+- **The database is the guard:** only an active admin may update or create a year's settings, `year` and `updated_at` can't be set, and nobody may delete (`tests/db/test_025_event_settings.sql`).
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load this year's event" | The console has the error. Offline, or the sign-in header was stripped (an ad blocker, see ISSUE-033). |
+| "Couldn't save", every time | The update matched no row (the profile isn't an active admin) or was refused. The console has Supabase's error; 42501 means a column other than the date, title and description was sent. |
+| "This year's event was just set up somewhere else" | Another tab or person created this year's row after the panel loaded. Reload the page. |
+| Saved, but your sidebar still shows the old theme | It's redrawn after each save, so this shouldn't happen. Reload; if it persists, the console has the sidebar's error. Other people's sidebars show it after they reload (A9). |
 
 ---
 

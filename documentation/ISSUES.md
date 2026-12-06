@@ -1107,37 +1107,52 @@ Post and read plain-text messages, newest first, with infinite scroll.
 ## [ISSUE-017] Meeple likes
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_017_meeples.md` on dev; no migration needed)
 - **Branch:** `issue/017-meeple-likes`
 - **Spec Reference:** SPEC.md § Message Board (Meeple likes); COLORS.md (meeple tokens)
-- **PR:** —
+- **PR:** #30
 
 ### Description
 A meeple "like" toggle on each message, with a count and a list of who liked it.
 
 ### Acceptance Criteria
-- [ ] Each message has a meeple button with a count. It's gray when inactive and orange when the current user has liked it, using CSS tokens and the SVG's `currentColor`.
-- [ ] Clicking toggles the like optimistically. On failure it rolls back and shows a message.
-- [ ] Hover, tap, or focus shows the names of everyone who liked it.
-- [ ] Rapid double-clicks never double-insert.
-- [ ] Accessible: a real `<button>`, `aria-pressed`, and an `aria-label` that includes the count.
+- [x] Each message has a meeple button with a count. It's gray when inactive and orange when the current user has liked it, using CSS tokens and the SVG's `currentColor`.
+- [x] Clicking toggles the like optimistically. On failure it rolls back and shows a message.
+- [x] Hover, tap, or focus shows the names of everyone who liked it.
+- [x] Rapid double-clicks never double-insert.
+- [x] Accessible: a real `<button>`, `aria-pressed`, and an `aria-label` that includes the count.
 
 ### Tests
-- **Test file(s):** `tests/js/test_017_meeples.js`
-- [ ] `toggleLike` adds or removes the current user and updates the count.
-- [ ] Failure rolls the state back.
-- [ ] A rapid double toggle sends one request at a time.
-- [ ] The likers list shows names. With zero likes it shows an empty-state prompt.
-- [ ] `aria-pressed` reflects the state.
+- **Test file(s):** `tests/js/test_017_meeples.js`, `tests/manual/test_017_meeples.md`; `tests/js/test_016_messages.js` updated (the column list, and the fake's new post comes back with `likes: []`); the database side is already in `tests/db/test_002_schema.sql` and `test_003_rls.sql`
+- [x] `toggleLike` adds or removes the current user and updates the count.
+- [x] Failure rolls the state back.
+- [x] A rapid double toggle sends one request at a time.
+- [x] The likers list shows names. With zero likes it shows an empty-state prompt.
+- [x] `aria-pressed` reflects the state.
+- [x] Added: `toggleLike` never changes the list it's given; names in alphabetical order (any case, accents), "You" first, removed members as "1 former member" / "N former members"; names shown as text; the button is `type="button"`, its label has the count (0 too), the likers are a `role="tooltip"` it points to with `aria-describedby`, each with its own id; the icon is an inline `<svg>` using `meeple.svg#meeple`, whose shape is painted with `currentColor`; "1,234"; the insert sends only `message_id` and `user_id`, the delete is filtered on the message and the viewer; a failed take-back rolls back too, and the next press clears the error; 23505 counts as saved; Supabase's error is logged; a double-click gives one meeple; the button stays enabled (and focused) while saving; a tap opens the likers, a tap inside keeps them, a tap elsewhere closes them, a mouse click or key press doesn't hold them open, Escape hides them until the pointer or focus leaves; on the board: the likes are in the list's and the insert's columns, every message's meeple is in `.board-actions` right after the text, pressed where the like is the member's, a click likes that message only with no reload, a new post gets a meeple at 0 that can be liked, and through `startApp` the meeples use `account.profile.id`; with the real stylesheet in both themes: `--meeple-inactive` then `--meeple-active`, an outline change and a bold count (not hue alone), a 44px target, the likers hidden until focus or a tap and hidden again by Escape, a long list within a 360 px screen, above the button, moving nothing, and a failed save's message styled as an error that fits.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_017_meeples.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Like toggle, likers popover, styles
+- [x] Write tests
+- [x] Like toggle, likers popover, styles
+- [x] README § Meeples, ADR-036, manual checklist
+- [x] Run `tests/manual/test_017_meeples.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016.
 - From ISSUE-003: inserts send only `message_id` and `user_id`. Likes are readable and addable only on current-year messages. Counts include likes from removed users, whose names aren't readable, so "who liked it" should list the names it can see plus e.g. "+1 former member".
 - From ISSUE-016 (ADR-033): put the meeple button inside `renderMessage()`'s `.board-body`, after `.board-text`; each message is an `li.board-message[data-message-id]`. Add the likes to `MESSAGE_COLUMNS` in `messages.js` (for example `likes:message_likes(user_id,liker:users(name))`). The list and the post's insert share that column list, so a new post comes back with `likes: []` and renders the same way. The board only re-renders on load, so a toggle updates its button in place. `renderBoard` has `account`, so `account.profile.id` says which likes are the viewer's.
+- As built (ADR-036):
+  - `public/js/meeples.js` exports `renderMeeple(doc, { client, message, viewer })`, `toggleLike`, `summarizeLikes`, `likersText`, `LIKES_COLUMNS` and `MEEPLE_TEXT`. Its own file, as with `util.js`, so `messages.js` stays about posting and reading.
+  - `messages.js`: `MESSAGE_COLUMNS` ends with `likes:message_likes(user_id,liker:users(name))`, so the likes come with each page and with a new post (`likes: []`); there are no requests per message. `renderMessage(doc, message, now, controls)` puts `controls` in a `.board-actions` row after `.board-text`; `renderBoard()`'s `messageControls(message)` makes them. Called with no controls, as test_016 does, there's no row.
+  - Saving: an insert of `{ message_id, user_id }`, or a delete filtered on `message_id` and `user_id`. Optimistic, rolled back on failure with "Couldn't give your meeple…" or "Couldn't take back your meeple…" beside the button (`role="alert"`, `.login-feedback`'s error bar) and the error in the console. Presses while a save is on its way are ignored (`aria-busy`, not `disabled`), so a double-click gives one meeple. 23505 (already liked) counts as saved. No migration: 001 and 002 already allow all of it.
+  - Who gave meeples: "You" first, then visible names alphabetically, then "N former member(s)", as an English list ("You, Priya, and Sam"), or "No meeples yet. Be the first!". It's a `role="tooltip"` tied to the button by `aria-describedby`, shown on hover (`hover: hover` devices), `:focus-visible`, and after a tap (`data-open`, until a tap elsewhere); Escape hides it until the pointer or focus leaves (`data-dismissed`).
+  - Look: an inline `<svg>` that `<use>`s `assets/images/meeple.svg#meeple`, coloured `--meeple-inactive` / `--meeple-active` through `currentColor`. Each button is a faint pill that turns orange, with a bold count, when given; a 44px target; the tooltip in swapped page colours. Styles are in their own "Meeple likes (ISSUE-017)" section at the end of `styles.css`.
+  - **Decisions beyond the issue text** (ADR-036): presses while saving are ignored rather than queued; the viewer is "You"; the count shows 0 too; on a touch screen a tap gives the meeple and shows the list, so seeing who without giving one takes two taps (a decision for the Boss).
+- Results:
+  - `tests/run.sh`: PASS 490/490 (41 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
+  - 29 deliberate breaks to `meeples.js`, `messages.js` and `styles.css` (no removal, no rollback, no one-at-a-time guard, an extra insert column, a delete not limited to the viewer, 23505 as a failure, the failure not logged, `aria-pressed` stuck, the count not in the label, former members dropped, names unsorted, no "You", the likes not in the columns, a tap that doesn't open, Escape that doesn't dismiss, no close on a tap elsewhere, the error not cleared, the button disabled while saving, names as HTML, no viewer from the board, the controls before the text, no active colour, the likers always shown, not shown on focus, Escape not winning in CSS, a small target, a too-wide tooltip, no bold count, the tooltip in the flow): all 29 caught.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: counts, given and not given, the likers open with a long list and a former member, on keyboard focus, a failed save, and a meeple given after load.
 
 ---
 
@@ -1489,36 +1504,56 @@ View, edit, register on behalf of, and remove users.
 ## [ISSUE-025] Admin — event date & theme
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev, re-checking steps 2 and 4 after the sidebar fix; no migration needed)
 - **Branch:** `issue/025-admin-theme`
 - **Spec Reference:** SPEC.md § Theme Management
-- **PR:** —
+- **PR:** #28
 
 ### Description
 Set the current year's event date, theme title, and description.
 
 ### Acceptance Criteria
-- [ ] The form is prefilled from current settings. Saving upserts the current year's row.
-- [ ] Title is required and ≤100 characters; description ≤1000. Limits are named constants mirrored by DB checks.
-- [ ] The sidebar reflects changes on the next load (A9).
+- [x] The form is prefilled from current settings. Saving upserts the current year's row. *As built (ADR-038):* an update of what changed, or an insert when the year has no row yet; PostgREST's upsert is refused by the grants.
+- [x] Title is required and ≤100 characters; description ≤1000. Limits are named constants mirrored by DB checks.
+- [x] The sidebar reflects changes on the next load (A9).
 
 ### Tests
-- **Test file(s):** `tests/js/test_025_admin_theme.js`, `tests/db/test_025_event_settings.sql`
-- [ ] JS: The date is required and must be valid; title and description limits are enforced.
-- [ ] SQL: An admin upsert works and bumps `updated_at`.
-- [ ] SQL: A member upsert is denied.
-- [ ] SQL: An over-length title is rejected.
+- **Test file(s):** `tests/js/test_025_admin_theme.js`, `tests/db/test_025_event_settings.sql`, `tests/manual/test_025_admin_theme.md`
+- [x] JS: The date is required and must be valid; title and description limits are enforced.
+- [x] SQL: An admin upsert works and bumps `updated_at`.
+- [x] SQL: A member upsert is denied.
+- [x] SQL: An over-length title is rejected.
+- [x] Added (JS): limits counted by code point after trimming (100 and 1,000 emoji pass) and read from `001_schema.sql`'s checks; a date the sidebar couldn't show (years 0000–0099) is refused; a blank description is saved as `''` and line breaks are kept; every error at once; `buildThemeUpdate` sends only what changed and never `year`, `id` or `updated_at`; the load asks `current_event_year()` and reads that year's row with listed columns; save and create send exactly the allowed columns, ask for the row back and treat no row as a failure; loading, load failure with Try again, database text shown as text, field errors with focus, "Nothing to save" (tidying stray spaces), the next save compared with the last saved row, typing clears the confirmation, a double submit ignored, a failed save keeps the input and can be retried; a year with no row says so, creates it, then updates it; a create that hits the year's unique key says to reload; the Theme panel in `renderAdmin` instead of its placeholder; the sidebar shows what was saved on its next load, and the sidebar already showing is left alone.
+- [x] Added (SQL): the admin's load (`current_event_year()`, then the row); a save of one field leaves the others; the description can be cleared; members' sidebars and `get_public_event_info()` read what was saved; a member, a deactivated admin and anon can't save, create or upsert; blank, 101-character and 101-emoji titles, a 1,001-character description and a null date are refused, while 100 emoji and 1,000 emoji fit; the admin can't change `year`, set `updated_at` or delete; PostgREST's upsert form is refused even for the admin, and creating an existing year hits the unique key (23505); on a fresh install the admin creates the calendar year's row and members read it.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_025_admin_theme.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Constraint migration (if not in 002)
-- [ ] Theme panel UI
+- [x] Write tests
+- [x] Constraint migration (if not in 002): not needed; 001 and 002 already have everything
+- [x] Theme panel UI
+- [x] Run `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev (Boss)
 
 ### Notes
 - Depends on: 013, 020.
 
 - DB checks already enforce title 1–100 characters (not blank) and description ≤1000 (ISSUE-002). The form's constants must match.
 - From ISSUE-003: the admin updates `event_date`, `theme_title` and `theme_desc` directly. `year` can't be changed, and settings can't be deleted.
+- **As built (2026-12-06), ADR-038:**
+  - `public/js/admin-theme.js` exports `renderThemePanel`, `validateThemeSettings`, `buildThemeUpdate`, `loadThemeSettings`, `saveThemeSettings`, `createThemeSettings`, `MAX_THEME_TITLE_LENGTH`, `MAX_THEME_DESC_LENGTH`, `THEME_COLUMNS` and `THEME_MESSAGE`. `admin.js` changed only by importing `renderThemePanel` into the `theme` entry of `ADMIN_PANELS`.
+  - **Loading:** `rpc('current_event_year')`, then `event_settings` → `id,year,event_date,theme_title,theme_desc,updated_at`, `year=eq.<year>`, `maybeSingle()`. The intro names the year.
+  - **Saving:** the year has a row → `update(<changed fields>).eq('year', year).select(…).maybeSingle()`; it has none → `insert({ year, event_date, theme_title, theme_desc }).select(…).maybeSingle()`. No row back is a failure. Nothing changed sends nothing. A create that hits the year's unique key (23505) says "just set up somewhere else, reload".
+  - **Rules:** the date is required and must pass `formatEventDate` (so the sidebar can always show it); the title is required, ≤100 characters; the description is optional, ≤1,000; all trimmed and counted by code point. Reuses `fieldError` and `showFieldErrors` from `registration.js`.
+  - **Feedback** (`role="status"`): "Saved. Your sidebar shows it now; everyone else sees it the next time they open or reload the site." After a save or create, the panel swaps the sidebar beside it for a new `renderSidebar()` (found by `SIDEBAR_ID`, now exported from `sidebar.js`), so the admin sees the change at once; other people's sidebars catch up on their next load (A9).
+  - **Decisions beyond the issue text:** "upsert" is an update or a create (the grants refuse PostgREST's upsert); the admin's own sidebar is redrawn after a save (first built without this; changed after the Boss's dev test, below); no rule ties the date to the event year; the panel has its own module, `admin-theme.js`, rather than growing the shell.
+  - No migration and no change to the sidebar.
+- Results:
+  - `tests/run.sh`: PASS 493/493 (44 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. `tests/db/run_local.sh`: PASS 7/7 SQL files, `test_025_event_settings.sql` included.
+  - 18 deliberate breaks to `admin-theme.js` and `admin.js` (title limit 101, UTF-16 counting, no date check, no trimming, every field sent, extra keys copied into the update, no row back taken as success, no year filter, the year not asked for, extra keys in the insert, the baseline not moved, no double-press guard, no "reload" on a conflicting create, stray spaces not tidied, the placeholder left in `admin.js`, the sidebar redrawn on save, the "nothing set yet" notice left after creating, a form drawn after a failed load): all 18 caught. 6 deliberate breaks to the migrations (`year` or `updated_at` updatable, members allowed to update or create, a title limit of 101, no `updated_at` trigger): all 6 caught by `test_025_event_settings.sql`.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: the prefilled form, field errors, "Saved.", "Nothing to save" and a year with nothing set yet. Not yet checked signed in on dev.
+- **First dev test (the Boss, 2026-12-06):** everything passed except one thing. A saved date didn't show on Home until a reload, because the member layout keeps one sidebar per page load and the panel left it alone (A9, as first built). SPEC § Theme Management says "immediately", so the panel now redraws the sidebar beside it after a save or create. `sidebar.js` exports `SIDEBAR_ID` for that.
+  - Tests: the old "saving leaves the sidebar alone" test became four: a save redraws the sidebar in place with the new date and title, and the confirmation stays; a create redraws it too; a failed save or "Nothing to save" leaves it alone; with no sidebar on the page, saving still works. The two redraw tests failed before the change.
+  - `tests/run.sh`: PASS 496/496 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. Deliberate breaks: no redraw (2 tests fail), and a redraw on a failed save (1 test fails); both caught.
+  - The manual checklist's steps 2 and 4 now expect the sidebar to change at once, and step 4 checks Home without a reload, which is what failed.
 
 ---
 
@@ -1553,6 +1588,7 @@ The admin can delete any message, from the board or from the admin panel.
 ### Notes
 - Depends on: 016, 018, 020.
 - From ISSUE-016 (ADR-033): on the board, add the delete control inside `renderMessage()`'s `.board-body` when `account.profile.role` is `admin`; `renderBoard` has `account`, so pass the role down. Each message is an `li.board-message[data-message-id]`; after a delete, remove it. If it was the last one, the board shows nothing rather than "No messages yet" until the next load, which is fine.
+- From ISSUE-017 (ADR-036): each message now has a `.board-actions` row after its text, holding the meeple. Add the delete button to `messageControls(message)` in `renderBoard()` (it returns that row's controls; `renderMessage(doc, message, now, controls)` places them), only when `account.profile.role` is `admin`. The row wraps, so a second control fits on a phone. A message's likes go with it (`ON DELETE CASCADE`), so the delete needs nothing extra for them.
 
 ---
 
@@ -1636,6 +1672,7 @@ One admin action that archives the past year and resets the site for the next ev
 - From ISSUE-003: the admin can insert the new year's `event_settings` row and clear profiles directly, but those are separate requests that can half-fail. Prefer one `SECURITY DEFINER`, admin-checked RPC that does it all in one transaction.
 - From ISSUE-004: old flag files stay in each member's folder after the reset. The folder policies still let that member, or the admin, delete them, so the archive of flag files is best-effort, not protected. ISSUE-015's "delete the previous file" step won't touch them, because `flag_url` is null after the reset.
 - From ISSUE-005: after Start New Year runs on dev, there's a 2026 event, so `db/seed/002_test_data_2025.sql` refuses to run again (ADR-019). Getting dev back to the 2025 test state would need a reset script, which hasn't been built.
+- From ISSUE-025 (ADR-038): the new year's date, title and description follow the Theme panel's rules. Reuse `validateThemeSettings` and `MAX_THEME_TITLE_LENGTH`/`MAX_THEME_DESC_LENGTH` from `admin-theme.js` for them. After the reset, the Theme panel edits the new year's row, because it asks `current_event_year()` each time it opens; call `retry()` so the sidebar shows the new year too.
 
 ---
 
@@ -1689,6 +1726,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   - a failed sign-in from the URL is a `role="alert"` paragraph present on first render;
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
+- From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
 ---
 
 ## [ISSUE-030] Production deployment

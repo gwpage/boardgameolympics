@@ -1,13 +1,14 @@
 /**
  * messages.js: the message board on the dashboard (ISSUE-016, ADR-033;
- * SPEC § Message Board). Meeple likes are added in ISSUE-017 and the admin's
- * delete control in ISSUE-026.
+ * SPEC § Message Board). Meeple likes are meeples.js's (ISSUE-017, ADR-036);
+ * the admin's delete control is added in ISSUE-026.
  *
  * WHAT IT SHOWS
  *   A box to write a message, with a live character counter and a Post
  *   button, above this year's messages, newest first. Each message shows the
  *   author's flag (or the default avatar), their name, how long ago it was
  *   posted (the full date on hover) and the text, with its line breaks.
+ *   Under the text is a row of controls (.board-actions): the meeple button.
  *
  * THE 1,000-CHARACTER LIMIT
  *   Postgres checks it with char_length, which counts characters (code
@@ -26,7 +27,9 @@
  *   comes from current_event_year(), the same function the column default and
  *   the policies use, asked once per visit to the page. The author is null
  *   when the viewer can't see their profile: they were removed, and are shown
- *   as "Former member" with the default avatar.
+ *   as "Former member" with the default avatar. Each message also brings its
+ *   likes (meeples.js's LIKES_COLUMNS), so the meeples need no request of
+ *   their own.
  *
  * POSTING
  *   The insert sends only user_id (the member's own profile id) and the text:
@@ -48,6 +51,13 @@
  *   section, passing the view context. The context's onLeave() stops the
  *   scroller when the member leaves the page. Text goes in as text nodes,
  *   never as HTML (util.js's createElement).
+ *
+ * ADDING A CONTROL TO EVERY MESSAGE (ISSUE-026's delete, say)
+ *   messageControls() in renderBoard() makes each message's controls, and
+ *   renderMessage() puts them in its .board-actions row, after the text. Add
+ *   the new control to that list, and any columns it needs to
+ *   MESSAGE_COLUMNS. A control keeps itself up to date: the board never
+ *   redraws a message once it's shown.
  */
 
 import {
@@ -59,6 +69,7 @@ import {
   formatRelativeTime,
 } from './util.js';
 import { FORMER_MEMBER } from './feed.js';
+import { LIKES_COLUMNS, renderMeeple } from './meeples.js';
 
 /** The most characters a message may have: messages_text_check in 001_schema.sql. */
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -79,8 +90,12 @@ export const BOARD_TEXT = Object.freeze({
 });
 
 const MESSAGES_TABLE = 'messages';
-/** The board's columns. The insert asks for the same ones back, so a new message renders like the rest. */
-const MESSAGE_COLUMNS = 'id,text,created_at,author:users(id,name,flag_url)';
+/**
+ * The board's columns: the message, its author, and its likes with each
+ * liker's name (ISSUE-017). The insert asks for the same ones back, so a new
+ * message renders like the rest.
+ */
+const MESSAGE_COLUMNS = `id,text,created_at,author:users(id,name,flag_url),${LIKES_COLUMNS}`;
 const CURRENT_YEAR_RPC = 'current_event_year';
 
 /** createInfiniteScroll's state once the list has ended (util.js's STATE.DONE). */
@@ -123,10 +138,14 @@ export function validateMessage(text) {
  * @param {{id: string, text: string, created_at: string, author: {name: string, flag_url: string|null}|null}} message
  *   A row as the board's query returns it.
  * @param {Date} [now]  For "5 minutes ago". Tests pass a fixed one.
+ * @param {Element[]} [controls]  Go in a .board-actions row after the text:
+ *   the meeple (ISSUE-017) and, later, the admin's delete (ISSUE-026). With
+ *   none, there's no row.
  * @returns {HTMLLIElement}
  */
-export function renderMessage(doc, message, now = new Date()) {
+export function renderMessage(doc, message, now = new Date(), controls = []) {
   const { author } = message;
+  const actions = controls.length > 0 ? [create(doc, 'div', { class: 'board-actions' }, ...controls)] : [];
   return create(
     doc,
     'li',
@@ -156,7 +175,8 @@ export function renderMessage(doc, message, now = new Date()) {
         )
       ),
       // Line breaks are kept by CSS (white-space: pre-wrap on .board-text), not by markup.
-      create(doc, 'p', { class: 'board-text' }, message.text)
+      create(doc, 'p', { class: 'board-text' }, message.text),
+      ...actions
     )
   );
 }
@@ -167,7 +187,7 @@ export function renderMessage(doc, message, now = new Date()) {
  * @param {object} context  From app.js's view context.
  * @param {Document} context.doc
  * @param {object} context.client  The Supabase client, signed in as a member.
- * @param {{profile: {id: string}}} context.account  Posts go out as account.profile.id.
+ * @param {{profile: {id: string, name: string}}} context.account  Posts and meeples go out as account.profile.id.
  * @param {(callback: () => void) => void} context.onLeave  Stops the scroller when the page goes.
  * @param {object} [options]
  * @param {Function} [options.createObserver]  Passed to createInfiniteScroll; tests pass a fake.
@@ -179,6 +199,10 @@ export function renderBoard({ doc, client, account, onLeave }, { createObserver 
   // Ids already on the page. See POSTING in the header.
   const shown = new Set();
   let year = null;
+
+  /** Each message's controls, under its text. See ADDING A CONTROL in the header. */
+  const messageControls = (message) => [renderMeeple(doc, { client, message, viewer: account.profile })];
+  const renderOne = (message) => renderMessage(doc, message, new Date(), messageControls(message));
 
   const scroller = createInfiniteScroll({
     sentinel,
@@ -197,7 +221,7 @@ export function renderBoard({ doc, client, account, onLeave }, { createObserver 
     renderBatch(messages) {
       const fresh = messages.filter((message) => !shown.has(message.id));
       // Built in full first, so a bad message can't leave half a batch on the page.
-      list.append(...fresh.map((message) => renderMessage(doc, message)));
+      list.append(...fresh.map(renderOne));
       fresh.forEach((message) => shown.add(message.id));
     },
   });
@@ -210,7 +234,7 @@ export function renderBoard({ doc, client, account, onLeave }, { createObserver 
       // The list had ended, perhaps with "No messages yet", which is no longer true.
       sentinel.replaceChildren();
     }
-    list.prepend(renderMessage(doc, message));
+    list.prepend(renderOne(message));
     shown.add(message.id);
   };
 
