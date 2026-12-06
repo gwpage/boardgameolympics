@@ -139,6 +139,14 @@ function plain(text) {
   return text.replace(/\u00a0/g, ' ');
 }
 
+/**
+ * Whether wording states a limit in pixels: the old "1024", or any
+ * "width × height". Saying a flag may be any size in pixels is fine.
+ */
+function mentionsPixelLimit(text) {
+  return /1024/.test(text) || /\d\s*×\s*\d/.test(plain(text));
+}
+
 /** A promise you settle by hand, to hold an upload open. */
 function deferred() {
   let resolve;
@@ -771,7 +779,7 @@ describe('flags: the upload component', () => {
     assert(input.hidden, 'the file input is hidden; the button stands in for it');
     assert(hint.textContent.includes('JPEG') && hint.textContent.includes('PNG'), 'the hint names the types');
     assert(plain(hint.textContent).includes('up to 2 MB'), 'and the size limit');
-    assert(!/1024|pixel/i.test(hint.textContent), `and no pixel limit, since ISSUE-036: ${hint.textContent}`);
+    assert(!mentionsPixelLimit(hint.textContent), `and no pixel limit, since ISSUE-036: ${hint.textContent}`);
     assert(!/\d [M×]|× \d/.test(hint.textContent), 'numbers stay with their units on a narrow screen (no-break spaces)');
     assert((choose.getAttribute('aria-describedby') ?? '').split(' ').includes(hint.id), 'the hint describes the button');
     assertEqual(root.getAttribute('role'), 'group', 'one labelled group');
@@ -866,7 +874,7 @@ describe('flags: the upload component', () => {
       ...Object.values(FLAG_MESSAGE).map((message) => (typeof message === 'function' ? message(TWO_MB + 1) : message)),
     ];
     for (const text of wording) {
-      assert(!/1024|pixel/i.test(text), text);
+      assert(!mentionsPixelLimit(text), text);
     }
   });
 
