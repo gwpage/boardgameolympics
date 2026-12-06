@@ -1941,7 +1941,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Blocked (waiting on ISSUE-012's PR: both change how `app.js` loads the membership)
+- **Status:** Open. ISSUE-012's PR #24 has merged, so no code blocks it. Its first task, the SPEC § Design Principles amendment and ADR-026, needs the Boss's approval before any code. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** —
