@@ -759,7 +759,7 @@ describe('meeples: the look', () => {
     });
   }
 
-  it('not by colour alone: a given meeple also has an outline and a bold count (WCAG 1.4.1)', async () => {
+  it('not by hue alone: a given meeple\'s outline changes too, and its count goes bold (WCAG 1.4.1)', async () => {
     await inFrame({ likes: [SAM] }, async (doc, { button, count }) => {
       const style = () => doc.defaultView.getComputedStyle(button);
       const weight = () => Number(doc.defaultView.getComputedStyle(count).fontWeight);
