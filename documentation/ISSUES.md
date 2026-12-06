@@ -1314,7 +1314,7 @@ An admin-only area with one panel per admin capability. Later issues fill in eac
 ## [ISSUE-021] Admin — invite links, invitation list, revocation
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: apply `db/migrations/006_invitation_revocation.sql` to dev, run `tests/db/test_021_invitations.sql` there, and run `tests/manual/test_021_invitations.md`)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss applied `db/migrations/006_invitation_revocation.sql` to dev, ran `tests/db/test_021_invitations.sql` and `tests/db/test_003_rls.sql` there, and ran `tests/manual/test_021_invitations.md`; all passed)
 - **Branch:** `issue/021-admin-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management
 - **PR:** #31
@@ -1340,13 +1340,13 @@ Generate shareable invite links, list all invitations, revoke unused ones, and s
 - [x] JS: Copy uses the Clipboard API, with a select-text fallback.
 - [x] Added (SQL): the trigger's function isn't `SECURITY DEFINER`, has an empty `search_path` and can't be called directly; the admin reads every column the panel shows, token included, and nobody else sees any; a revoked link with uses left lets nobody in; the table owner can still revoke an accepted invitation (ISSUE-024's removal); `admin_list_users()` gives the panel's guest columns to the admin only.
 - [x] Added (JS): what each database call sends (only `type` and `max_uses`; only `status`; named columns) and how failures come back; the panel's loading, empty and failed states with Try again; a new link copied straight away and put at the top; the Safari fallback; field errors; one insert on a double press; revoke asks first, and "no" sends nothing; 55000 reloads the list; other failures leave Revoke to press again; non-responders with the count and the "hasn't sent the form" mark; database text never becomes markup; late answers after leaving are ignored; the panel's place in `admin.js`; the ISSUE-023 slot; with the real stylesheet, nothing wider than a 360 px phone, 44 px buttons, Copy link and Revoke side by side, a table with headings on a wide screen and short words never broken.
-- [ ] Manual (Boss, on dev): `tests/manual/test_021_invitations.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_021_invitations.md`.
 
 ### Tasks
 - [x] Write SQL and JS tests
 - [x] Invitation RPCs (migration) *(migration `006_invitation_revocation.sql`: a trigger, no RPC; ADR-037)*
 - [x] Invitations panel UI
-- [ ] Apply `006_invitation_revocation.sql` to dev, run `test_021_invitations.sql` there, and run the manual checklist (Boss)
+- [x] Apply `006_invitation_revocation.sql` to dev, run `test_021_invitations.sql` there, and run the manual checklist (Boss)
 
 ### Notes
 - Depends on: 020.
