@@ -1085,7 +1085,7 @@ Post and read plain-text messages, newest first, with infinite scroll.
 ## [ISSUE-017] Meeple likes
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_017_meeples.md` on dev; no migration needed)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_017_meeples.md` on dev; no migration needed)
 - **Branch:** `issue/017-meeple-likes`
 - **Spec Reference:** SPEC.md § Message Board (Meeple likes); COLORS.md (meeple tokens)
 - **PR:** #30
@@ -1108,13 +1108,13 @@ A meeple "like" toggle on each message, with a count and a list of who liked it.
 - [x] The likers list shows names. With zero likes it shows an empty-state prompt.
 - [x] `aria-pressed` reflects the state.
 - [x] Added: `toggleLike` never changes the list it's given; names in alphabetical order (any case, accents), "You" first, removed members as "1 former member" / "N former members"; names shown as text; the button is `type="button"`, its label has the count (0 too), the likers are a `role="tooltip"` it points to with `aria-describedby`, each with its own id; the icon is an inline `<svg>` using `meeple.svg#meeple`, whose shape is painted with `currentColor`; "1,234"; the insert sends only `message_id` and `user_id`, the delete is filtered on the message and the viewer; a failed take-back rolls back too, and the next press clears the error; 23505 counts as saved; Supabase's error is logged; a double-click gives one meeple; the button stays enabled (and focused) while saving; a tap opens the likers, a tap inside keeps them, a tap elsewhere closes them, a mouse click or key press doesn't hold them open, Escape hides them until the pointer or focus leaves; on the board: the likes are in the list's and the insert's columns, every message's meeple is in `.board-actions` right after the text, pressed where the like is the member's, a click likes that message only with no reload, a new post gets a meeple at 0 that can be liked, and through `startApp` the meeples use `account.profile.id`; with the real stylesheet in both themes: `--meeple-inactive` then `--meeple-active`, an outline change and a bold count (not hue alone), a 44px target, the likers hidden until focus or a tap and hidden again by Escape, a long list within a 360 px screen, above the button, moving nothing, and a failed save's message styled as an error that fits.
-- [ ] Manual (Boss, on dev): `tests/manual/test_017_meeples.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_017_meeples.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] Like toggle, likers popover, styles
 - [x] README § Meeples, ADR-036, manual checklist
-- [ ] Run `tests/manual/test_017_meeples.md` on dev (Boss)
+- [x] Run `tests/manual/test_017_meeples.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016.
