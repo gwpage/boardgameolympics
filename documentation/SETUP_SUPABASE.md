@@ -182,7 +182,7 @@ To check it works: follow the manual sign-in checklist (`tests/manual/test_011_s
 What it sets up ([ADR-018](./DECISIONS.md)):
 
 - A **public** bucket named `flags`. Anyone can load a flag image from its URL, signed in or not.
-- Uploads are limited to **2 MB** (2,097,152 bytes) and to **JPEG or PNG**. The Storage API refuses anything else. The 1024 × 1024 px limit is checked by the upload form (ISSUE-015), because a bucket can't check it.
+- Uploads are limited to **2 MB** (2,097,152 bytes) and to **JPEG or PNG**. The Storage API refuses anything else. There's no limit in pixels: a flag can be any width and height (ISSUE-036; the 1024 × 1024 px limit the upload form used to check is gone). The upload form also checks that the file's bytes really are a JPEG or PNG and that the browser can decode it, because a bucket can't check either.
 - Each member has a folder named after their profile id: `flags/{member id}/{timestamp}.png`.
 
 | Who | Can do in `flags` |

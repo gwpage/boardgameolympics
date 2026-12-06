@@ -38,9 +38,11 @@
 -- LIMITS (enforced by the Storage API on every upload)
 --   file_size_limit     2 MB (2,097,152 bytes), per file
 --   allowed_mime_types  image/jpeg, image/png
---   The bucket can't check the 1024 × 1024 px limit; the upload form does
---   (ISSUE-015). The project-wide upload limit (Storage settings, 50 MB on the
---   free plan) is far above 2 MB, so it never gets in the way.
+--   There's no limit in pixels: a flag can be any width and height
+--   (ISSUE-036 dropped the 1024 × 1024 px limit the upload form used to check;
+--   this comment changed, the SQL didn't). The project-wide upload limit
+--   (Storage settings, 50 MB on the free plan) is far above 2 MB, so it never
+--   gets in the way.
 --
 -- PRIVILEGES
 --   Supabase owns the storage schema and grants the API roles ALL on
