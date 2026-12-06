@@ -16,7 +16,9 @@
  *     revokeInvitation and loadGuests send, and how failures come back.
  *  7. The panel: making a link (copied straight away), the list with Copy
  *     link and Revoke, revoking (confirmed, refused when used up), the
- *     non-responders, the place left for ISSUE-023, loading and failures.
+ *     non-responders, where ISSUE-023's email form sits, loading and
+ *     failures. The email form itself, and Send again, are
+ *     test_023_email_invites.js.
  *  8. In admin.js, and the layout with the real stylesheet on a phone.
  *
  * Nothing touches the network: the Supabase client, the clipboard and the
@@ -683,12 +685,12 @@ describe('admin invitations: the list', () => {
     assert(panel.querySelector('.invitations-table thead th[scope="col"]'), 'column headers');
   });
 
-  it('pending links have Copy link and Revoke; pending email invitations only Revoke; the rest nothing', async () => {
+  it('pending links have Copy link and Revoke; pending email invitations Send again (ISSUE-023) and Revoke; the rest nothing', async () => {
     const { panel } = await renderLoaded();
     const byId = Object.fromEntries(tableRows(panel).map((row) => [row.id, row.buttons]));
     assertEqual(byId[PENDING_LINK.id], [INVITATIONS_TEXT.COPY, INVITATIONS_TEXT.REVOKE]);
     assertEqual(byId[PART_USED_LINK.id], [INVITATIONS_TEXT.COPY, INVITATIONS_TEXT.REVOKE]);
-    assertEqual(byId[PENDING_EMAIL.id], [INVITATIONS_TEXT.REVOKE]);
+    assertEqual(byId[PENDING_EMAIL.id], [INVITATIONS_TEXT.SEND_AGAIN, INVITATIONS_TEXT.REVOKE]);
     assertEqual(byId[ACCEPTED_EMAIL.id], []);
     assertEqual(byId[REVOKED_LINK.id], []);
   });
@@ -984,8 +986,9 @@ describe('admin invitations: the panel', () => {
       [...panel.querySelectorAll('section h3')].map((heading) => heading.textContent),
       [INVITATIONS_TEXT.LINK_HEADING, INVITATIONS_TEXT.EMAIL_HEADING, INVITATIONS_TEXT.LIST_HEADING, INVITATIONS_TEXT.NON_RESPONDERS_HEADING]
     );
-    const slot = panel.querySelector('[data-slot="email-invitations"]');
-    assert(/^\[Placeholder: .+, built in ISSUE-023\]$/.test(slot.querySelector('.placeholder')?.textContent ?? ''), 'marked for ISSUE-023');
+    const email = panel.querySelector('.invitations-email');
+    assert(email.querySelector('.invitations-email-form'), "ISSUE-023's form, second");
+    assertEqual(email.querySelector('.placeholder'), null, 'no placeholder left');
   });
 
   it("uses the site's address from the view context for links", async () => {
