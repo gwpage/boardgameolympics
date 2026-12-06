@@ -1459,7 +1459,7 @@ Invite one or more people by email.
 - **Status:** Complete (pending dev acceptance: apply `007_admin_users.sql`, run `tests/db/test_024_admin_users.sql` and `tests/manual/test_024_admin_users.md` on dev)
 - **Branch:** `issue/024-admin-users`
 - **Spec Reference:** SPEC.md § User Management, § RSVP Flow (admin changes RSVP)
-- **PR:** —
+- **PR:** #33
 
 ### Description
 View, edit, register on behalf of, and remove users.
