@@ -2136,7 +2136,7 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 ## [ISSUE-036] Flags: any pixel size (keep the 2 MB limit)
 
 - **Type:** Enhancement
-- **Status:** Open
+- **Status:** In Progress — dev acceptance pending: the Boss runs `tests/manual/test_015_flag_upload.md` on dev, the whole checklist (steps 1, 8 and 14–16 are new or changed; step 16 ideally on a real phone). No migration.
 - **Branch:** `issue/036-flag-any-pixel-size`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image)
 - **PR:** —
@@ -2145,29 +2145,34 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag can be **any pixel size**. Only the **2 MB** file-size limit stays, along with JPEG or PNG. The 1024 × 1024 px limit turned away ordinary phone photos and large flag images, and it bought little: 2 MB already caps storage and download size, and the site always shows flags small, cropped to a circle by CSS.
 
 ### Acceptance Criteria
-- [ ] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
-- [ ] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today).
-- [ ] Still refused before anything is sent:
+- [x] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
+- [x] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today). (Automated, against a fake client; through the real Storage API in manual steps 14–16.)
+- [x] Still refused before anything is sent:
   - the wrong type;
   - contents that don't match the type;
   - more than 2,097,152 bytes;
   - a file the browser can't decode as a picture.
-- [ ] The hint and messages no longer mention 1024 × 1024.
-- [ ] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
+- [x] The hint and messages no longer mention 1024 × 1024.
+- [x] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
 
 ### Tests
 - **Test file(s):** `tests/js/test_015_flag_upload.js` (updated), `tests/manual/test_015_flag_upload.md` (updated)
-- [ ] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
-- [ ] 2,097,152 bytes still passes; one byte more still fails with the size message.
-- [ ] A file with a PNG signature that won't decode is still refused as unreadable.
-- [ ] The hint says 2 MB and doesn't mention 1024.
-- [ ] Manual: on dev, a large phone photo (under 2 MB) uploads and shows as the avatar.
+- [x] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
+- [x] 2,097,152 bytes still passes; one byte more still fails with the size message.
+- [x] A file with a PNG signature that won't decode is still refused as unreadable.
+- [x] The hint says 2 MB and doesn't mention 1024.
+- [x] Added:
+  - `validateFlagDimensions`: 10 × 1025, 4000 × 3000, 8064 × 6048 and 20000 × 1 pass; a size that isn't a decoded picture's (0, negative, fractional, NaN, strings, missing) is refused as unreadable, which nothing tested before;
+  - `checkFlagFile`: real PNGs of 1024 × 1024, 1025 × 10, 10 × 1025 and 3000 × 2000, and a real 4000 × 3000 JPEG (decoded at full size), pass; each test picture is checked to be under 2 MB, so only its pixels are on trial; a real PNG and a real JPEG cut in half are refused as unreadable, the PNG with its header (and so its 600 × 400 size) still intact;
+  - the flow and the component: a 3000 × 2000 picture uploads and is sent as chosen, not shrunk; a 1025 × 10 picture is saved through the component; a refused file is now shown with a cut-short PNG; no text in `FLAG_TEXT` or `FLAG_MESSAGE` states a pixel limit ("1024" or any "width × height").
+- [ ] Manual (Boss, on dev): on dev, a large phone photo (under 2 MB) uploads and shows as the avatar. `tests/manual/test_015_flag_upload.md`, steps 15 (on the Mac) and 16 (on a real phone).
 
 ### Tasks
-- [ ] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
-- [ ] Update the tests first: the pixel-limit tests become "any size passes"
-- [ ] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
-- [ ] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+- [x] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
+- [x] Update the tests first: the pixel-limit tests become "any size passes"
+- [x] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
+- [x] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+- [ ] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015.
@@ -2176,6 +2181,16 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 - The bucket's own limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged, so **no migration**.
 - ISSUE-024's admin editor reuses the upload component, so it picks this up with no extra work.
 - Avatars use `object-fit: cover`, so a wide flag (most are 3:2) shows its middle in the circle, as it does today.
+- **Memory on phones, decided:** keep decoding the whole picture with `createImageBitmap`; don't read the size from the header. With no pixel limit the size no longer matters, only whether the file decodes, and a header can't tell that: a file cut short keeps its header and decodes to nothing (Chrome rejects a PNG or JPEG cut in half, and a PNG missing only its last 12-byte IEND chunk). So a header reader would come on top of the decode, not instead of it. Decoding takes width × height × 4 bytes for a moment (about 48 MB for 12 megapixels, 96 MB for 24), freed at once by `bitmap.close()`, and every page that shows the flag decodes the same file anyway. If a real phone can't cope, the fix is a new issue that shrinks pictures in the browser before upload, which would spare every viewer too. Recorded in ADR-035's amendment and in `readImageSize`'s comment. Step 16 of the manual checklist is the real-phone check.
+- As built (ADR-035, amended 2026-12-06):
+  - `documentation/SPEC.md` § Optional Fields: JPEG or PNG, at most 2 MB, no pixel limit, with the Boss's decision and its date.
+  - `public/js/flags.js`: `MAX_FLAG_SIZE_PX`, `FLAG_MESSAGE.TOO_MANY_PIXELS`, `formatPixels` and the pixel text are gone. `validateFlagDimensions` only requires a decoded size of whole pixels, at least 1 × 1. The hint is now "… JPEG or PNG, up to 2 MB." The header comment, `readImageSize`'s comment (the memory decision) and the other comments say why. Exports otherwise unchanged; nothing else imported the removed ones.
+  - `public/js/admin-users.js`: comment only. Its hint is flags.js's with the opening swapped, so it followed with no code change.
+  - `db/migrations/003_storage.sql`: comment only (it said the form checks 1024 × 1024). The SQL is unchanged, so nothing to apply. Production doesn't exist yet (ISSUE-030), so this edits no migration production has run.
+  - Docs: ADR-035 amended in place (two inline notes and a dated amendment at the end); README § Flag upload (limits, and a Memory note); SETUP_SUPABASE.md § Step 5; `tests/manual/test_015_flag_upload.md` (new pictures `wide.png`, `cut-short.png` and `phone-photo.jpg`; steps 1 and 8 changed; steps 14–16 new).
+- Results:
+  - `tests/run.sh`: PASS 730/730 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12 (the updated tests failed for the right reason first: 7 of 730, each the 1024 px cap). `tests/db/run_local.sh`: PASS 10/10 (only a comment changed in SQL; run to be sure it still applies twice).
+  - 7 deliberate breaks to `flags.js`, one at a time, all caught: a 1024 px cap brought back; a 10-megapixel cap; the decode check removed; the 1 × 1 guard removed; the size limit one byte looser; the PNG size read from its header instead of decoding; a pixel limit put back in the hint.
 
 ---
 
