@@ -1085,7 +1085,7 @@ Post and read plain-text messages, newest first, with infinite scroll.
 ## [ISSUE-017] Meeple likes
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_017_meeples.md` on dev; no migration needed)
 - **Branch:** `issue/017-meeple-likes`
 - **Spec Reference:** SPEC.md § Message Board (Meeple likes); COLORS.md (meeple tokens)
 - **PR:** —
@@ -1094,28 +1094,43 @@ Post and read plain-text messages, newest first, with infinite scroll.
 A meeple "like" toggle on each message, with a count and a list of who liked it.
 
 ### Acceptance Criteria
-- [ ] Each message has a meeple button with a count. It's gray when inactive and orange when the current user has liked it, using CSS tokens and the SVG's `currentColor`.
-- [ ] Clicking toggles the like optimistically. On failure it rolls back and shows a message.
-- [ ] Hover, tap, or focus shows the names of everyone who liked it.
-- [ ] Rapid double-clicks never double-insert.
-- [ ] Accessible: a real `<button>`, `aria-pressed`, and an `aria-label` that includes the count.
+- [x] Each message has a meeple button with a count. It's gray when inactive and orange when the current user has liked it, using CSS tokens and the SVG's `currentColor`.
+- [x] Clicking toggles the like optimistically. On failure it rolls back and shows a message.
+- [x] Hover, tap, or focus shows the names of everyone who liked it.
+- [x] Rapid double-clicks never double-insert.
+- [x] Accessible: a real `<button>`, `aria-pressed`, and an `aria-label` that includes the count.
 
 ### Tests
-- **Test file(s):** `tests/js/test_017_meeples.js`
-- [ ] `toggleLike` adds or removes the current user and updates the count.
-- [ ] Failure rolls the state back.
-- [ ] A rapid double toggle sends one request at a time.
-- [ ] The likers list shows names. With zero likes it shows an empty-state prompt.
-- [ ] `aria-pressed` reflects the state.
+- **Test file(s):** `tests/js/test_017_meeples.js`, `tests/manual/test_017_meeples.md`; `tests/js/test_016_messages.js` updated (the column list, and the fake's new post comes back with `likes: []`); the database side is already in `tests/db/test_002_schema.sql` and `test_003_rls.sql`
+- [x] `toggleLike` adds or removes the current user and updates the count.
+- [x] Failure rolls the state back.
+- [x] A rapid double toggle sends one request at a time.
+- [x] The likers list shows names. With zero likes it shows an empty-state prompt.
+- [x] `aria-pressed` reflects the state.
+- [x] Added: `toggleLike` never changes the list it's given; names in alphabetical order (any case, accents), "You" first, removed members as "1 former member" / "N former members"; names shown as text; the button is `type="button"`, its label has the count (0 too), the likers are a `role="tooltip"` it points to with `aria-describedby`, each with its own id; the icon is an inline `<svg>` using `meeple.svg#meeple`, whose shape is painted with `currentColor`; "1,234"; the insert sends only `message_id` and `user_id`, the delete is filtered on the message and the viewer; a failed take-back rolls back too, and the next press clears the error; 23505 counts as saved; Supabase's error is logged; a double-click gives one meeple; the button stays enabled (and focused) while saving; a tap opens the likers, a tap inside keeps them, a tap elsewhere closes them, a mouse click or key press doesn't hold them open, Escape hides them until the pointer or focus leaves; on the board: the likes are in the list's and the insert's columns, every message's meeple is in `.board-actions` right after the text, pressed where the like is the member's, a click likes that message only with no reload, a new post gets a meeple at 0 that can be liked, and through `startApp` the meeples use `account.profile.id`; with the real stylesheet in both themes: `--meeple-inactive` then `--meeple-active`, an outline change and a bold count (not hue alone), a 44px target, the likers hidden until focus or a tap and hidden again by Escape, a long list within a 360 px screen, above the button, moving nothing, and a failed save's message styled as an error that fits.
+- [ ] Manual (Boss, on dev): `tests/manual/test_017_meeples.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Like toggle, likers popover, styles
+- [x] Write tests
+- [x] Like toggle, likers popover, styles
+- [x] README § Meeples, ADR-036, manual checklist
+- [ ] Run `tests/manual/test_017_meeples.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016.
 - From ISSUE-003: inserts send only `message_id` and `user_id`. Likes are readable and addable only on current-year messages. Counts include likes from removed users, whose names aren't readable, so "who liked it" should list the names it can see plus e.g. "+1 former member".
 - From ISSUE-016 (ADR-033): put the meeple button inside `renderMessage()`'s `.board-body`, after `.board-text`; each message is an `li.board-message[data-message-id]`. Add the likes to `MESSAGE_COLUMNS` in `messages.js` (for example `likes:message_likes(user_id,liker:users(name))`). The list and the post's insert share that column list, so a new post comes back with `likes: []` and renders the same way. The board only re-renders on load, so a toggle updates its button in place. `renderBoard` has `account`, so `account.profile.id` says which likes are the viewer's.
+- As built (ADR-036):
+  - `public/js/meeples.js` exports `renderMeeple(doc, { client, message, viewer })`, `toggleLike`, `summarizeLikes`, `likersText`, `LIKES_COLUMNS` and `MEEPLE_TEXT`. Its own file, as with `util.js`, so `messages.js` stays about posting and reading.
+  - `messages.js`: `MESSAGE_COLUMNS` ends with `likes:message_likes(user_id,liker:users(name))`, so the likes come with each page and with a new post (`likes: []`); there are no requests per message. `renderMessage(doc, message, now, controls)` puts `controls` in a `.board-actions` row after `.board-text`; `renderBoard()`'s `messageControls(message)` makes them. Called with no controls, as test_016 does, there's no row.
+  - Saving: an insert of `{ message_id, user_id }`, or a delete filtered on `message_id` and `user_id`. Optimistic, rolled back on failure with "Couldn't give your meeple…" or "Couldn't take back your meeple…" beside the button (`role="alert"`, `.login-feedback`'s error bar) and the error in the console. Presses while a save is on its way are ignored (`aria-busy`, not `disabled`), so a double-click gives one meeple. 23505 (already liked) counts as saved. No migration: 001 and 002 already allow all of it.
+  - Who gave meeples: "You" first, then visible names alphabetically, then "N former member(s)", as an English list ("You, Priya, and Sam"), or "No meeples yet. Be the first!". It's a `role="tooltip"` tied to the button by `aria-describedby`, shown on hover (`hover: hover` devices), `:focus-visible`, and after a tap (`data-open`, until a tap elsewhere); Escape hides it until the pointer or focus leaves (`data-dismissed`).
+  - Look: an inline `<svg>` that `<use>`s `assets/images/meeple.svg#meeple`, coloured `--meeple-inactive` / `--meeple-active` through `currentColor`. Each button is a faint pill that turns orange, with a bold count, when given; a 44px target; the tooltip in swapped page colours. Styles are in their own "Meeple likes (ISSUE-017)" section at the end of `styles.css`.
+  - **Decisions beyond the issue text** (ADR-036): presses while saving are ignored rather than queued; the viewer is "You"; the count shows 0 too; on a touch screen a tap gives the meeple and shows the list, so seeing who without giving one takes two taps (a decision for the Boss).
+- Results:
+  - `tests/run.sh`: PASS 490/490 (41 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
+  - 29 deliberate breaks to `meeples.js`, `messages.js` and `styles.css` (no removal, no rollback, no one-at-a-time guard, an extra insert column, a delete not limited to the viewer, 23505 as a failure, the failure not logged, `aria-pressed` stuck, the count not in the label, former members dropped, names unsorted, no "You", the likes not in the columns, a tap that doesn't open, Escape that doesn't dismiss, no close on a tap elsewhere, the error not cleared, the button disabled while saving, names as HTML, no viewer from the board, the controls before the text, no active colour, the likers always shown, not shown on focus, Escape not winning in CSS, a small target, a too-wide tooltip, no bold count, the tooltip in the flow): all 29 caught.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: counts, given and not given, the likers open with a long list and a former member, on keyboard focus, a failed save, and a meeple given after load.
 
 ---
 
@@ -1526,6 +1541,7 @@ The admin can delete any message, from the board or from the admin panel.
 ### Notes
 - Depends on: 016, 018, 020.
 - From ISSUE-016 (ADR-033): on the board, add the delete control inside `renderMessage()`'s `.board-body` when `account.profile.role` is `admin`; `renderBoard` has `account`, so pass the role down. Each message is an `li.board-message[data-message-id]`; after a delete, remove it. If it was the last one, the board shows nothing rather than "No messages yet" until the next load, which is fine.
+- From ISSUE-017 (ADR-036): each message now has a `.board-actions` row after its text, holding the meeple. Add the delete button to `messageControls(message)` in `renderBoard()` (it returns that row's controls; `renderMessage(doc, message, now, controls)` places them), only when `account.profile.role` is `admin`. The row wraps, so a second control fits on a phone. A message's likes go with it (`ON DELETE CASCADE`), so the delete needs nothing extra for them.
 
 ---
 
@@ -1662,6 +1678,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   - a failed sign-in from the URL is a `role="alert"` paragraph present on first render;
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
+- From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
 ---
 
 ## [ISSUE-030] Production deployment
