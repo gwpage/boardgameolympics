@@ -326,7 +326,8 @@ board-game-olympics/
 │   │   ├── messages.js         ← Message board posting, rendering, infinite scroll
 │   │   ├── profile.js          ← Profile editing, country selection, flag upload, RSVP
 │   │   ├── rules.js            ← Rules page rendering
-│   │   └── admin.js            ← Admin panel: invitations, users, theme, emails, moderation
+│   │   ├── admin.js            ← Admin page shell: access check, panel links, #/admin/<panel> routing
+│   │   └── admin-<panel>.js    ← One file per admin panel, e.g. admin-invitations.js, admin-theme.js (ADR-041)
 │   └── assets/
 │       ├── images/
 │       │   ├── logo.png            ← Site logo
@@ -375,6 +376,7 @@ board-game-olympics/
 
 - **Served vs. not served**: only `public/` is deployed. Site code uses relative paths so it works both at `/` in production and at `/public/` on a local server rooted at the repo.
 - **One JS file per feature** — each file handles one area of the app. If a file gets too long, split it further, but start here.
+- **One file per admin panel** — `admin.js` is only the admin page's shell: the access check, the panel links, and sending `#/admin/<panel>` to the right panel. Each panel's form and queries live in `admin-<panel>.js`, which exports one render function that `admin.js` puts in that panel's `ADMIN_PANELS` entry. Code a panel shares with the rest of the site lives with that feature instead, such as `flags.js` (the flag picker) or `moderation.js` (the Delete button the message board uses too). See [ADR-041](./DECISIONS.md).
 - **CSS in one file** — for a small app, a single stylesheet is easier to maintain than scattered styles. Use comments to section it (e.g., `/* === Message Board === */`).
 - **Assets separate from code** — images and icons in their own folder so they're easy to find and replace.
 - **Documentation lives alongside the code** — the `documentation/` folder ships with the repo so anyone picking up the project has context.

@@ -918,7 +918,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - SPEC § Theme Management says changes show in the sidebar "immediately". Assumption A9 says on the next page load, and the sidebar is fetched once per page load (ADR-027).
   - SPEC § Project Structure has a single `admin.js`, which ISSUE-020 made the admin page's shell (ADR-034).
 - **Decision:**
-  - **Its own module.** `public/js/admin-theme.js` holds the panel; `admin.js` imports `renderThemePanel` into its `theme` entry in `ADMIN_PANELS`. It's a SPEC deviation like `sidebar.js` and `registration.js`: one panel's form and queries would otherwise grow the shell.
+  - **Its own module.** `public/js/admin-theme.js` holds the panel; `admin.js` imports `renderThemePanel` into its `theme` entry in `ADMIN_PANELS`. It's a SPEC deviation like `sidebar.js` and `registration.js`: one panel's form and queries would otherwise grow the shell. *(SPEC adopted this layout on 2026-12-06: ADR-041.)*
   - **Loading:** `rpc('current_event_year')`, then `event_settings` with listed columns (`id,year,event_date,theme_title,theme_desc,updated_at`), `year=eq.<year>`, `maybeSingle()`. When rows exist that's the newest one, the row the sidebar shows; before any exist the panel still knows which year to create.
   - **Saving is an update or a create, never PostgREST's upsert:**
     - The year has a row: update only the fields that changed among the three (`buildThemeUpdate`), filtered to that year.
@@ -978,3 +978,24 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - `confirm()` looks like the browser, not the site. A custom dialog could come with ISSUE-029's accessibility pass if the Boss wants one.
   - There's no undo and no "deleted by admin" placeholder: the message is simply gone, as SPEC says ("delete any message").
   - Earlier years' messages can only be removed in the SQL Editor.
+
+---
+
+## [ADR-041] Admin panels: one file each, and admin.js is only the shell
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - SPEC § Project Structure listed a single `admin.js` for the whole admin panel: invitations, users, theme, emails and moderation.
+  - ISSUE-020 made `admin.js` the admin page's shell: the access check, the panel links, and the `ADMIN_PANELS` table that later issues fill in (ADR-034).
+  - Each panel since has its own form, queries and wording, and one is hundreds of lines. Putting all six in `admin.js` would make one very long file that eight issues edit at once.
+  - So ISSUE-025 put the Theme panel in `admin-theme.js` and called it a SPEC deviation (ADR-038). ISSUE-021 (`admin-invitations.js`), ISSUE-026 (`admin-messages.js`) and ISSUE-024 (`admin-users.js`, PR #33) did the same.
+  - The Boss approved making this the rule on 2026-12-06.
+- **Decision:**
+  - **`admin.js` is the shell only.** It checks access, draws the panel links and the open panel's card, and sends `#/admin/<panel>` to that panel's render function.
+  - **Each panel lives in `admin-<panel>.js`,** named after its key in `ADMIN_PANELS`, or after what it shows when that reads better (`admin-messages.js` for moderation). It exports one `render…Panel()`, which `admin.js` imports into that panel's entry, and whatever its tests need.
+  - **Code shared with the rest of the site lives with that feature,** not in a panel file, so the member-facing pages never import the admin page. For example, the flag picker is in `flags.js` and the Delete button is in `moderation.js`.
+  - SPEC § Project Structure and CLAUDE.md § Code Organization say so.
+- **Consequences:**
+  - Panel issues touch only their own file and their own line in `admin.js`, so they can be built in parallel and merged in any order.
+  - The file list is longer: anyone looking for a panel's code looks for `admin-<panel>.js`.
+  - The existing panel files' headers no longer call their layout a SPEC deviation.

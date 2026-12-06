@@ -2,9 +2,9 @@
  * admin-messages.js: the admin panel's Messages section at #/admin/messages
  * (ISSUE-026, ADR-039; SPEC § Message Moderation).
  *
- * SPEC DEVIATION: SPEC § Project Structure has one admin.js. That file is the
- * admin page's shell (ADR-034), and each panel with real code gets its own
- * admin-<panel>.js, as admin-theme.js does (ADR-038).
+ * FILE LAYOUT: one file per admin panel (SPEC § Project Structure, ADR-041).
+ * admin.js is the admin page's shell (ADR-034) and imports this panel's
+ * render function into its ADMIN_PANELS entry.
  *
  * WHAT IT SHOWS
  *   A line saying what deleting does, then this year's messages, newest
