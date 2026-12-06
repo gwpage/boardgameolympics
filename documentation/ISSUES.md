@@ -988,7 +988,7 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 - **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_015_flag_upload.md` on dev; no migration needed)
 - **Branch:** `issue/015-flag-upload`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image), § Profile Rules
-- **PR:** —
+- **PR:** #29
 
 ### Description
 Upload, replace, or remove your flag. It becomes your avatar throughout the site.
