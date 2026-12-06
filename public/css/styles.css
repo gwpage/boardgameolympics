@@ -1261,3 +1261,64 @@ h1[tabindex="-1"]:focus {
 }
 
 /* === Responsive overrides (ISSUE-029) === */
+
+/* === Admin: Theme panel (ISSUE-025) ===
+ *
+ * js/admin-theme.js renders the Theme panel's content inside the admin card:
+ * the year line, a "nothing set yet" notice on a fresh install, and the form
+ * (date, title, description, Save). The form reuses the registration form's
+ * layout and the login panel's fields, hints, errors and button (Login &
+ * registration, above); these rules add the textarea, the narrower date
+ * field and the neutral bars.
+ */
+
+.admin-theme {
+  display: grid;
+  gap: 1.25rem;
+  /* A form much wider than this is hard to read on a big screen, as on the profile page. */
+  max-width: 40rem;
+}
+
+.admin-theme-intro,
+.admin-theme-status {
+  margin: 0;
+}
+
+.admin-theme-status {
+  color: var(--text-secondary);
+}
+
+/* "Nothing has been set for this year yet": information, not an error, so a neutral bar. */
+.admin-theme-notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--text-muted);
+  border-radius: 0.25rem;
+}
+
+.admin-theme-load-error p {
+  margin-top: 0;
+}
+
+/* A date is short; a full-width box on a desktop would look like it wants a sentence. */
+.admin-theme-date {
+  max-width: 16rem;
+}
+
+/*
+ * .login-input is sized for one line. The description is several lines, so
+ * it gets padding on all sides and a height the admin can drag taller.
+ */
+.admin-theme-description {
+  min-height: 8rem;
+  padding: 0.5rem 0.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* "Nothing to save": neither a success nor a failure, so a neutral bar, as on the profile page. */
+.admin-theme-form .login-feedback[data-tone="info"] {
+  border-left-color: var(--text-muted);
+}

@@ -376,6 +376,25 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ---
 
+## Admin: Theme panel
+
+`#/admin/theme` (`public/js/admin-theme.js`, ISSUE-025, ADR-038) sets this year's event date, theme title and description, which the sidebar shows to members and the landing page's date shows to everyone.
+
+- **This year** is `current_event_year()`: the panel asks for it, then reads that year's `event_settings` row, listing its columns. The intro line names the year.
+- **Limits are the database's** (`001_schema.sql`): a real date; a title that isn't blank and is at most 100 characters; a description of at most 1,000, optional. Characters are counted as Postgres counts them, after trimming. `MAX_THEME_TITLE_LENGTH` and `MAX_THEME_DESC_LENGTH` must match the checks; a test reads them out of the migration. Use `validateThemeSettings` (ISSUE-028's form can too).
+- **Save updates only what changed**, filtered to the year, and asks for the row back: no row back is a failure (Row Level Security). If the year has no row yet (a fresh install), Save creates it. There's no PostgREST upsert, because it would also try to set `year`, which the admin may not change.
+- **Your own sidebar updates as soon as you save**: the panel redraws it (it reads the settings again). Everyone else's catches up the next time they open or reload the site (A9: nothing is live). The confirmation says so.
+- **The database is the guard:** only an active admin may update or create a year's settings, `year` and `updated_at` can't be set, and nobody may delete (`tests/db/test_025_event_settings.sql`).
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load this year's event" | The console has the error. Offline, or the sign-in header was stripped (an ad blocker, see ISSUE-033). |
+| "Couldn't save", every time | The update matched no row (the profile isn't an active admin) or was refused. The console has Supabase's error; 42501 means a column other than the date, title and description was sent. |
+| "This year's event was just set up somewhere else" | Another tab or person created this year's row after the panel loaded. Reload the page. |
+| Saved, but your sidebar still shows the old theme | It's redrawn after each save, so this shouldn't happen. Reload; if it persists, the console has the sidebar's error. Other people's sidebars show it after they reload (A9). |
+
+---
+
 ## Email
 
 The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
