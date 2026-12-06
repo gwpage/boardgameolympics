@@ -1465,7 +1465,7 @@ View, edit, register on behalf of, and remove users.
 - **Status:** Complete (pending dev acceptance: the Boss runs `tests/db/test_025_event_settings.sql` in the dev SQL Editor, then `tests/manual/test_025_admin_theme.md` on dev, restoring the 2025 values at the end; no migration needed)
 - **Branch:** `issue/025-admin-theme`
 - **Spec Reference:** SPEC.md § Theme Management
-- **PR:** —
+- **PR:** #28
 
 ### Description
 Set the current year's event date, theme title, and description.
