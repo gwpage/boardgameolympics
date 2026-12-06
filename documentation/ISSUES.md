@@ -90,6 +90,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 035 | Test server drops connections when Chrome loads many modules at once | — |
 | 036 | Flags: any pixel size (keep the 2 MB limit) | 015 |
 | 037 | Admin — download all of this year's flags | 015, 020 |
+| 038 | `tests/run.sh` reports success when the test page hangs or Chrome dies | — |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -99,7 +100,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
-8. 023, 024, 026, 028, 029, 036, 037
+8. 023, 024, 026, 028, 029, 036, 037, 038
 9. 030
 
 ---
@@ -1582,35 +1583,54 @@ Set the current year's event date, theme title, and description.
 ## [ISSUE-026] Admin — message moderation
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/db/test_026_moderation.sql` in the dev SQL Editor and `tests/manual/test_026_moderation.md` on dev; both passed)
 - **Branch:** `issue/026-admin-moderation`
 - **Spec Reference:** SPEC.md § Message Moderation, § Message Board (Admin moderation)
-- **PR:** —
+- **PR:** #32
 
 ### Description
 The admin can delete any message, from the board or from the admin panel.
 
 ### Acceptance Criteria
-- [ ] A delete control appears on every message for the admin, both on the board and in a moderation list.
-- [ ] Deletion requires confirmation. Afterwards the message, its likes, and its feed entry are gone.
+- [x] A delete control appears on every message for the admin, both on the board and in a moderation list.
+- [x] Deletion requires confirmation. Afterwards the message, its likes, and its feed entry are gone.
 
 ### Tests
-- **Test file(s):** `tests/db/test_026_moderation.sql`, `tests/js/test_026_moderation.js`
-- [ ] SQL: An admin delete removes the likes and the `activity_feed` entry.
-- [ ] SQL: A member delete is denied.
-- [ ] JS: The delete control renders only for the admin.
-- [ ] JS: Cancelling the confirmation sends no request.
-- [ ] JS: A successful delete removes the message from the DOM.
+- **Test file(s):** `tests/db/test_026_moderation.sql`, `tests/js/test_026_moderation.js`, `tests/manual/test_026_moderation.md`
+- [x] SQL: An admin delete removes the likes and the `activity_feed` entry.
+- [x] SQL: A member delete is denied.
+- [x] JS: The delete control renders only for the admin.
+- [x] JS: Cancelling the confirmation sends no request.
+- [x] JS: A successful delete removes the message from the DOM.
+- [x] Added (SQL): a member can't delete even their own message; a deactivated admin, a signed-in stranger and a bulk delete by a member delete nothing; anon is refused (42501); the admin's delete returns the id and leaves other messages and their likes alone; deleting it again returns no row; the admin can delete anyone's message; last year's messages can't be deleted through the API, even by the admin.
+- [x] Added (JS): `deleteMessage` filters on the id only, asks for `id` back, rejects with Supabase's error, and rejects when no row comes back; the button's accessible name names the author ("Former member" for a removed one) and it sits after the meeple; the question names the author and says it can't be undone; focus moves to the next message's Delete, or the previous one's at the end; a failure keeps the message, shows an alert, logs the error and can be retried; no row back is a failure; presses while deleting are ignored (one question, one request), and the button stays focusable; the admin panel's Messages section replaces its placeholder, lists this year's messages newest first with Delete and without likes, the compose box or meeples, deletes from there, says when there are none, and registers its teardown; with the real stylesheet, in both themes on a 360 px phone, Delete is a 44 px target on the meeple's row in the theme's red, and a failure message wraps inside the message.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_026_moderation.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Board delete control
-- [ ] Moderation panel
+- [x] Write tests
+- [x] Board delete control
+- [x] Moderation panel
+- [x] Run `tests/db/test_026_moderation.sql` and `tests/manual/test_026_moderation.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016, 018, 020.
 - From ISSUE-016 (ADR-033): on the board, add the delete control inside `renderMessage()`'s `.board-body` when `account.profile.role` is `admin`; `renderBoard` has `account`, so pass the role down. Each message is an `li.board-message[data-message-id]`; after a delete, remove it. If it was the last one, the board shows nothing rather than "No messages yet" until the next load, which is fine.
 - From ISSUE-017 (ADR-036): each message now has a `.board-actions` row after its text, holding the meeple. Add the delete button to `messageControls(message)` in `renderBoard()` (it returns that row's controls; `renderMessage(doc, message, now, controls)` places them), only when `account.profile.role` is `admin`. The row wraps, so a second control fits on a phone. A message's likes go with it (`ON DELETE CASCADE`), so the delete needs nothing extra for them.
+- **As built (2026-12-06), ADR-039:**
+  - `public/js/moderation.js` exports `deleteMessage`, `renderDeleteControl`, `removeMessageFromList` and `MODERATION_TEXT`. `public/js/admin-messages.js` exports `renderModerationPanel` and `MODERATION_PANEL_TEXT`. `admin.js` changed only by importing `renderModerationPanel` into the `messages` entry of `ADMIN_PANELS`.
+  - **Board:** `renderBoard()` adds Delete after the meeple in `messageControls()` when `account.profile.role` is `admin`, and takes a `confirm` option (default: the browser's). `loadCurrentYear` is now exported for the panel.
+  - **Request:** `.delete().eq('id', id).select('id')`. No row back is a failure (RLS refused it, or it was already gone). Cancelling `confirm()` sends nothing. One request at a time; the button shows "Deleting…" and `aria-busy`, and isn't disabled, so focus stays.
+  - **After a delete:** the message leaves that list, and focus moves to the next message's Delete (or the previous one's). Its id stays in the board's `shown` set.
+  - **Panel:** this year's messages with `id,text,created_at,author:users(id,name,flag_url)`, paged like the board, each with Delete; an intro saying what a delete removes; "No messages this year." when empty.
+  - **Styles:** `.login-submit` with `--btn-secondary` text and outline, a 44 px target, in the `.board-actions` row.
+  - **No migration.** The grant, the `messages_delete` policy and the cascade were already there.
+  - **Layout fix found by eye:** at 360 px, an error line first dragged Delete onto its own row, away from the meeple. Now `.moderation-delete` is `display: contents` and the error has `flex-basis: 100%`, so Delete stays beside the meeple and the error takes the line under both. A test checks it (it failed before the fix).
+- Results:
+  - `tests/run.sh`: PASS 617/617 (19 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 8/8 SQL files, `test_026_moderation.sql` included. `tests/test_035_test_server.sh`: PASS.
+  - 21 deliberate breaks, each alone and then restored:
+    - 18 to `moderation.js`, `messages.js`, `admin-messages.js`, `admin.js` and `styles.css`: no confirm; no row counted as success; no id asked back; no one-at-a-time guard; the button disabled while deleting; the failure not logged; the failure not shown; focus not moved; the label without the author; everyone treated as admin; Delete before the meeple; the deleted message left on the board; the placeholder left in `admin.js`; the panel not filtered to the year; the panel asking for likes; the panel not stopped on leave; no red in the stylesheet; a small touch target. All 18 caught.
+    - 3 to the migrations: members allowed by the delete policy; likes not cascaded; anon granted DELETE. The first run caught 2. The third was a gap in the SQL test: anon's delete was still refused, because its WHERE clause also needs SELECT. The test now checks anon's grants directly, and it catches the break.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: the board with Delete beside each meeple, the admin panel's Messages section, and a failed delete.
 
 ---
 
@@ -1750,6 +1770,8 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
 - From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
+- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`).
+
 ---
 
 ## [ISSUE-030] Production deployment
@@ -2192,3 +2214,54 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
   - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
   - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
+
+---
+
+## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
+
+- **Type:** Bugfix
+- **Status:** Open
+- **Branch:** `issue/038-run-sh-hang-exit-code`
+- **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
+- **PR:** —
+
+### Description
+`tests/run.sh` promises "Exits non-zero if anything failed in any zone", with exit 1 for "failures / crash / timeout". In two cases it exits 0 instead:
+- the page posts no report within `TEST_TIMEOUT_S` (a test hangs);
+- headless Chrome exits before reporting.
+
+Both failure messages (lines 130 and 132) contain `${zone:-this machine's}` inside double quotes. macOS's `/bin/bash` is 3.2, which the script runs under (`#!/usr/bin/env bash`). It reads the apostrophe as the start of a quoted string inside the expansion, prints "bad substitution: no closing `}'", and the script dies on the first failure. Its `EXIT` trap then cleans up, and the script's exit status is 0.
+
+Reproduced on 2026-12-06: `TEST_TIMEOUT_S=1 tests/run.sh` (too short for the suite to report) printed "tests/run.sh: line 132: bad substitution" once, ran no further time zones, and exited 0.
+
+No past result was wrong. Every run reported in this tracker shows a `PASS — n/n` line for all three time zones, and that line only prints after a full report. But anything that trusts the exit code alone, such as a future CI job or a shell `&&`, would take a hanging suite for a passing one. Found by ISSUE-021's subagent.
+
+A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is shown as text by passing `<img src=x onerror=alert(1)>`. If that escaping ever broke, the `alert()` would block headless Chrome, so the run would hang instead of failing. ISSUE-021's tests already use a harmless payload for this reason.
+
+### Acceptance Criteria
+- [ ] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
+- [ ] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
+- [ ] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
+- [ ] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
+- [ ] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
+
+### Tests
+- **Test file(s):** `tests/test_038_run_sh.sh`, next to `tests/run.sh` and `tests/test_035_test_server.sh`.
+- [ ] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
+- [ ] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
+- [ ] Neither case leaves a `tests/server.py` or Chrome process running.
+- [ ] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
+
+### Tasks
+- [ ] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
+- [ ] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
+- [ ] Make the `EXIT` trap keep a failing status
+- [ ] Replace `test_020`'s `alert` payload
+- [ ] README's testing section and SPEC § Testing: name the new test
+
+### Notes
+- Depends on: nothing. It fixes the test tooling on `master`, so like ISSUE-035 it can go ahead of feature work.
+- The fix shouldn't need bash 4 features: macOS ships 3.2, and nothing here should require installing a newer bash.
+- No ADR needed: it's a bug fix to the test runner.
+
+---

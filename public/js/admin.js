@@ -57,6 +57,7 @@ import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
 import { renderThemePanel } from './admin-theme.js';
 import { renderInvitationsPanel } from './admin-invitations.js';
+import { renderModerationPanel } from './admin-messages.js';
 
 /** The admin page's address; a panel's is this plus "/<key>". Matches router.js's ROUTES. */
 const ADMIN_HASH = '#/admin';
@@ -114,7 +115,8 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'messages',
       label: 'Messages',
-      render: placeholderPanel('deleting messages from the board', 'ISSUE-026'),
+      // admin-messages.js (ISSUE-026). The board also has Delete on each message, for the admin.
+      render: renderModerationPanel,
     },
     {
       key: 'new-year',

@@ -1,14 +1,16 @@
 /**
  * messages.js: the message board on the dashboard (ISSUE-016, ADR-033;
  * SPEC § Message Board). Meeple likes are meeples.js's (ISSUE-017, ADR-036);
- * the admin's delete control is added in ISSUE-026.
+ * the admin's Delete is moderation.js's (ISSUE-026, ADR-039).
  *
  * WHAT IT SHOWS
  *   A box to write a message, with a live character counter and a Post
  *   button, above this year's messages, newest first. Each message shows the
  *   author's flag (or the default avatar), their name, how long ago it was
  *   posted (the full date on hover) and the text, with its line breaks.
- *   Under the text is a row of controls (.board-actions): the meeple button.
+ *   Under the text is a row of controls (.board-actions): the meeple button
+ *   and, for the admin only, Delete (moderation.js), which asks first and
+ *   then takes the message off the board.
  *
  * THE 1,000-CHARACTER LIMIT
  *   Postgres checks it with char_length, which counts characters (code
@@ -52,7 +54,7 @@
  *   scroller when the member leaves the page. Text goes in as text nodes,
  *   never as HTML (util.js's createElement).
  *
- * ADDING A CONTROL TO EVERY MESSAGE (ISSUE-026's delete, say)
+ * ADDING A CONTROL TO EVERY MESSAGE (as ISSUE-026's Delete does)
  *   messageControls() in renderBoard() makes each message's controls, and
  *   renderMessage() puts them in its .board-actions row, after the text. Add
  *   the new control to that list, and any columns it needs to
@@ -70,6 +72,8 @@ import {
 } from './util.js';
 import { FORMER_MEMBER } from './feed.js';
 import { LIKES_COLUMNS, renderMeeple } from './meeples.js';
+import { removeMessageFromList, renderDeleteControl } from './moderation.js';
+import { ROLE } from './router.js';
 
 /** The most characters a message may have: messages_text_check in 001_schema.sql. */
 export const MAX_MESSAGE_LENGTH = 1000;
@@ -139,7 +143,7 @@ export function validateMessage(text) {
  *   A row as the board's query returns it.
  * @param {Date} [now]  For "5 minutes ago". Tests pass a fixed one.
  * @param {Element[]} [controls]  Go in a .board-actions row after the text:
- *   the meeple (ISSUE-017) and, later, the admin's delete (ISSUE-026). With
+ *   the meeple (ISSUE-017) and, for the admin, Delete (ISSUE-026). With
  *   none, there's no row.
  * @returns {HTMLLIElement}
  */
@@ -187,21 +191,34 @@ export function renderMessage(doc, message, now = new Date(), controls = []) {
  * @param {object} context  From app.js's view context.
  * @param {Document} context.doc
  * @param {object} context.client  The Supabase client, signed in as a member.
- * @param {{profile: {id: string, name: string}}} context.account  Posts and meeples go out as account.profile.id.
+ * @param {{profile: {id: string, name: string, role: string}}} context.account  Posts and meeples go out as
+ *   account.profile.id; the admin (role) also gets Delete on every message.
  * @param {(callback: () => void) => void} context.onLeave  Stops the scroller when the page goes.
  * @param {object} [options]
  * @param {Function} [options.createObserver]  Passed to createInfiniteScroll; tests pass a fake.
+ * @param {(question: string) => boolean} [options.confirm]  Asks before a delete (default: the browser's confirm()).
  * @returns {HTMLElement}
  */
-export function renderBoard({ doc, client, account, onLeave }, { createObserver } = {}) {
+export function renderBoard(
+  { doc, client, account, onLeave },
+  { createObserver, confirm = (question) => globalThis.confirm(question) } = {}
+) {
   const list = create(doc, 'ul', { class: 'board-list' });
   const sentinel = create(doc, 'div');
   // Ids already on the page. See POSTING in the header.
   const shown = new Set();
   let year = null;
 
+  // Only the admin gets Delete. The database refuses anyone else's delete anyway (moderation.js, SECURITY).
+  const isAdmin = account.profile.role === ROLE.ADMIN;
+  /** A deleted message stays in `shown`, so a page that was already on its way can't bring it back. */
+  const onDeleted = (messageId) => removeMessageFromList(list, messageId);
+
   /** Each message's controls, under its text. See ADDING A CONTROL in the header. */
-  const messageControls = (message) => [renderMeeple(doc, { client, message, viewer: account.profile })];
+  const messageControls = (message) => [
+    renderMeeple(doc, { client, message, viewer: account.profile }),
+    ...(isAdmin ? [renderDeleteControl(doc, { client, message, confirm, onDeleted })] : []),
+  ];
   const renderOne = (message) => renderMessage(doc, message, new Date(), messageControls(message));
 
   const scroller = createInfiniteScroll({
@@ -245,11 +262,14 @@ export function renderBoard({ doc, client, account, onLeave }, { createObserver 
 }
 
 /**
- * The current event year, from the same function the database uses.
+ * The current event year, from the same function the database uses. The
+ * admin panel's Messages section (admin-messages.js) uses it too.
  *
+ * @param {object} client  The Supabase client.
+ * @returns {Promise<number>}
  * @throws The PostgREST error, or a TypeError if the answer isn't a year.
  */
-async function loadCurrentYear(client) {
+export async function loadCurrentYear(client) {
   const { data, error } = await client.rpc(CURRENT_YEAR_RPC);
   if (error) {
     throw error;

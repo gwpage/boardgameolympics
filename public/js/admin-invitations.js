@@ -3,10 +3,10 @@
  * (ISSUE-021, ADR-037; SPEC § Invitation Management). Email invitations are
  * added in ISSUE-023.
  *
- * SPEC DEVIATION
- *   SPEC § Project Structure puts the whole admin panel in admin.js. Eight
- *   issues build its panels, so each panel gets a file of its own and
- *   admin.js stays the shell (ADR-034).
+ * FILE LAYOUT
+ *   One file per admin panel (SPEC § Project Structure, ADR-041). admin.js
+ *   is the admin page's shell (ADR-034) and imports this panel's render
+ *   function into its ADMIN_PANELS entry.
  *
  * WHAT IT SHOWS
  *   Four sections, top to bottom:

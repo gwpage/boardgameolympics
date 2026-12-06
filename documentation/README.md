@@ -228,7 +228,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 **Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave, logOut }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. `logOut()` does what the header's Log out button does. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
-**Filling in an admin panel.** `public/js/admin.js` (ISSUE-020, ADR-034) draws `#/admin`: links to six panels, then the open one. The panels are Invitations, Users, Theme, Emails, Messages and New Year, at `#/admin/invitations`, `/users`, `/theme`, `/emails`, `/messages` and `/new-year`; `#/admin` alone opens Invitations. Each panel is an entry in `ADMIN_PANELS` whose `render` starts as a placeholder naming its issue (021 to 028). To take one over, replace that `render` with your function.
+**Filling in an admin panel.** `public/js/admin.js` (ISSUE-020, ADR-034) draws `#/admin`: links to six panels, then the open one. The panels are Invitations, Users, Theme, Emails, Messages and New Year, at `#/admin/invitations`, `/users`, `/theme`, `/emails`, `/messages` and `/new-year`; `#/admin` alone opens Invitations. Each panel is an entry in `ADMIN_PANELS` whose `render` starts as a placeholder naming its issue (021 to 028). To take one over, put the panel in its own `public/js/admin-<panel>.js` that exports a `render…Panel()` function, import it in `admin.js`, and make it that entry's `render` (SPEC § Project Structure, ADR-041). Code the rest of the site also uses, such as the flag picker in `flags.js`, stays in its feature's file.
 - It gets the view context above, plus `subpath`: what follows the panel's key, so `#/admin/users/42` gives `['42']`.
 - It returns the panel's content. The shell adds the card and the panel's heading, so don't add another.
 - Only the open panel is drawn, so load data in `render`, and use `onLeave` to stop anything that would outlive it. Switching panels redraws the page, and anything typed is lost.
@@ -399,7 +399,7 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 - **Limits.** 1 to 1,000 characters, counted the way Postgres's `char_length` counts them, so an emoji is one. Spaces and line breaks around a message are dropped before it's counted and saved. Use `validateMessage(text)` for both, never `.length` or `maxlength`.
 - **Reading.** `messages`, with the author embedded as `author:users(id,name,flag_url)` and the likes as `likes:message_likes(user_id,liker:users(name))`, filtered on `event_year`. The year comes from `current_event_year()`, asked once per visit. A null author is someone the host removed, shown as "Former member".
 - **Posting.** Only `user_id` and `text` are sent; the database adds the year and time. The insert returns the saved row, which goes on top. Nothing is live: other people's posts show the next time the dashboard loads.
-- **Adding to a message** (the admin's delete, ISSUE-026): `renderMessage(doc, message, now, controls)` builds one `<li data-message-id>` and puts `controls` in a `.board-actions` row after the text. Add the new control to `messageControls()` in `renderBoard()`, and any columns it needs to `MESSAGE_COLUMNS`, which the list and the insert share. The board never redraws a message, so a control updates itself.
+- **Adding to a message** (as the meeple and the admin's Delete do): `renderMessage(doc, message, now, controls)` builds one `<li data-message-id>` and puts `controls` in a `.board-actions` row after the text. Add the new control to `messageControls()` in `renderBoard()`, and any columns it needs to `MESSAGE_COLUMNS`, which the list and the insert share. The board never redraws a message, so a control updates itself.
 
 ### Meeples
 
@@ -416,6 +416,22 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 | "Couldn't give your meeple" or "Couldn't take back your meeple" | The console has Supabase's error. 42501: not an active member, or since the page loaded the host deleted the message or archived its year (reload). |
 | Meeple buttons with no icon, just a count | `assets/images/meeple.svg` is missing, or its shape lost `id="meeple"`. |
 | Every meeple shows 0 after a deploy | The board's columns lost the likes embed. `tests/js/test_017_meeples.js` checks it. |
+
+### Deleting messages (the admin)
+
+`public/js/moderation.js` (ISSUE-026, ADR-039) gives the admin a red **Delete** button on every message: on the board, after the meeple, and in the admin panel's **Messages** section (`public/js/admin-messages.js`, `#/admin/messages`), which lists this year's messages without the compose box or meeples.
+
+- **Asking first.** The browser's own `confirm()` names the author ("Delete this message by Sam? Its meeples go with it, and it can't be undone."). Cancelling sends nothing.
+- **What goes.** The message, its meeples (`ON DELETE CASCADE`) and its activity feed line (the feed is a view over the messages). There's no undo. Nothing else changes.
+- **The request.** `.delete().eq('id', id).select('id')`. No row back is a failure: Row Level Security refused it, or it was already deleted somewhere else. The message stays on the page and the button says so. On success the message is removed, and keyboard focus moves to the next message's Delete.
+- **Who can.** Only an active admin, enforced by the database (`messages_delete` policy, `tests/db/test_026_moderation.sql`). Members never see the button. Earlier years' messages can't be deleted through the API at all, only in the SQL Editor.
+- **Testing.** `tests/js/test_026_moderation.js` runs against a fake client; `tests/manual/test_026_moderation.md` is the check on dev.
+
+| Symptom | Likely cause |
+|---------|--------------|
+| "Couldn't delete that message" | The console has the error. No row back means it was already deleted (reload) or the signed-in profile isn't an active admin. 401 or 42501: the sign-in header didn't reach Supabase (an ad blocker, see ISSUE-033). |
+| The admin sees no Delete buttons | The profile's `role` isn't `admin`, or the page was loaded before the role changed (reload). |
+| A deleted message still shows in another tab | Expected until that tab reloads: nothing is live. |
 
 ---
 
