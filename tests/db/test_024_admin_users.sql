@@ -349,6 +349,7 @@ do $check$
 declare
   created public.users;
   outcome text;
+  returned_id uuid;
 begin
   perform pg_temp.expect_rows('create', pg_temp.fx('admin_auth'),
     $$select public.admin_create_user('  T024 Offline  ', ' T024-Offline@Example.test ', ' T024 Ruritania ', 'attending')$$, 1);
@@ -367,10 +368,11 @@ begin
     '[create-claim] a country given at creation logs a claim, as any new country does';
   perform pg_temp.remember('offline', created.id);
 
-  -- The function returns the new id, which the panel opens.
-  assert pg_temp.scalar_as(pg_temp.fx('admin_auth'),
-      $$select public.admin_create_user('T024 Returned', 't024-returned@example.test')$$)::uuid
-    = (select id from public.users where email = 't024-returned@example.test'),
+  -- The function returns the new id, which the panel opens. (Read into a
+  -- variable first: one statement can't see a row its own function call inserts.)
+  returned_id := pg_temp.scalar_as(pg_temp.fx('admin_auth'),
+    $$select public.admin_create_user('T024 Returned', 't024-returned@example.test')$$)::uuid;
+  assert returned_id = (select id from public.users where email = 't024-returned@example.test'),
     '[create-returns-id] returns the new profile''s id';
 
   -- Only name and email are required. A blank country is none, and the RSVP is "no response".
