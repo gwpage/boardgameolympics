@@ -1462,7 +1462,7 @@ View, edit, register on behalf of, and remove users.
 ## [ISSUE-025] Admin — event date & theme
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: the Boss runs `tests/db/test_025_event_settings.sql` in the dev SQL Editor, then `tests/manual/test_025_admin_theme.md` on dev, restoring the 2025 values at the end; no migration needed)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev, re-checking steps 2 and 4 after the sidebar fix; no migration needed)
 - **Branch:** `issue/025-admin-theme`
 - **Spec Reference:** SPEC.md § Theme Management
 - **PR:** #28
@@ -1483,13 +1483,13 @@ Set the current year's event date, theme title, and description.
 - [x] SQL: An over-length title is rejected.
 - [x] Added (JS): limits counted by code point after trimming (100 and 1,000 emoji pass) and read from `001_schema.sql`'s checks; a date the sidebar couldn't show (years 0000–0099) is refused; a blank description is saved as `''` and line breaks are kept; every error at once; `buildThemeUpdate` sends only what changed and never `year`, `id` or `updated_at`; the load asks `current_event_year()` and reads that year's row with listed columns; save and create send exactly the allowed columns, ask for the row back and treat no row as a failure; loading, load failure with Try again, database text shown as text, field errors with focus, "Nothing to save" (tidying stray spaces), the next save compared with the last saved row, typing clears the confirmation, a double submit ignored, a failed save keeps the input and can be retried; a year with no row says so, creates it, then updates it; a create that hits the year's unique key says to reload; the Theme panel in `renderAdmin` instead of its placeholder; the sidebar shows what was saved on its next load, and the sidebar already showing is left alone.
 - [x] Added (SQL): the admin's load (`current_event_year()`, then the row); a save of one field leaves the others; the description can be cleared; members' sidebars and `get_public_event_info()` read what was saved; a member, a deactivated admin and anon can't save, create or upsert; blank, 101-character and 101-emoji titles, a 1,001-character description and a null date are refused, while 100 emoji and 1,000 emoji fit; the admin can't change `year`, set `updated_at` or delete; PostgREST's upsert form is refused even for the admin, and creating an existing year hits the unique key (23505); on a fresh install the admin creates the calendar year's row and members read it.
-- [ ] Manual (Boss, on dev): `tests/manual/test_025_admin_theme.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_025_admin_theme.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] Constraint migration (if not in 002): not needed; 001 and 002 already have everything
 - [x] Theme panel UI
-- [ ] Run `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev (Boss)
+- [x] Run `tests/db/test_025_event_settings.sql` and `tests/manual/test_025_admin_theme.md` on dev (Boss)
 
 ### Notes
 - Depends on: 013, 020.
