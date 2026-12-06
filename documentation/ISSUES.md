@@ -328,7 +328,7 @@ Create the `flags` bucket in SQL instead of dashboard clicks, so it's reproducib
 
 ### Notes
 - Depends on: 002.
-- The bucket can't enforce the 1024×1024 limit; that's checked client-side in ISSUE-015.
+- The bucket can't enforce the 1024×1024 limit; that's checked client-side in ISSUE-015. (Superseded 2026-12-06: ISSUE-036 dropped the pixel limit. Flags can be any width and height, still at most 2 MB, and the bucket is unchanged.)
 - To run `test_004` locally, extend `tests/db/supabase_stub.sql` with a minimal `storage` schema (`buckets`, `objects`, `storage.foldername()`). The stub mimics only what migrations use (ADR-013).
 - As built (ADR-018):
   - "Anyone can read" is met by the bucket's **public URLs**, which need no policy. Nobody gets a bucket-wide SELECT policy, so the bucket can't be listed. Members can list their own folder, which the Storage API needs in order to remove or overwrite; the admin can list every folder.
@@ -1045,6 +1045,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - `tests/run.sh`: PASS 510/510 (61 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
   - 22 deliberate breaks to `flags.js`, `profile.js` and `styles.css`, one at a time, all caught: the size limit off by one; the pixel limit needing both sides over; no first-bytes check; width and height swapped; the path in seconds; `upsert` on; no `contentType`; carrying on after a failed upload; deleting the old file before saving; deleting the new file when the save can't be checked; no read-back; a no-row update counted as saved; `flagPathFromUrl` ignoring the folder; the deleted-file list not checked; `removeFlag` deleting before clearing; the input not emptied; no busy guard; focus not restored after Remove; sizes rounded to nearest; `account.profile.flag_url` not kept; the auth user id passed instead of the member id; the picture stacked above the text.
   - Checked by eye in light and dark themes at 360 px (in a 360 px frame) and 1280 px, against a fake client: the profile card after "Flag saved.", no flag with a refused file, uploading (buttons disabled), and removed. That's where the long sizes got no-break spaces, so "1024 × 1024" never splits across lines.
+- From ISSUE-036 (2026-12-06): the 1024 × 1024 pixel limit described above is gone, by the Boss's decision. A flag is JPEG or PNG, at most 2 MB, of any width and height. The decode check stays, to catch corrupt files (ADR-035's amendment). This section is left as it was built.
 
 ---
 
@@ -2236,7 +2237,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
 - **"This year's flags"** are the `flag_url`s on profiles now. Start New Year (ISSUE-028) clears `flag_url`, so after a reset the export is empty until guests upload again. Past years' files stay in the bucket, but nothing points at them. Exporting past years would be a different feature. If the Boss wants it, ISSUE-028 would need to record each year's `flag_url`s before clearing them.
 - **Fetching the files:** the bucket is public. Check on dev that Supabase Storage's public URLs allow a cross-origin `fetch()` (`Access-Control-Allow-Origin`). With ISSUE-033's same-origin proxy they'd be same-origin anyway.
-- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less.
+- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less. Since ISSUE-036, a flag can be any size in pixels (4000 × 3000 or more) while staying under 2 MB, so this estimate still holds. A printable sheet, if the Boss picks one, would have to scale big pictures down.
 - **Open questions for the Boss when this starts** (each with a suggested default):
   - Where it lives: its own **Flags** admin panel (suggested), or a section of the Users panel (ISSUE-024, not built yet).
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
