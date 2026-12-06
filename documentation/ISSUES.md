@@ -1088,7 +1088,7 @@ Post and read plain-text messages, newest first, with infinite scroll.
 - **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_017_meeples.md` on dev; no migration needed)
 - **Branch:** `issue/017-meeple-likes`
 - **Spec Reference:** SPEC.md § Message Board (Meeple likes); COLORS.md (meeple tokens)
-- **PR:** —
+- **PR:** #30
 
 ### Description
 A meeple "like" toggle on each message, with a count and a list of who liked it.
