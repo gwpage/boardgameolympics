@@ -198,7 +198,8 @@ export const USERS_TEXT = Object.freeze({
 
 /**
  * flags.js's words, for someone else's flag. The hint keeps flags.js's
- * limits (they change with ISSUE-036) and swaps only its opening; the tests
+ * limits, whatever they are (ISSUE-036 dropped the pixel limit there, and
+ * this followed with no change), and swaps only its opening; the tests
  * check that the swap still happens.
  */
 const OWN_FLAG_HINT_OPENING = 'Your flag is your picture';
