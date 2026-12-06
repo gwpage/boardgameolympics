@@ -1565,7 +1565,7 @@ Set the current year's event date, theme title, and description.
 - **Status:** Complete (pending dev acceptance: the Boss runs `tests/db/test_026_moderation.sql` in the dev SQL Editor, then `tests/manual/test_026_moderation.md` on dev; no migration needed)
 - **Branch:** `issue/026-admin-moderation`
 - **Spec Reference:** SPEC.md § Message Moderation, § Message Board (Admin moderation)
-- **PR:** —
+- **PR:** #32
 
 ### Description
 The admin can delete any message, from the board or from the admin panel.
