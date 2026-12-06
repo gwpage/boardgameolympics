@@ -56,6 +56,7 @@
 import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
 import { renderThemePanel } from './admin-theme.js';
+import { renderUsersPanel } from './admin-users.js';
 
 /** The admin page's address; a panel's is this plus "/<key>". Matches router.js's ROUTES. */
 const ADMIN_HASH = '#/admin';
@@ -97,7 +98,7 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'users',
       label: 'Users',
-      render: placeholderPanel("everyone's profiles: edit, register someone on their behalf, remove", 'ISSUE-024'),
+      render: renderUsersPanel,
     },
     {
       key: 'theme',
