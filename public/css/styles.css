@@ -978,6 +978,76 @@ h1[tabindex="-1"]:focus {
   font-style: italic;
 }
 
-/* === Admin panel (ISSUE-020 to ISSUE-028) === */
+/* === Admin panel (ISSUE-020 to ISSUE-028) ===
+ *
+ * js/admin.js renders #/admin: the heading, a row of links to the panels
+ * (wrapping onto more rows on narrow screens), then the open panel as a card.
+ * The links look like the header nav's, so the open panel is marked the same
+ * way as the open page.
+ */
+
+.admin {
+  display: grid;
+  gap: 1.5rem;
+}
+
+/* The grid gap already spaces the heading. */
+.admin h1 {
+  margin-bottom: 0;
+}
+
+.admin-nav-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-nav a {
+  display: inline-flex;
+  align-items: center;
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-radius: 0.5rem;
+}
+
+.admin-nav a:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+}
+
+.admin-nav a:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+/* The panel showing: darker text and a bar underneath, like the header nav. */
+.admin-nav a[aria-current="page"] {
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: inset 0 -3px 0 var(--btn-primary);
+}
+
+.admin-panel {
+  padding: 1rem 1.25rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-panel h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.admin-panel > :last-child {
+  margin-bottom: 0;
+}
 
 /* === Responsive overrides (ISSUE-029) === */
