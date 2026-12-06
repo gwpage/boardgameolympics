@@ -1583,7 +1583,7 @@ Set the current year's event date, theme title, and description.
 ## [ISSUE-026] Admin — message moderation
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: the Boss runs `tests/db/test_026_moderation.sql` in the dev SQL Editor, then `tests/manual/test_026_moderation.md` on dev; no migration needed)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/db/test_026_moderation.sql` in the dev SQL Editor and `tests/manual/test_026_moderation.md` on dev; both passed)
 - **Branch:** `issue/026-admin-moderation`
 - **Spec Reference:** SPEC.md § Message Moderation, § Message Board (Admin moderation)
 - **PR:** #32
@@ -1604,13 +1604,13 @@ The admin can delete any message, from the board or from the admin panel.
 - [x] JS: A successful delete removes the message from the DOM.
 - [x] Added (SQL): a member can't delete even their own message; a deactivated admin, a signed-in stranger and a bulk delete by a member delete nothing; anon is refused (42501); the admin's delete returns the id and leaves other messages and their likes alone; deleting it again returns no row; the admin can delete anyone's message; last year's messages can't be deleted through the API, even by the admin.
 - [x] Added (JS): `deleteMessage` filters on the id only, asks for `id` back, rejects with Supabase's error, and rejects when no row comes back; the button's accessible name names the author ("Former member" for a removed one) and it sits after the meeple; the question names the author and says it can't be undone; focus moves to the next message's Delete, or the previous one's at the end; a failure keeps the message, shows an alert, logs the error and can be retried; no row back is a failure; presses while deleting are ignored (one question, one request), and the button stays focusable; the admin panel's Messages section replaces its placeholder, lists this year's messages newest first with Delete and without likes, the compose box or meeples, deletes from there, says when there are none, and registers its teardown; with the real stylesheet, in both themes on a 360 px phone, Delete is a 44 px target on the meeple's row in the theme's red, and a failure message wraps inside the message.
-- [ ] Manual (Boss, on dev): `tests/manual/test_026_moderation.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_026_moderation.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] Board delete control
 - [x] Moderation panel
-- [ ] Run `tests/db/test_026_moderation.sql` and `tests/manual/test_026_moderation.md` on dev (Boss)
+- [x] Run `tests/db/test_026_moderation.sql` and `tests/manual/test_026_moderation.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016, 018, 020.
