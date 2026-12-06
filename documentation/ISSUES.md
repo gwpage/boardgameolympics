@@ -985,7 +985,7 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 ## [ISSUE-015] Flag image upload
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_015_flag_upload.md` on dev; no migration needed)
 - **Branch:** `issue/015-flag-upload`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image), § Profile Rules
 - **PR:** —
@@ -994,23 +994,32 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 Upload, replace, or remove your flag. It becomes your avatar throughout the site.
 
 ### Acceptance Criteria
-- [ ] Accepts JPEG/PNG up to 2 MB and 1024×1024. Rejects anything else with a clear error **before** uploading.
-- [ ] Stores the file at `flags/{member_id}/{timestamp}.{ext}`, updates `flag_url`, and deletes the previous file.
-- [ ] Removing the flag falls back to the default avatar.
-- [ ] The upload component is reusable; admin uses it in ISSUE-024.
+- [x] Accepts JPEG/PNG up to 2 MB and 1024×1024. Rejects anything else with a clear error **before** uploading.
+- [x] Stores the file at `flags/{member_id}/{timestamp}.{ext}`, updates `flag_url`, and deletes the previous file.
+- [x] Removing the flag falls back to the default avatar.
+- [x] The upload component is reusable; admin uses it in ISSUE-024.
 
 ### Tests
-- **Test file(s):** `tests/js/test_015_flag_upload.js`
-- [ ] `validateFlagFile`: jpeg and png pass; gif, webp, and svg fail; 2,097,152 bytes passes and one byte more fails.
-- [ ] `validateFlagDimensions`: 1024×1024 passes; 1025×10 fails.
-- [ ] Decoding a generated 1×1 PNG blob returns its dimensions (real browser API).
-- [ ] `buildFlagPath(id, 'image/png', fixedDate)` → `${id}/<epoch-ms>.png`.
-- [ ] Upload flow with a fake client: uploads, updates `flag_url`, and deletes the old file. On upload error, `flag_url` is unchanged.
+- **Test file(s):** `tests/js/test_015_flag_upload.js`, `tests/manual/test_015_flag_upload.md`; `tests/js/test_014_profile.js` updated (the flag slot holds the upload, not a placeholder)
+- [x] `validateFlagFile`: jpeg and png pass; gif, webp, and svg fail; 2,097,152 bytes passes and one byte more fails.
+- [x] `validateFlagDimensions`: 1024×1024 passes; 1025×10 fails.
+- [x] Decoding a generated 1×1 PNG blob returns its dimensions (real browser API).
+- [x] `buildFlagPath(id, 'image/png', fixedDate)` → `${id}/<epoch-ms>.png`.
+- [x] Upload flow with a fake client: uploads, updates `flag_url`, and deletes the old file. On upload error, `flag_url` is unchanged.
+- [x] Added:
+  - checks: a big GIF is told about its type first; nothing chosen is refused; 10×1025 is refused and flag-shaped sizes pass; width and height aren't swapped (PNG and JPEG); a file that isn't a picture is rejected by the decoder; the first bytes must match the type (a GIF named `.png`, a PNG named `.jpg`), a cut-short PNG is unreadable, and type and size are checked before anything is read; the hint keeps "2 MB" and "1024 × 1024" on one line;
+  - paths: `.jpg` for JPEG; a member id that isn't a uuid, another type or an invalid date throws instead of building a path; `flagPathFromUrl` returns only a path in that member's folder with a name `flags.js` makes, for direct and `/api` URLs, and null for another folder, another bucket, `..`, `%2e%2e` or extra segments;
+  - the flow: only `flag_url` is sent, the row is asked for back, and a no-row update is a failure; nothing is deleted when there was no flag or the old one is outside the folder; a failed save reads the row back, then deletes the new file if it wasn't saved, carries on if it was, and leaves it if that can't be told; a client that throws is a failure, not a crash; a failed or skipped delete is a warning and still saved; it works on another member's flag (the admin, ISSUE-024); `removeFlag` clears then deletes, deletes nothing when the clear fails, and counts a lost answer that landed as done;
+  - the component: its states with and without a flag, the hint, the chooser (`accept`), progress and disabled buttons, success, a refused file, a failed upload, save or remove, Remove moving focus to the upload button, one change at a time, the input emptied for the same file again, a later failure replacing a confirmation, the second upload deleting the first's file, the admin's wording, unique ids, and a non-https `flag_url` never shown;
+  - the profile page: the slot holds the component; uploads go to `account.profile.id`'s folder and row; `account.profile.flag_url` follows an upload and a removal; the form's Save never sends `flag_url`; with the real stylesheet at 360 px, nothing overflows, buttons are 44 px, and the round picture sits beside the text.
+- [ ] Manual (Boss, on dev): `tests/manual/test_015_flag_upload.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Validation and upload component
-- [ ] Wire into the profile page
+- [x] Write tests
+- [x] Validation and upload component
+- [x] Wire into the profile page
+- [x] Styles, README § Flag upload, ADR-035, manual checklist
+- [ ] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
 
 ### Notes
 - Depends on: 004, 014.
@@ -1020,6 +1029,19 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - Timestamped names mean no `upsert`. Order: upload the new file, then update `flag_url` to `getPublicUrl(path)` (an https URL, which satisfies `users_flag_url_check`), then `remove()` the old file. Get the old path by stripping the public-URL prefix up to `/flags/`. If removing fails, the only cost is an orphaned file.
   - `remove()` works only in your own folder (the admin's: any folder). A file the caller may not delete is skipped, not reported as an error, so check the returned list if it matters.
 - From ISSUE-014 (ADR-032): the profile page's flag slot is `.profile-flag` in `profile.js`'s `renderFlagSlot()`: an `<img class="profile-flag-image">` from `avatarUrl(flag_url)` and a placeholder line to replace. The profile form's Save doesn't send `flag_url`, so the upload saves it itself; afterwards update the slot's image (and, if other views need it, `account.profile`).
+- As built (ADR-035):
+  - `public/js/flags.js` exports `renderFlagUpload`, `uploadFlag`, `removeFlag`, `checkFlagFile`, `validateFlagFile`, `validateFlagDimensions`, `readImageSize`, `buildFlagPath`, `flagPathFromUrl`, and `FLAG_BUCKET`, `MAX_FLAG_BYTES`, `MAX_FLAG_SIZE_PX`, `FLAG_ACCEPT`, `FLAG_MESSAGE`, `FLAG_TEXT`, `FLAG_PROBLEM`. Its header notes the SPEC § Project Structure deviation (SPEC puts flag upload in `profile.js`; the admin's editor reuses it).
+  - `profile.js`'s `renderFlagSlot()` puts `renderFlagUpload` in `.profile-flag`, outside the form, for `account.profile.id`, and its `onChange` sets `account.profile.flag_url`. The rest of the page is unchanged. `claim_membership` doesn't return `flag_url`, so it's undefined in the account until a change is made here.
+  - Checks before anything is sent: type and size, then the format's first bytes, then `createImageBitmap` for the pixels. `createImageBitmap`, not an `<img>` with a `blob:` URL, so ISSUE-030's CSP needs no `blob:`.
+  - Upload: `{users.id}/{epoch-ms}.{jpg|png}`, `contentType` given, `upsert: false`, `cacheControl` one year. Then `update({ flag_url: getPublicUrl(path) }).eq('id', …).select('id,flag_url').maybeSingle()`. Then `remove([old path])`, the old path being the URL's part after `/object/public/flags/`, only if it's in that member's folder with a name `flags.js` makes. A skipped or failed delete is a console warning.
+  - A failed save reads `flag_url` back: the new URL means it landed (carry on); anything else means delete the new file; no answer means leave it. Remove: clear `flag_url`, then delete the file.
+  - No migration: `003_storage.sql`'s bucket and policies, and `002_rls.sql`'s column grant on `flag_url`, already allow all of it.
+  - Styles: their own section, "Flag upload (ISSUE-015)", at the end of `styles.css`. The buttons and status line reuse `.login-submit` and `.login-feedback`. The profile section's now-unused `.profile-flag-image` and `.profile-flag-text` rules were removed.
+  - Decisions beyond the issue text: no confirmation before Remove (removing is like replacing, and uploading again undoes it); a file that claims PNG or JPEG but whose bytes are something else is refused as the wrong type.
+- Results:
+  - `tests/run.sh`: PASS 510/510 (61 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
+  - 22 deliberate breaks to `flags.js`, `profile.js` and `styles.css`, one at a time, all caught: the size limit off by one; the pixel limit needing both sides over; no first-bytes check; width and height swapped; the path in seconds; `upsert` on; no `contentType`; carrying on after a failed upload; deleting the old file before saving; deleting the new file when the save can't be checked; no read-back; a no-row update counted as saved; `flagPathFromUrl` ignoring the folder; the deleted-file list not checked; `removeFlag` deleting before clearing; the input not emptied; no busy guard; focus not restored after Remove; sizes rounded to nearest; `account.profile.flag_url` not kept; the auth user id passed instead of the member id; the picture stacked above the text.
+  - Checked by eye in light and dark themes at 360 px (in a 360 px frame) and 1280 px, against a fake client: the profile card after "Flag saved.", no flag with a refused file, uploading (buttons disabled), and removed. That's where the long sizes got no-break spaces, so "1024 × 1024" never splits across lines.
 
 ---
 
@@ -1456,6 +1478,11 @@ View, edit, register on behalf of, and remove users.
 - From ISSUE-003: `admin_list_users()` already exists. It's admin-checked, returns every column including email and `is_active`, and can be filtered and sorted through PostgREST. test_003 covers "returns emails to the admin, denied to members"; this issue only needs to extend it. The admin edits name, country, flag and RSVP with plain updates, but `role`, `email`, `is_active`/`deactivated_at` and inserts are refused by column grants, so `admin_create_user`, deactivate/reactivate and any role change must be `SECURITY DEFINER` RPCs.
 - From ISSUE-004: the storage policies already let the admin upload, replace and delete files in any member's folder (`flags/{that member's users.id}/…`). Reuse ISSUE-015's component with the target member's id. No new policy is needed.
 - From ISSUE-008: show each user's picture with `avatarUrl(user.flag_url)`, and escape names, emails and countries with `escapeHtml`, or set `textContent`.
+- From ISSUE-015 (ADR-035, README § Flag upload):
+  - The flag picker is `renderFlagUpload({ doc, client, memberId: user.id, flagUrl: user.flag_url, onChange, text })` from `flags.js`. It saves on its own (upload, save `flag_url`, delete the old file), so leave `flag_url` out of the edit form's update. `onChange(url or null)` is the place to update the table row.
+  - Its default wording speaks to the member ("Your flag", "Uploading your flag…"). Pass `text` with any of `FLAG_TEXT`'s keys for "their flag" (`LABEL`, `HINT`, `ALT_FLAG`, `ALT_DEFAULT`, `UPLOADING`, `REMOVING`, `UPLOADED`, `REMOVED`, `UPLOAD_FAILED`, `SAVE_FAILED`, `REMOVE_FAILED`). `FLAG_MESSAGE` (refused files) is neutral already.
+  - The path needs the member's `users.id`, so "register on behalf" must create the profile before the picker can upload a flag: show it after `admin_create_user` returns the id, or on the edit form only.
+  - The old file is deleted only if it's in the edited member's own folder with a name `flags.js` makes, so the admin's wider delete rights can't remove someone else's file through a stray `flag_url`.
 
 ---
 
@@ -1732,6 +1759,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
   - Google consent screen **In production**, with `boardgameolympics.net` and `<ref>.supabase.co` as authorized domains.
   - Facebook: `email` permission, privacy policy and data-deletion URLs (CONTENT_CHECKLIST § Legal Pages), app **Live**, provider switched on. Otherwise remove it from `LOGIN_PROVIDERS` before launch, because its button would lead to a Supabase error page.
   - After deploying, smoke-test one Google and one magic-link sign-in on prod with a real invitation. `tests/manual/test_011_sign_in.md` is written for dev, but its rows 1–4 and 9–10 apply.
+- From ISSUE-015 (ADR-035): flags are `<img>`s from `https://<ref>.supabase.co/storage/v1/object/public/flags/…`, so the CSP's `img-src` needs the Supabase origin (or `'self'` only, once ISSUE-033's proxy serves them). Uploads go to the same origin under `connect-src`. Nothing needs `blob:`: the upload measures pictures with `createImageBitmap` and never shows a `blob:` URL. Add a flag upload and a replace to the prod smoke checklist (`tests/manual/test_015_flag_upload.md` rows 3 and 6).
 ---
 
 ## [ISSUE-031] Supabase keep-alive
