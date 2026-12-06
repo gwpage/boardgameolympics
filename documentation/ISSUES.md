@@ -90,6 +90,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 035 | Test server drops connections when Chrome loads many modules at once | — |
 | 036 | Flags: any pixel size (keep the 2 MB limit) | 015 |
 | 037 | Admin — download all of this year's flags | 015, 020 |
+| 038 | `tests/run.sh` reports success when the test page hangs or Chrome dies | — |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -99,7 +100,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
-8. 023, 024, 026, 028, 029, 036, 037
+8. 023, 024, 026, 028, 029, 036, 037, 038
 9. 030
 
 ---
@@ -2213,3 +2214,54 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
   - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
   - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
+
+---
+
+## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
+
+- **Type:** Bugfix
+- **Status:** Open
+- **Branch:** `issue/038-run-sh-hang-exit-code`
+- **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
+- **PR:** —
+
+### Description
+`tests/run.sh` promises "Exits non-zero if anything failed in any zone", with exit 1 for "failures / crash / timeout". In two cases it exits 0 instead:
+- the page posts no report within `TEST_TIMEOUT_S` (a test hangs);
+- headless Chrome exits before reporting.
+
+Both failure messages (lines 130 and 132) contain `${zone:-this machine's}` inside double quotes. macOS's `/bin/bash` is 3.2, which the script runs under (`#!/usr/bin/env bash`). It reads the apostrophe as the start of a quoted string inside the expansion, prints "bad substitution: no closing `}'", and the script dies on the first failure. Its `EXIT` trap then cleans up, and the script's exit status is 0.
+
+Reproduced on 2026-12-06: `TEST_TIMEOUT_S=1 tests/run.sh` (too short for the suite to report) printed "tests/run.sh: line 132: bad substitution" once, ran no further time zones, and exited 0.
+
+No past result was wrong. Every run reported in this tracker shows a `PASS — n/n` line for all three time zones, and that line only prints after a full report. But anything that trusts the exit code alone, such as a future CI job or a shell `&&`, would take a hanging suite for a passing one. Found by ISSUE-021's subagent.
+
+A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is shown as text by passing `<img src=x onerror=alert(1)>`. If that escaping ever broke, the `alert()` would block headless Chrome, so the run would hang instead of failing. ISSUE-021's tests already use a harmless payload for this reason.
+
+### Acceptance Criteria
+- [ ] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
+- [ ] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
+- [ ] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
+- [ ] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
+- [ ] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
+
+### Tests
+- **Test file(s):** `tests/test_038_run_sh.sh`, next to `tests/run.sh` and `tests/test_035_test_server.sh`.
+- [ ] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
+- [ ] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
+- [ ] Neither case leaves a `tests/server.py` or Chrome process running.
+- [ ] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
+
+### Tasks
+- [ ] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
+- [ ] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
+- [ ] Make the `EXIT` trap keep a failing status
+- [ ] Replace `test_020`'s `alert` payload
+- [ ] README's testing section and SPEC § Testing: name the new test
+
+### Notes
+- Depends on: nothing. It fixes the test tooling on `master`, so like ISSUE-035 it can go ahead of feature work.
+- The fix shouldn't need bash 4 features: macOS ships 3.2, and nothing here should require installing a newer bash.
+- No ADR needed: it's a bug fix to the test runner.
+
+---
