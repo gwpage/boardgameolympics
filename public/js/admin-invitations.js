@@ -815,9 +815,9 @@ function renderRow(doc, invitation, { siteUrl, clipboard, now, onRevoke }) {
     doc,
     'tr',
     { role: 'row', 'data-invitation-id': invitation.id },
-    // Short values never break; an address may break anywhere, so a long one can't widen the table.
+    // Short values stay on one line (styles.css); an email address may break anywhere, like everything in the card.
     cell(COLUMN.TYPE, invitationTypeLabel(invitation), { class: 'invitations-nowrap' }),
-    cell(COLUMN.SENT_TO, isEmail ? invitation.email ?? '' : INVITATIONS_TEXT.ANYONE_WITH_LINK, { class: 'invitations-sent-to' }),
+    cell(COLUMN.SENT_TO, isEmail ? invitation.email ?? '' : INVITATIONS_TEXT.ANYONE_WITH_LINK),
     cell(COLUMN.STATUS, invitationStatusLabel(invitation), { class: 'invitations-nowrap', title: revokedTitle }),
     cell(COLUMN.CREATED, timeElement(doc, invitation.created_at, now)),
     cell(COLUMN.ACCEPTED, invitation.accepted_at ? timeElement(doc, invitation.accepted_at, now) : INVITATIONS_TEXT.NO_DATE),

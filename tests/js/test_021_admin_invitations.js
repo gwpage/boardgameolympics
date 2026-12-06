@@ -54,6 +54,8 @@ import { formatFullTimestamp } from '../../public/js/util.js';
 const REPO_ROOT = new URL('../../', import.meta.url);
 
 const PHONE_WIDTH_PX = 360;
+/** An iframe just wide enough for the panel to be a table: 48rem of panel, plus the card's padding and the body's margin. */
+const TIGHT_TABLE_WIDTH_PX = 840;
 const MIN_TOUCH_TARGET_PX = 44;
 
 /** Where the site is served locally (app.js's baseUrl), and in production. */
@@ -735,15 +737,18 @@ describe('admin invitations: the list', () => {
   });
 
   it('text from the database is shown as text, never as markup', async () => {
-    const sneaky = invitation({ id: '00000000-0000-4000-8000-0000000000c1', type: 'email', email: '<img src=x onerror=alert(1)>@x.y' });
+    // Harmless markup on purpose: a script payload (onerror=alert…) would block
+    // the test page if it ever ran, instead of failing this test.
+    const sneaky = invitation({ id: '00000000-0000-4000-8000-0000000000c1', type: 'email', email: '<b>bold</b>@x.y' });
     const client = createFakeClient({
       list: [{ data: [sneaky], error: null }],
-      guests: [{ data: [guest({ name: '<img src=x onerror=alert(2)>' })], error: null }],
+      guests: [{ data: [guest({ name: '<i>Italic</i> Name', email: '<u>u</u>@x.y' })], error: null }],
     });
     const { panel } = await renderLoaded({ client });
-    assertEqual(panel.querySelector('img'), null);
-    assert(panel.textContent.includes('<img src=x onerror=alert(1)>@x.y'), 'the email, as typed');
-    assert(panel.textContent.includes('<img src=x onerror=alert(2)>'), 'the name, as typed');
+    assertEqual(panel.querySelector('b, i, u'), null, 'no element was made from the text');
+    assert(panel.textContent.includes('<b>bold</b>@x.y'), 'the invitation email, as typed');
+    assert(panel.textContent.includes('<i>Italic</i> Name'), 'the name, as typed');
+    assert(panel.textContent.includes('<u>u</u>@x.y'), "the guest's email, as typed");
   });
 });
 
@@ -990,7 +995,19 @@ describe('admin invitations: the panel', () => {
     assertEqual(clipboard.written[0], `${LIVE_SITE}?invite=${PENDING_LINK.token}`);
   });
 
-  it('after the admin leaves, a late answer changes nothing and logs nothing', async () => {
+  it('after the admin leaves, a late list is not drawn', async () => {
+    const hold = deferred();
+    const context = panelContext({ client: createFakeClient({ list: [hold.promise] }) });
+    const panel = renderInvitationsPanel(context, { clipboard: fakeClipboard(), confirm: () => true, now: () => NOW });
+    context.leave();
+    hold.resolve({ data: LIST, error: null });
+    await settle();
+    await settle();
+    assertEqual(panel.querySelector('.invitations-table'), null, 'no table');
+    assert(panel.querySelector('.invitations-list [data-state="loading"]'), 'still as it was left');
+  });
+
+  it('after the admin leaves, a late failure changes nothing and logs nothing', async () => {
     const hold = deferred();
     const context = panelContext({ client: createFakeClient({ list: [hold.promise] }) });
     const panel = renderInvitationsPanel(context, { clipboard: fakeClipboard(), confirm: () => true, now: () => NOW });
@@ -1021,9 +1038,16 @@ describe('admin invitations: in the admin page', () => {
 });
 
 describe('admin invitations: layout', () => {
-  /** Renders the loaded panel in an iframe of the given width with styles.css, and measures it. */
+  /**
+   * Renders the loaded panel in an iframe of the given width with styles.css,
+   * inside the card admin.js puts it in (.admin-panel breaks words anywhere,
+   * which the table has to undo), and measures it.
+   */
   async function panelAt(width) {
     const { panel } = await renderLoaded();
+    const card = document.createElement('section');
+    card.className = 'admin-panel';
+    card.append(panel);
     const frame = document.createElement('iframe');
     frame.style.width = `${width}px`;
     try {
@@ -1034,7 +1058,7 @@ describe('admin invitations: layout', () => {
       const style = doc.createElement('style');
       style.textContent = await response.text();
       doc.head.append(style);
-      doc.body.append(doc.adoptNode(panel));
+      doc.body.append(doc.adoptNode(card));
       const linkRow = panel.querySelector(`tr[data-invitation-id="${PENDING_LINK.id}"]`);
       const [copy, revoke] = [INVITATIONS_TEXT.COPY, INVITATIONS_TEXT.REVOKE].map((label) => buttonIn(linkRow, label).getBoundingClientRect());
       const typeText = doc.createRange();
@@ -1069,7 +1093,8 @@ describe('admin invitations: layout', () => {
   });
 
   it('on a wide screen the list is a table with its column headings, one row per invitation', async () => {
-    const { headerShown, pageOverflows, actionsDisplay, buttonsOnOneLine, typeLines } = await panelAt(1280);
+    // Just wide enough for the table (48rem inside the card): where columns are tightest.
+    const { headerShown, pageOverflows, actionsDisplay, buttonsOnOneLine, typeLines } = await panelAt(TIGHT_TABLE_WIDTH_PX);
     assertEqual(headerShown, true);
     assertEqual(pageOverflows, false);
     assertEqual(actionsDisplay, 'table-cell', 'the buttons\' cell is still a table cell');

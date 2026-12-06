@@ -1383,20 +1383,15 @@ h1[tabindex="-1"]:focus {
 .invitations-table {
   width: 100%;
   border-collapse: collapse;
-  /*
-   * The card breaks words anywhere (.admin-panel), which would let the table
-   * squeeze "Email" into "Emai l". Words break normally here; only an email
-   * address may break anywhere (.invitations-sent-to).
-   */
-  overflow-wrap: normal;
 }
 
+/*
+ * Short values that read wrongly split ("0 of" over "1"). A guard only: the
+ * table shows from 48rem of panel, where they fit anyway. Email addresses
+ * still break anywhere (.admin-panel), so a long one can't widen the table.
+ */
 .invitations-nowrap {
   white-space: nowrap;
-}
-
-.invitations-sent-to {
-  overflow-wrap: anywhere;
 }
 
 .invitations-table th,
