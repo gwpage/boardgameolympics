@@ -56,6 +56,7 @@
 import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
 import { renderThemePanel } from './admin-theme.js';
+import { renderEmailsPanel } from './admin-emails.js';
 import { renderInvitationsPanel } from './admin-invitations.js';
 import { renderModerationPanel } from './admin-messages.js';
 import { renderUsersPanel } from './admin-users.js';
@@ -111,7 +112,7 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'emails',
       label: 'Emails',
-      render: placeholderPanel('the RSVP follow-up and event reminder emails', 'ISSUE-027'),
+      render: renderEmailsPanel,
     },
     {
       key: 'messages',
