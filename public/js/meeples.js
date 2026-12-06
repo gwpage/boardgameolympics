@@ -230,8 +230,10 @@ export function renderMeeple(doc, { client, message, viewer }) {
     }
   };
 
-  // The two refer to each other; both exist before either can run.
-  /** A tap anywhere outside this meeple closes the likers it opened. */
+  /**
+   * A tap anywhere outside this meeple closes the likers it opened. It and
+   * closeLikers (below) refer to each other; both exist before either runs.
+   */
   const closeOnTapOutside = (event) => {
     if (!meeple.contains(event.target)) {
       closeLikers();

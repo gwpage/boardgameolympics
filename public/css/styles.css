@@ -938,6 +938,8 @@ h1[tabindex="-1"]:focus {
  *   words wrap instead of widening the page.
  * - Over the limit, the counter says how many characters too many and gets a
  *   red bar, so colour is never the only signal.
+ * The meeples, and each message's .board-actions row, have their own section
+ * at the end of the file ("Meeple likes (ISSUE-017)").
  */
 
 .board-compose {
