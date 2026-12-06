@@ -804,3 +804,33 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Unsaved input is lost on a panel switch. If a panel holds a lot of typing (ISSUE-027's edited email, say), it should warn or keep a draft itself.
   - The address shows the panel, but `<title>` stays "Admin · Board Game Olympics" for every panel, because `app.js` sets it from the view.
   - The "Admin" heading gets focus after a panel switch, not the panel's own heading. That's consistent with every other page. ISSUE-029's accessibility pass can revisit it.
+
+---
+
+## [ADR-036] Meeple likes: embedded in the board's query, an optimistic toggle with one request at a time, and the likers as a tooltip
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-017 puts a meeple "like" button on every message: a count, gray until the viewer gives one and orange after, who gave meeples on hover, tap or focus, no double likes, and an accessible toggle.
+  - Members may insert only `message_id` and `user_id` into `message_likes`, as themselves and only on messages they can see (the current year), and delete only their own likes. `UNIQUE (message_id, user_id)` allows one like per person (002_rls.sql, ADR-017).
+  - Members can't see removed members' profiles (A4, A5), but those likes still count. The admin can see the profiles.
+  - The board never redraws a message once it's shown, and nothing is live (ADR-033, SPEC § Non-Goals).
+  - Touch screens can't hover, and on them a tap on the button is the toggle itself.
+- **Decision:**
+  - **The likes come with the messages.** `meeples.js` exports `LIKES_COLUMNS` (`likes:message_likes(user_id,liker:users(name))`), which `messages.js` appends to `MESSAGE_COLUMNS`. The post's insert asks for the same columns, so a new message arrives with `likes: []`. There are no requests per message, and no migration: 001 and 002 already allow all of it.
+  - **A file of its own**, `public/js/meeples.js`, as with `util.js`, though SPEC § Project Structure lists none. It holds `toggleLike`, `summarizeLikes`, `likersText`, `renderMeeple`, `LIKES_COLUMNS` and `MEEPLE_TEXT`; `messages.js` stays about posting and reading.
+  - **Controls go in a row under the text.** `renderMessage(doc, message, now, controls)` puts `controls` in a `.board-actions` row after `.board-text`. `renderBoard()`'s `messageControls(message)` makes them: the meeple now, ISSUE-026's delete later. Each control updates itself.
+  - **The toggle is optimistic.** A press changes the button at once, then saves: an insert of `{ message_id, user_id }` to give, or a delete filtered on both columns to take back. On failure the button goes back to how it was, a line beside it says so (`role="alert"`, the error bar of `.login-feedback`), and Supabase's error goes to the console. The next press clears the line.
+  - **One request at a time per button, and presses meanwhile are ignored** (`aria-busy`, but not `disabled`, which would drop keyboard focus). The alternative was to remember the last press and send it when the first request finishes. It was rejected because a double-click, a common habit, would then give a meeple and take it back. With this rule it gives one, and the unique constraint refuses a second like anyway.
+  - **"Already liked" counts as saved.** An insert refused with 23505 (unique_violation; given in another tab, say) means the meeple is there, which is what was asked. Taking back a like that's already gone isn't an error either, because PostgREST answers 204 whether or not a row was deleted.
+  - **Who gave meeples:** "You" first, then the names the viewer can see in alphabetical order (en-US, ignoring case and accents), then "1 former member" or "N former members". They're joined as English lists are ("You, Priya, and Sam"). With none, it says "No meeples yet. Be the first!". The embed has no order, so the sorting decides it.
+  - **The list is a tooltip** (`role="tooltip"`), tied to the button by `aria-describedby`, so screen readers read it with the button. The stylesheet shows it on hover (only `@media (hover: hover)`), on keyboard focus (`:focus-visible`), and while `data-open` is set. A tap (a `pointerdown` of type touch or pen, then the click) sets `data-open`, and the next tap elsewhere clears it. Escape hides it until the pointer or focus leaves (`data-dismissed`), as WCAG 1.4.13 asks. It floats above the button, over the text, so it never moves the page.
+  - **The look.** The icon is an inline `<svg>` that `<use>`s `assets/images/meeple.svg#meeple`, so the art lives in one file and is painted with `currentColor`: `--meeple-inactive`, or `--meeple-active` when `aria-pressed="true"`. Every button is a faint pill (`--border`). A given meeple's pill turns `--meeple-active` and its count goes bold, so hue isn't the only signal (WCAG 1.4.1). The button is a 44px target. The tooltip uses the page's colours swapped (`--text-primary` behind `--bg-card`), so it stands out in both themes.
+  - **The label** is "Give a meeple (N so far)", with `aria-pressed` for the state. The visible count, 0 included, is part of it (WCAG 2.5.3).
+- **Consequences:**
+  - On a touch screen, seeing who gave meeples without giving one means tapping twice (give, then take back). A separate "who" button, or a long press, would avoid that at the cost of a second control or a hidden gesture. This is a decision for the Boss; the tooltip-on-the-button fits the issue's empty-state prompt and keeps one control.
+  - Counts and names are as of the page load. Other people's meeples show on the next visit to the dashboard.
+  - Each page of messages carries its likes and the likers' names. That's small at this event's size; a very popular message adds a name per like.
+  - `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics. The count, in `--text-secondary`, and the pill keep the button findable. COLORS.md sets the token, so a change starts there; ISSUE-029's accessibility pass can revisit it.
+  - The admin sees removed members' names in the list, because Row Level Security lets the admin read deactivated profiles; members see "former member".
+  - Deleting a message (ISSUE-026) deletes its likes (`ON DELETE CASCADE`). Archived years (ISSUE-028) hide their messages, and their likes with them.
