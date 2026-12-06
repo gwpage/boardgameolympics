@@ -1026,7 +1026,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
 ## [ISSUE-016] Message board
 
 - **Type:** Feature
-- **Status:** Complete (pending dev acceptance: the Boss runs `tests/manual/test_016_messages.md` on dev)
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_016_messages.md` on dev; no migration needed)
 - **Branch:** `issue/016-message-board`
 - **Spec Reference:** SPEC.md § Message Board
 - **PR:** #26
@@ -1050,13 +1050,13 @@ Post and read plain-text messages, newest first, with infinite scroll.
 - [x] The query uses a `(created_at, id)` cursor, limit 20, filtered to the current year.
 - [x] Posting prepends the new message without a reload.
 - [x] Added: spaces and line breaks around a message are dropped and not counted; a removed author is "Former member"; the year is asked for once, and a failed year or page shows Try again, which recovers; the counter ("1,001 / 1,000: 1 too many"), `aria-invalid` and Post's disabled state follow typing; the insert sends only `user_id` and the trimmed text; a failed post keeps the text, says why and logs Supabase's error; a double press sends one insert; a post during the first load shows once; the first post clears "No messages yet"; leaving the page or stopping the app stops the board; with the real stylesheet, line breaks show and nothing is wider than a 360 px phone.
-- [ ] Manual (Boss, on dev): `tests/manual/test_016_messages.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_016_messages.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] `public/js/messages.js` compose, list, and pagination
 - [x] Styles, README § Message board, ADR-033, manual checklist
-- [ ] Run `tests/manual/test_016_messages.md` on dev (Boss)
+- [x] Run `tests/manual/test_016_messages.md` on dev (Boss)
 
 ### Notes
 - Depends on: 008, 012.
