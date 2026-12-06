@@ -45,11 +45,14 @@
  *   - Nothing changed sends nothing ("Nothing to save").
  *   - The database stamps updated_at itself (the set_updated_at trigger).
  *
- * WHEN EVERYONE SEES IT (assumption A9)
- *   The sidebar is fetched once per page load (sidebar.js, ADR-027). A saved
- *   change shows in everyone's sidebar, the admin's included, the next time
- *   they open or reload the site, and the confirmation says so. This panel
- *   doesn't redraw the sidebar beside it.
+ * WHEN EVERYONE SEES IT (SPEC § Theme Management, assumption A9)
+ *   The member layout keeps one sidebar per page load (sidebar.js, ADR-027),
+ *   so without help the admin would see the old date on Home until a reload.
+ *   After a save, this panel redraws the sidebar beside it (refreshSidebar),
+ *   so the admin sees the change at once, as SPEC § Theme Management says.
+ *   Everyone else's sidebar catches up the next time they open or reload the
+ *   site (A9: nothing is live), and the confirmation says so. The Boss asked
+ *   for this after testing on dev (2026-12-06).
  *
  * SECURITY
  *   Only the admin reaches this panel (router.js), but that is convenience.
@@ -69,6 +72,7 @@
 
 import { createElement as create, formatEventDate } from './util.js';
 import { fieldError, showFieldErrors } from './registration.js';
+import { SIDEBAR_ID, renderSidebar } from './sidebar.js';
 
 /** The longest theme title and description the database allows (event_settings_theme_title_check, _desc_check). */
 export const MAX_THEME_TITLE_LENGTH = 100;
@@ -100,7 +104,7 @@ export const THEME_MESSAGE = Object.freeze({
   TITLE_REQUIRED: 'Enter a theme title.',
   TITLE_TOO_LONG: `The theme title can be at most ${NUMBER_FORMAT.format(MAX_THEME_TITLE_LENGTH)} characters.`,
   DESC_TOO_LONG: `The description can be at most ${NUMBER_FORMAT.format(MAX_THEME_DESC_LENGTH)} characters.`,
-  SAVED: 'Saved. Everyone, you included, sees the change in the sidebar the next time they open or reload the site.',
+  SAVED: 'Saved. Your sidebar shows it now; everyone else sees it the next time they open or reload the site.',
   NO_CHANGES: "Nothing to save: you haven't changed anything.",
   SAVE_FAILED: "Couldn't save. Check your internet connection, then try again.",
   ALREADY_CREATED: "This year's event was just set up somewhere else. Reload the page to see it, then make your changes again.",
@@ -533,9 +537,22 @@ function renderForm(doc, { client, year, settings, onCreated }) {
     if (creating) {
       onCreated();
     }
+    refreshSidebar(doc, client);
     setFeedback(THEME_MESSAGE.SAVED, TONE.SUCCESS);
   });
 
   fill(saved);
   return form;
+}
+
+/**
+ * Swaps the sidebar beside the panel for a new one, which reads the settings
+ * again, so the admin sees a save at once (see WHEN EVERYONE SEES IT). The
+ * sidebar never throws, and shows its own message if that read fails. With no
+ * sidebar on the page (the panel drawn on its own, as in tests) it does nothing.
+ * app.js keeps no reference to the old sidebar: it finds the page slot by class
+ * each time, so replacing the element is safe.
+ */
+function refreshSidebar(doc, client) {
+  doc.getElementById(SIDEBAR_ID)?.replaceWith(renderSidebar({ doc, client }));
 }

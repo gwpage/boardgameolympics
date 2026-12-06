@@ -833,25 +833,82 @@ describe('admin theme: in the admin page and the sidebar', () => {
     assertEqual(sidebar.querySelector('.sidebar-description')?.textContent, 'Rockets.\nAstronauts.');
   });
 
-  it('saving leaves the sidebar already on the page alone: it catches up on the next load (A9)', async () => {
-    const client = createFakeClient();
+  // The Boss's dev test (2026-12-06): a saved date didn't show on Home until a
+  // reload, because the member layout keeps one sidebar per page load. SPEC
+  // § Theme Management says the change shows "immediately", so the admin's own
+  // sidebar is redrawn after a save. Everyone else's still catches up on their
+  // next load (A9): nothing is live.
+  /** The sidebar and the panel side by side, as the member layout puts them. */
+  async function sidebarBesidePanel(client) {
     const sidebar = renderSidebar({ doc: document, client });
     await waitFor(() => !sidebar.hasAttribute('aria-busy'), 'the sidebar to load');
     const root = await renderLoaded(themeContext({ client }));
-    const page = parts(root);
     const container = document.createElement('div');
     container.append(sidebar, root);
+    return { sidebar, root, container, page: parts(root) };
+  }
+
+  /** How many times the sidebar has read the settings (its query is the one that orders by year). */
+  const sidebarReads = (client) => client.queries.filter((steps) => steps.some((step) => step[0] === 'order')).length;
+
+  it('saving redraws the sidebar beside the panel, so the admin sees the change at once', async () => {
+    const client = createFakeClient();
+    const { sidebar, root, container, page } = await sidebarBesidePanel(client);
+    await attached(container, async () => {
+      type(page.date, '2027-02-13');
+      type(page.title, 'Space Race');
+      await submitAndWait(root);
+      const fresh = document.getElementById('sidebar');
+      assert(fresh && fresh !== sidebar, 'a new sidebar in place of the old one');
+      assert(container.firstElementChild === fresh, 'in the same place');
+      await waitFor(() => !fresh.hasAttribute('aria-busy'), 'the new sidebar to load');
+      assertEqual(fresh.querySelector('.sidebar-date time')?.getAttribute('datetime'), '2027-02-13');
+      assertEqual(fresh.querySelector('.sidebar-title')?.textContent, 'Space Race');
+      assertEqual(page.feedback.textContent, THEME_MESSAGE.SAVED, 'the confirmation stays');
+    });
+    assertEqual(sidebarReads(client), 2, 'once when the page loaded, once after the save');
+  });
+
+  it("creating this year's settings redraws the sidebar too", async () => {
+    const client = createFakeClient({ row: null });
+    const { sidebar, root, container, page } = await sidebarBesidePanel(client);
+    await attached(container, async () => {
+      type(page.date, '2027-02-13');
+      type(page.title, 'Space Race');
+      await submitAndWait(root);
+      const fresh = document.getElementById('sidebar');
+      assert(fresh && fresh !== sidebar, 'a new sidebar in place of the old one');
+      await waitFor(() => !fresh.hasAttribute('aria-busy'), 'the new sidebar to load');
+      assertEqual(fresh.querySelector('.sidebar-title')?.textContent, 'Space Race');
+    });
+  });
+
+  it('a failed save, or nothing to save, leaves the sidebar as it was', async () => {
+    const client = createFakeClient({ saves: [{ data: null, error: { code: '08006', message: 'offline' } }] });
+    const { sidebar, root, container, page } = await sidebarBesidePanel(client);
     await attached(container, async () => {
       type(page.title, 'Space Race');
       await submitAndWait(root);
+      assertEqual(page.feedback.textContent, THEME_MESSAGE.SAVE_FAILED);
+      type(page.title, ROW.theme_title);
+      await submitAndWait(root);
+      assertEqual(page.feedback.textContent, THEME_MESSAGE.NO_CHANGES);
       await settle();
       assert(document.getElementById('sidebar') === sidebar, 'the same sidebar element');
       assertEqual(sidebar.querySelector('.sidebar-title')?.textContent, ROW.theme_title, 'still showing what it loaded');
     });
-    assertEqual(
-      client.queries.filter((steps) => steps.some((step) => step[0] === 'order')).length,
-      1,
-      'the sidebar read the settings once, when it was built'
-    );
+    assertEqual(sidebarReads(client), 1, 'the sidebar read the settings once, when it was built');
+  });
+
+  it('saving with no sidebar on the page (the panel on its own) still works', async () => {
+    const client = createFakeClient();
+    const root = await renderLoaded(themeContext({ client }));
+    const page = parts(root);
+    await attached(root, async () => {
+      type(page.title, 'Space Race');
+      await submitAndWait(root);
+    });
+    assertEqual(page.feedback.textContent, THEME_MESSAGE.SAVED);
+    assertEqual(sidebarReads(client), 0, 'no sidebar, so nothing to redraw');
   });
 });
