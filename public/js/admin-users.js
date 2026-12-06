@@ -2,9 +2,9 @@
  * admin-users.js: the admin panel's Users section at #/admin/users
  * (ISSUE-024, ADR-040; SPEC § User Management, § RSVP Flow).
  *
- * SPEC DEVIATION: SPEC § Project Structure has one admin.js. That file is the
- * admin page's shell (ADR-034), and each panel with real code gets its own
- * admin-<panel>.js, as admin-theme.js does (ADR-038).
+ * FILE LAYOUT: one file per admin panel (SPEC § Project Structure, ADR-041).
+ * admin.js is the admin page's shell (ADR-034) and imports this panel's
+ * render function into its ADMIN_PANELS entry.
  *
  * THREE VIEWS, BY ADDRESS (admin.js passes what follows #/admin/users as subpath)
  *   #/admin/users        Everyone, in a table: flag, name, email, country,
