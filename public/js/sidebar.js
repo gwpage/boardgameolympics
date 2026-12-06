@@ -38,6 +38,12 @@ const TOGGLE_LABEL = 'About this year’s theme';
 const DESCRIPTION_ID = 'sidebar-description';
 
 /**
+ * The sidebar's id. There's one on every member page. The Theme panel
+ * (admin-theme.js, ISSUE-025) finds it by this to redraw it after a save.
+ */
+export const SIDEBAR_ID = 'sidebar';
+
+/**
  * The current event: the event_settings row with the highest year (ADR-008).
  *
  * @param {object} client  The Supabase client, signed in as a member.
@@ -69,7 +75,7 @@ export function renderSidebar({ doc, client }) {
   const sidebar = create(
     doc,
     'aside',
-    { class: 'sidebar', id: 'sidebar', 'aria-label': "This year's event", 'aria-busy': 'true' },
+    { class: 'sidebar', id: SIDEBAR_ID, 'aria-label': "This year's event", 'aria-busy': 'true' },
     statusLine(doc, SIDEBAR_TEXT.loading)
   );
   fillIn(sidebar, doc, client);

@@ -55,6 +55,7 @@
 
 import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
+import { renderThemePanel } from './admin-theme.js';
 import { renderInvitationsPanel } from './admin-invitations.js';
 
 /** The admin page's address; a panel's is this plus "/<key>". Matches router.js's ROUTES. */
@@ -103,7 +104,7 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'theme',
       label: 'Theme',
-      render: placeholderPanel("this year's event date, theme title and description", 'ISSUE-025'),
+      render: renderThemePanel,
     },
     {
       key: 'emails',
