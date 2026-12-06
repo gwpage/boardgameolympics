@@ -11,8 +11,9 @@
  *  3. loadProfile and saveProfile: the queries they send to the member's own
  *     `users` row, and how failures come back.
  *  4. The page: loading, the form (name, email shown read-only, country, RSVP,
- *     a flag slot for ISSUE-015), field errors, saving, the confirmation, and
- *     what happens when loading or saving fails.
+ *     the flag slot), field errors, saving, the confirmation, and what
+ *     happens when loading or saving fails. The flag upload in the slot is
+ *     ISSUE-015's, tested in test_015_flag_upload.js.
  *  5. Through startApp: a member on #/profile sees their own profile.
  *
  * Nothing touches the network: the Supabase client and the window are fakes.
@@ -477,7 +478,8 @@ describe('profile: the page', () => {
 
     assertEqual(page.flag.getAttribute('src'), DEFAULT_AVATAR_URL, 'no flag yet: the default avatar');
     assert(page.flag.getAttribute('alt'), 'the flag slot image says what it is');
-    assert(page.flagSlot.textContent.includes('ISSUE-015'), 'flag upload is marked as still to come');
+    assert(page.flagSlot.querySelector('.flag-upload-choose'), 'the flag slot holds the upload (ISSUE-015)');
+    assertEqual(page.flagSlot.textContent.includes('Placeholder'), false, 'no placeholder left');
 
     for (const input of [page.name, page.country, page.attending, page.notAttending]) {
       const label = root.querySelector(`label[for="${input.id}"]`);
