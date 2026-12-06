@@ -56,6 +56,7 @@
 import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
 import { renderThemePanel } from './admin-theme.js';
+import { renderInvitationsPanel } from './admin-invitations.js';
 
 /** The admin page's address; a panel's is this plus "/<key>". Matches router.js's ROUTES. */
 const ADMIN_HASH = '#/admin';
@@ -92,7 +93,8 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'invitations',
       label: 'Invitations',
-      render: placeholderPanel('invite links, email invitations, the invitation list and non-responders', 'ISSUE-021 and ISSUE-023'),
+      // admin-invitations.js (ISSUE-021). ISSUE-023 adds email invitations inside it.
+      render: renderInvitationsPanel,
     },
     {
       key: 'users',

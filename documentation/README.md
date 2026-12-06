@@ -283,7 +283,7 @@ Otherwise the visitor reads "You're not on the guest list", with a Log out butto
 - **The token is kept through sign-in.** A token in the address is saved in localStorage, so it survives a sign-in that comes back without it. The saved copy lasts a day. Once the visitor is in, it's deleted and the token is removed from the address bar, so a copied link can't let someone else in.
 - **An email invitation is for its address only.** Its link signs the guest in as that address. If someone else uses the link while signed in with a different address, they get nothing.
 
-**Trying it on dev.** The admin panel's invitation tools come in ISSUE-021 and ISSUE-023. Until then, make an invitation in the dev SQL Editor (never prod):
+**Trying it on dev.** Sign in as the admin and make a link on **Admin → Invitations** (see [Admin: invitations](#admin-invitations)). Email invitations come in ISSUE-023. You can also make an invitation in the dev SQL Editor (never prod):
 
 ```sql
 -- A one-use link. Open http://localhost:8000/public/?invite=<token> in a private window.
@@ -435,6 +435,28 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 | "Couldn't save", every time | The update matched no row (the profile isn't an active admin) or was refused. The console has Supabase's error; 42501 means a column other than the date, title and description was sent. |
 | "This year's event was just set up somewhere else" | Another tab or person created this year's row after the panel loaded. Reload the page. |
 | Saved, but your sidebar still shows the old theme | It's redrawn after each save, so this shouldn't happen. Reload; if it persists, the console has the sidebar's error. Other people's sidebars show it after they reload (A9). |
+
+---
+
+## Admin: invitations
+
+`#/admin/invitations` (`public/js/admin-invitations.js`, ISSUE-021, ADR-037) is the admin's first panel. It has four parts: make an invite link, email invitations (ISSUE-023), this year's invitations, and the non-responders.
+
+- **Making a link** is a plain INSERT of `{ type: 'link', max_uses }` (1 to 50 people). The database makes the token, and refuses one sent from the browser. The new link is copied at once. If the clipboard refuses (Safari, after the request), it's shown selected, ready for Ctrl+C.
+- **The link** is `buildInviteUrl(baseUrl, token)`: the site's address plus `?invite=<token>`, exactly what `claim_membership` expects. Locally that's `http://localhost:8000/public/?invite=…`.
+- **The list** shows invitations for `current_event_year()`: pending first, then accepted, then revoked, newest first. Pending links have **Copy link**. Anything pending has **Revoke**, which asks first.
+- **Revoking** is an UPDATE of `status` alone. `006_invitation_revocation.sql` lets the API make exactly one change, pending → revoked, and stamps `revoked_at` itself. A used-up invitation can't be revoked (55000), and a revoked one can't come back. Database functions that run as the owner (`claim_membership`, ISSUE-024's removal) aren't limited by it.
+- **Non-responders** are active guests whose RSVP is still `no_response`, read through `admin_list_users()`. Someone who signed in but hasn't sent the registration form is included and marked. `selectNonResponders(users)` is the rule; ISSUE-027's RSVP follow-up uses it too.
+- **Adding email invitations (ISSUE-023):** replace `renderEmailInvitationsSlot()` in `admin-invitations.js`. It gets the view context plus `siteUrl`, `addInvitations(rows)` (puts rows read with `INVITATION_COLUMNS` into the list) and `isActive()`.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't revoke the invitation", every time, with 23514 in the console | `006_invitation_revocation.sql` isn't applied: without its trigger nothing sets `revoked_at`. |
+| "That invitation was used up before it could be revoked" | Someone joined with it after the list loaded. The list has reloaded; nothing is wrong. |
+| "Couldn't load the invitations" or "the guest list" | The console has Supabase's error. 42501: the session isn't the admin's, or something is stripping the sign-in header (ISSUE-033). |
+| A copied link says "not on the guest list" | It's used up, revoked or from last year (the list shows which), or the guest signed in with an address that has a deactivated profile. |
+
+The round trip, making a link and joining with it in a private window, is [`tests/manual/test_021_invitations.md`](../tests/manual/test_021_invitations.md).
 
 ---
 
