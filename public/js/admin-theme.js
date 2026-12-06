@@ -2,10 +2,9 @@
  * admin-theme.js: the admin panel's Theme section at #/admin/theme
  * (ISSUE-025, ADR-038; SPEC § Theme Management, § Sidebar — Yearly Theme).
  *
- * SPEC DEVIATION: SPEC § Project Structure has one admin.js. That file is the
- * admin page's shell (ADR-034), and six panels with their own forms and
- * queries would make it very long, so each panel that needs real code gets
- * its own admin-<panel>.js. The shell imports it into ADMIN_PANELS.
+ * FILE LAYOUT: one file per admin panel (SPEC § Project Structure, ADR-041).
+ * admin.js is the admin page's shell (ADR-034) and imports this panel's
+ * render function into its ADMIN_PANELS entry.
  *
  * WHAT IT SHOWS
  *   The year being edited, then a form: the event date, the theme title and

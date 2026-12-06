@@ -874,6 +874,39 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ---
 
+## [ADR-037] Invitations panel: plain INSERT for links, a trigger for revoking, and who counts as a non-responder
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:** ISSUE-021 builds the Invitations panel: make shareable invite links, list this year's invitations, revoke unused ones, and list non-responders. Points that needed settling:
+  - **`create_link_invitation(max_uses)`.** The acceptance criterion names this RPC. But since ISSUE-003 the admin can already INSERT `type`, `email` and `max_uses` into `invitations` (admin only, by RLS), the column default makes the token from two v4 UUIDs (244 random bits, ADR-009), and the column grant refuses a token sent from the browser (ADR-015).
+  - **Revoking.** It's an UPDATE of `status` (plus `revoked_at`), which the admin is granted. The issue's SQL test says revoking must fail on an accepted invitation, and SPEC § Invitation Management only revokes "an unaccepted invitation or an unused invite link". A column grant says which columns may change, not from what to what. So the API would also let the admin revoke a used-up invitation, bring a revoked one back to `pending`, mark one `accepted` or reopen a used-up one behind `claim_membership`'s use count, and choose any `revoked_at`.
+  - **Server functions must keep their rules.** `claim_membership` (ADR-031) marks links `accepted`, and removing a user (ISSUE-024, ADR-010) is planned to revoke the invitation they joined with, which is accepted.
+  - **Who's a non-responder** (SPEC A13: "registered, active users with `no_response`"). Since ADR-031, a profile exists from the first sign-in, and `registered_at` stays null until its owner sends the registration form. ISSUE-012 suggested `registered_at is not null` for "registered". ISSUE-027's RSVP follow-up says "active users with `no_response`", with no mention of registration.
+  - **The link** a guest gets must be exactly what `claim_membership` expects, both on the site's root in production and under `/public/` locally.
+- **Decision:**
+  - **No `create_link_invitation` RPC.** The panel makes a link with `insert({ type: 'link', max_uses }).select(columns).single()`. That already gives everything the RPC was for: admin only, the token made on the server and never accepted from the browser, and the new row back. An RPC would be a second way in, with its own grants and tests, and nothing more. The SQL test checks the panel's INSERT for all of it.
+  - **Migration `006_invitation_revocation.sql`: a BEFORE UPDATE trigger on `invitations`, `invitations_guard_api_update`.** For the API roles (`anon`, `authenticated`), the only status change allowed is pending → revoked, and the trigger sets `revoked_at` to `now()`, whatever the browser sent.
+    - Revoking a used-up invitation raises 55000 (`object_not_in_prerequisite_state`).
+    - An unchanged status leaves the row as it was, so revoking twice (a double click, a stale list) is harmless, and `revoked_at` can't be rewritten.
+    - Any other status change raises 42501.
+    - A link with uses left is still `pending`, so it can be revoked: that's how the admin stops a link that was passed on. People who already joined keep their accounts.
+  - **The trigger decides by `current_user`**, so its function is *not* `SECURITY DEFINER`. Functions that run as the table owner (`claim_membership`, ISSUE-024's removal), the SQL Editor and `service_role` keep their own rules, just as they already get past the column grants. This kept the grants as they were, so `test_003_rls.sql` didn't change. Revoking the UPDATE grant and adding a `revoke_invitation()` RPC would have done the same job, but it would also have changed ISSUE-003's grant tests.
+  - **Non-responders are active profiles whose RSVP is still exactly `no_response`**, including those who haven't sent the registration form yet. Those are marked "Signed in, but hasn't sent the registration form yet". They haven't answered either, and their invitation already shows as accepted, so a stricter rule would leave them on no list at all. `selectNonResponders(users)` in `admin-invitations.js` is the rule; ISSUE-027 reuses it for the RSVP follow-up. It reads `admin_list_users()` with `id,name,email,rsvp,is_active,registered_at`.
+  - **`buildInviteUrl(siteUrl, token)`** is `auth.js`'s `buildRedirectUrl`, which refuses a token that isn't 64 lowercase hex characters, so a broken link is never handed out. `siteUrl` is `app.js`'s `baseUrl` (origin and path), not just the origin, so local links keep `/public/`.
+  - **Copying.** A new link is copied straight away, which is what the criterion asks. Where the Clipboard API is missing or refuses (Safari refuses after a network request), the link is shown selected in a read-only field, with "Press Ctrl+C (⌘C on a Mac)". `document.execCommand('copy')` isn't used, because browsers have deprecated it. Pending links in the list have Copy link too. Email invitations don't, because their token only works for their own address (ADR-031).
+  - **The list** shows only the current event year (`current_event_year()`, as ADR-033 does). Pending invitations come first, then accepted, then revoked, newest first within each. Revoking asks for confirmation (`window.confirm`), because it can't be undone. On 55000 the panel says the invitation was used up, and reloads the list.
+  - **A link is for 1 to 50 people** in the form. That's a typo guard: the database allows any number from 1.
+  - **The panel lives in its own file**, `public/js/admin-invitations.js`, as ADR-034 allows. `admin.js` changed only by its import and the panel's entry. ISSUE-023's email invitations go in `renderEmailInvitationsSlot()`, which already receives `siteUrl`, `addInvitations(rows)` and `isActive()`.
+  - **The table becomes stacked blocks on a narrow panel.** A container query on the panel's own width does it, because the sidebar takes part of the window on wide screens. Every cell also carries its ARIA role, because changing a table's `display` makes some browsers drop the table semantics.
+- **Consequences:**
+  - `006_invitation_revocation.sql` must be applied to each project. Without it, revoking from the panel fails with 23514, because the panel sends no `revoked_at`. That's loud, not a silent bypass.
+  - ISSUE-024's removal must run as the owner (a `SECURITY DEFINER` RPC) to revoke an accepted invitation. A plain API update is refused. Revoking a multi-use link on one person's removal also stops it for everyone else; that's ISSUE-024's to decide.
+  - ISSUE-023 can keep using a plain INSERT, or the `create_email_invitations` RPC its tests plan. Either way, a revoke from the panel follows the same rule.
+  - "Non-responders" here, and ISSUE-027's follow-up, include people who haven't finished registering. Narrowing it later is one line in `selectNonResponders`. The Boss may prefer the stricter reading.
+  - The panel can't change a link's `max_uses` once it's made, or delete invitations. Neither is granted.
+
+---
+
 ## [ADR-038] Theme panel: update what changed or create the year's row (no upsert), the database's limits, and the sidebar on the next load
 - **Date:** 2026-12-06
 - **Status:** Accepted
@@ -885,7 +918,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - SPEC § Theme Management says changes show in the sidebar "immediately". Assumption A9 says on the next page load, and the sidebar is fetched once per page load (ADR-027).
   - SPEC § Project Structure has a single `admin.js`, which ISSUE-020 made the admin page's shell (ADR-034).
 - **Decision:**
-  - **Its own module.** `public/js/admin-theme.js` holds the panel; `admin.js` imports `renderThemePanel` into its `theme` entry in `ADMIN_PANELS`. It's a SPEC deviation like `sidebar.js` and `registration.js`: one panel's form and queries would otherwise grow the shell.
+  - **Its own module.** `public/js/admin-theme.js` holds the panel; `admin.js` imports `renderThemePanel` into its `theme` entry in `ADMIN_PANELS`. It's a SPEC deviation like `sidebar.js` and `registration.js`: one panel's form and queries would otherwise grow the shell. *(SPEC adopted this layout on 2026-12-06: ADR-041.)*
   - **Loading:** `rpc('current_event_year')`, then `event_settings` with listed columns (`id,year,event_date,theme_title,theme_desc,updated_at`), `year=eq.<year>`, `maybeSingle()`. When rows exist that's the newest one, the row the sidebar shows; before any exist the panel still knows which year to create.
   - **Saving is an update or a create, never PostgREST's upsert:**
     - The year has a row: update only the fields that changed among the three (`buildThemeUpdate`), filtered to that year.
@@ -907,6 +940,44 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - If Start New Year (ISSUE-028) runs in another tab between opening the panel and saving, the save still goes to the year the panel loaded, because the update is filtered by that year. Reloading the panel moves it to the new year.
   - The same save changes the date on the public landing page (`get_public_event_info()`), on its next load.
   - ISSUE-028's form can reuse `validateThemeSettings` and the two limits for the new year's date and theme. Once it has created the new year's row, this panel edits that row, because `current_event_year()` moves to it.
+
+---
+
+## [ADR-039] Message moderation: one Delete control for the board and the admin panel, confirm() first, and no row back counted as a failure
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-026: the admin can delete any message, from the board and from a moderation list in the admin panel. Deleting needs confirmation, and afterwards the message, its likes and its activity feed line must be gone.
+  - The database already had everything (ISSUE-002, ISSUE-003, ISSUE-018):
+    - `authenticated` has DELETE on `messages`, and the `messages_delete` policy lets only an active admin (`is_admin()`) through.
+    - `message_likes.message_id` is `ON DELETE CASCADE`.
+    - `activity_feed` is a view over the messages, so a deleted message's line disappears with it.
+  - Row Level Security turns a delete the caller may not make into one that matches no row, and PostgREST reports success with an empty list.
+  - A DELETE with a WHERE clause also needs the row to pass the SELECT policy, which shows only the current year. So earlier years' messages (the archive, ADR-017) can't be deleted through the API, even by the admin.
+  - SPEC § Project Structure puts moderation in `admin.js`, which ISSUE-020 made the admin page's shell (ADR-034).
+- **Decision:**
+  - **No migration.** `tests/db/test_026_moderation.sql` pins what the app relies on:
+    - members, even a message's author, a deactivated admin and a signed-in stranger delete nothing;
+    - anon is refused;
+    - the admin's delete returns the id and takes the likes and the feed line with it, and nothing else;
+    - deleting it again returns nothing;
+    - last year's messages can't be deleted.
+  - **One control, two places.** `public/js/moderation.js` has `deleteMessage`, `renderDeleteControl` and `removeMessageFromList`.
+    - On the board, `messages.js` adds the control to each message's `.board-actions` row after the meeple, only when `account.profile.role` is `admin`.
+    - The admin panel's **Messages** section (`public/js/admin-messages.js`, `renderModerationPanel`) lists this year's messages with the same control and no meeple or compose box.
+    - It's its own module, so the board needn't import the admin page. That's a SPEC deviation, like `flags.js` and `admin-theme.js`.
+  - **The request:** `.delete().eq('id', id).select('id')`. No row back is a failure, because it means RLS refused it or the message was already gone. The message says to try again, or to reload if it keeps failing. The message stays on the page until a delete is confirmed by the row coming back.
+  - **Confirmation:** the browser's `confirm()`, naming the author: "Delete this message by Sam? Its meeples go with it, and it can't be undone." It's built in, accessible and blocking, and deletes are rare. Cancelling sends nothing. Tests pass a fake `confirm`.
+  - **One request at a time:** presses while a delete is on its way are ignored, so a double click asks once and sends once. The button shows "Deleting…" and `aria-busy`, but isn't disabled, because a disabled button drops keyboard focus.
+  - **After a delete:** the message is removed from that list. If focus was in it, focus moves to the next message's Delete, or the previous one's at the end, so a keyboard user isn't dropped at the top of the page. A deleted id stays in the board's "shown" set, so a page already on its way can't bring it back.
+  - **The look:** the login panel's `.login-submit` button with the theme's red (`--btn-secondary`) text and outline, a 44px touch target, beside the meeple on a phone. The word "Delete" and the question say what it does, so colour isn't the only signal. Its error line reuses `.login-feedback`'s red bar, with `role="alert"`.
+  - The panel pages exactly as the board does (`createInfiniteScroll`, `applyKeysetPage`, `current_event_year()`), without likes in its columns, and stops its scroller through `onLeave`.
+- **Consequences:**
+  - A message deleted in one place (say the panel) stays visible elsewhere (say the board in another tab) until that page reloads. Nothing is live (SPEC § Non-Goals). Pressing Delete on it there says it couldn't be deleted and suggests reloading.
+  - If the board's last message is deleted, the board shows an empty list rather than "No messages yet" until the next load, which ISSUE-016's note accepted. The panel behaves the same.
+  - `confirm()` looks like the browser, not the site. A custom dialog could come with ISSUE-029's accessibility pass if the Boss wants one.
+  - There's no undo and no "deleted by admin" placeholder: the message is simply gone, as SPEC says ("delete any message").
+  - Earlier years' messages can only be removed in the SQL Editor.
 
 ---
 
@@ -932,3 +1003,24 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Someone who joined through a link and is removed frees a place on that link. They can't use it themselves (their address finds their removed profile), but they could sign in with a different address and use it, as anyone with the link could.
   - Registering someone needs no invitation. Their address is the only key: whoever signs in with it, confirmed, gets the profile. The registration form tells the admin so.
   - `admin_list_users()` returns every column; the panel picks the ones it shows through PostgREST.
+
+---
+
+## [ADR-041] Admin panels: one file each, and admin.js is only the shell
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - SPEC § Project Structure listed a single `admin.js` for the whole admin panel: invitations, users, theme, emails and moderation.
+  - ISSUE-020 made `admin.js` the admin page's shell: the access check, the panel links, and the `ADMIN_PANELS` table that later issues fill in (ADR-034).
+  - Each panel since has its own form, queries and wording, and one is hundreds of lines. Putting all six in `admin.js` would make one very long file that eight issues edit at once.
+  - So ISSUE-025 put the Theme panel in `admin-theme.js` and called it a SPEC deviation (ADR-038). ISSUE-021 (`admin-invitations.js`), ISSUE-026 (`admin-messages.js`) and ISSUE-024 (`admin-users.js`, PR #33) did the same.
+  - The Boss approved making this the rule on 2026-12-06.
+- **Decision:**
+  - **`admin.js` is the shell only.** It checks access, draws the panel links and the open panel's card, and sends `#/admin/<panel>` to that panel's render function.
+  - **Each panel lives in `admin-<panel>.js`,** named after its key in `ADMIN_PANELS`, or after what it shows when that reads better (`admin-messages.js` for moderation). It exports one `render…Panel()`, which `admin.js` imports into that panel's entry, and whatever its tests need.
+  - **Code shared with the rest of the site lives with that feature,** not in a panel file, so the member-facing pages never import the admin page. For example, the flag picker is in `flags.js` and the Delete button is in `moderation.js`.
+  - SPEC § Project Structure and CLAUDE.md § Code Organization say so.
+- **Consequences:**
+  - Panel issues touch only their own file and their own line in `admin.js`, so they can be built in parallel and merged in any order.
+  - The file list is longer: anyone looking for a panel's code looks for `admin-<panel>.js`.
+  - The existing panel files' headers no longer call their layout a SPEC deviation.

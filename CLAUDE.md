@@ -37,7 +37,8 @@ One JS file per feature — each module has a clear, single responsibility:
 - `messages.js` — Message board with infinite scroll
 - `profile.js` — Profile editing, country claiming, flag upload
 - `rules.js` — Rules page rendering
-- `admin.js` — Admin panel (invitations, users, themes, emails, moderation)
+- `admin.js` — Admin page shell: access check, panel links, routing to `#/admin/<panel>`
+- `admin-<panel>.js` — One file per admin panel (`admin-invitations.js`, `admin-theme.js`, `admin-messages.js`, …); `admin.js` imports each panel's render function (ADR-041)
 - `theme.js` — Light/dark mode, system preference detection
 
 Single `css/styles.css` file organized by section comments.

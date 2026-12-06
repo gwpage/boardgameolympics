@@ -56,6 +56,8 @@
 import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
 import { renderThemePanel } from './admin-theme.js';
+import { renderInvitationsPanel } from './admin-invitations.js';
+import { renderModerationPanel } from './admin-messages.js';
 import { renderUsersPanel } from './admin-users.js';
 
 /** The admin page's address; a panel's is this plus "/<key>". Matches router.js's ROUTES. */
@@ -93,7 +95,8 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'invitations',
       label: 'Invitations',
-      render: placeholderPanel('invite links, email invitations, the invitation list and non-responders', 'ISSUE-021 and ISSUE-023'),
+      // admin-invitations.js (ISSUE-021). ISSUE-023 adds email invitations inside it.
+      render: renderInvitationsPanel,
     },
     {
       key: 'users',
@@ -113,7 +116,8 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'messages',
       label: 'Messages',
-      render: placeholderPanel('deleting messages from the board', 'ISSUE-026'),
+      // admin-messages.js (ISSUE-026). The board also has Delete on each message, for the admin.
+      render: renderModerationPanel,
     },
     {
       key: 'new-year',

@@ -90,6 +90,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 035 | Test server drops connections when Chrome loads many modules at once | — |
 | 036 | Flags: any pixel size (keep the 2 MB limit) | 015 |
 | 037 | Admin — download all of this year's flags | 015, 020 |
+| 038 | `tests/run.sh` reports success when the test page hangs or Chrome dies | — |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -99,7 +100,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
-8. 023, 024, 026, 028, 029, 036, 037
+8. 023, 024, 026, 028, 029, 036, 037, 038
 9. 030
 
 ---
@@ -1314,41 +1315,59 @@ An admin-only area with one panel per admin capability. Later issues fill in eac
 ## [ISSUE-021] Admin — invite links, invitation list, revocation
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss applied `db/migrations/006_invitation_revocation.sql` to dev, ran `tests/db/test_021_invitations.sql` and `tests/db/test_003_rls.sql` there, and ran `tests/manual/test_021_invitations.md`; all passed)
 - **Branch:** `issue/021-admin-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management
-- **PR:** —
+- **PR:** #31
 
 ### Description
 Generate shareable invite links, list all invitations, revoke unused ones, and see non-responders.
 
 ### Acceptance Criteria
-- [ ] The `create_link_invitation(max_uses)` RPC (admin only) generates a random token **server-side**. The UI copies the resulting URL to the clipboard.
-- [ ] Lists current-year invitations with type, email, status, created/accepted dates, and uses.
-- [ ] Revoke a pending invitation or deactivate an unused link.
-- [ ] Non-responders list: active registered users with `no_response` (A13).
+- [x] The `create_link_invitation(max_uses)` RPC (admin only) generates a random token **server-side**. The UI copies the resulting URL to the clipboard. *(Met without the RPC, ADR-037: the admin's plain INSERT of `type` and `max_uses` is admin only by RLS, the column default makes the token (244 random bits), and the column grant refuses one from the browser. The new link is copied at once, or selected where the clipboard refuses.)*
+- [x] Lists current-year invitations with type, email, status, created/accepted dates, and uses.
+- [x] Revoke a pending invitation or deactivate an unused link. *(Also a link with uses left, to stop one that was passed on.)*
+- [x] Non-responders list: active registered users with `no_response` (A13). *(Including people who signed in but haven't sent the registration form, marked as such: ADR-037, for the Boss to confirm.)*
 
 ### Tests
-- **Test file(s):** `tests/db/test_021_invitations.sql`, `tests/js/test_021_admin_invitations.js`
-- [ ] SQL: Non-admins cannot create or revoke.
-- [ ] SQL: Tokens are unique and carry ≥128 bits of randomness.
-- [ ] SQL: Revoking works on pending invitations and fails on accepted ones.
-- [ ] SQL: `max_uses` is enforced.
-- [ ] JS: `buildInviteUrl(origin, token)` is correct.
-- [ ] JS: Status labels and sorting are correct.
-- [ ] JS: The non-responder filter excludes inactive users and users who have responded.
-- [ ] JS: Copy uses the Clipboard API, with a select-text fallback.
+- **Test file(s):** `tests/db/test_021_invitations.sql`, `tests/js/test_021_admin_invitations.js`, `tests/manual/test_021_invitations.md`
+- [x] SQL: Non-admins cannot create or revoke. *(A member, a deactivated admin, a signed-in stranger and signed-out.)*
+- [x] SQL: Tokens are unique and carry ≥128 bits of randomness. *(The default draws two `gen_random_uuid()`; 200 tokens made by the admin are all different, each half a v4 UUID, no shared halves, every random position spread over the hex digits; a UNIQUE constraint refuses a repeat.)*
+- [x] SQL: Revoking works on pending invitations and fails on accepted ones. *(55000; revoking twice changes nothing; un-revoking, marking accepted and reopening are refused; `revoked_at` is the server's time.)*
+- [x] SQL: `max_uses` is enforced. *(A link the admin made for 3 lets in exactly 3; nobody can reset the count or raise the limit; 0 and multi-use email invitations are refused.)*
+- [x] JS: `buildInviteUrl(origin, token)` is correct. *(Production and `/public/`; it round-trips through `parseInviteToken`; a malformed token throws.)*
+- [x] JS: Status labels and sorting are correct.
+- [x] JS: The non-responder filter excludes inactive users and users who have responded.
+- [x] JS: Copy uses the Clipboard API, with a select-text fallback.
+- [x] Added (SQL): the trigger's function isn't `SECURITY DEFINER`, has an empty `search_path` and can't be called directly; the admin reads every column the panel shows, token included, and nobody else sees any; a revoked link with uses left lets nobody in; the table owner can still revoke an accepted invitation (ISSUE-024's removal); `admin_list_users()` gives the panel's guest columns to the admin only.
+- [x] Added (JS): what each database call sends (only `type` and `max_uses`; only `status`; named columns) and how failures come back; the panel's loading, empty and failed states with Try again; a new link copied straight away and put at the top; the Safari fallback; field errors; one insert on a double press; revoke asks first, and "no" sends nothing; 55000 reloads the list; other failures leave Revoke to press again; non-responders with the count and the "hasn't sent the form" mark; database text never becomes markup; late answers after leaving are ignored; the panel's place in `admin.js`; the ISSUE-023 slot; with the real stylesheet, nothing wider than a 360 px phone, 44 px buttons, Copy link and Revoke side by side, a table with headings on a wide screen and short words never broken.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_021_invitations.md`.
 
 ### Tasks
-- [ ] Write SQL and JS tests
-- [ ] Invitation RPCs (migration)
-- [ ] Invitations panel UI
+- [x] Write SQL and JS tests
+- [x] Invitation RPCs (migration) *(migration `006_invitation_revocation.sql`: a trigger, no RPC; ADR-037)*
+- [x] Invitations panel UI
+- [x] Apply `006_invitation_revocation.sql` to dev, run `test_021_invitations.sql` there, and run the manual checklist (Boss)
 
 ### Notes
 - Depends on: 020.
 
 - `invitations.token` is generated by its column default (244 random bits, ADR-009), so `create_link_invitation` just inserts and returns the token.
 - From ISSUE-003: the admin can already `insert` into `invitations` (`type`, `email`, `max_uses` only; the database generates the token) and revoke with an `update` of `status` + `revoked_at`. Deletes are refused. So `create_link_invitation` may be unnecessary; decide here, and if it stays, make it `SECURITY DEFINER` and admin-checked.
+- As built (ADR-037):
+  - **No RPC for links.** `createLinkInvitation(client, maxUses)` is `insert({ type: 'link', max_uses }).select(INVITATION_COLUMNS).single()`. The INSERT already is admin only, server-side token and row back; an RPC would be a second way in.
+  - **Migration `006_invitation_revocation.sql`**, a BEFORE UPDATE trigger, `invitations_guard_api_update`. For `anon` and `authenticated` the only status change is pending → revoked, with `revoked_at := now()`. Used up → 55000; an unchanged status changes nothing; anything else → 42501. It decides by `current_user` (so it isn't `SECURITY DEFINER`): `claim_membership`, ISSUE-024's removal, the SQL Editor and `service_role` keep their own rules. No grant changed, so `test_003_rls.sql` is untouched. Without the migration, revoking from the panel fails with 23514 (no `revoked_at`): loud, not a bypass.
+  - **`public/js/admin-invitations.js`** exports `renderInvitationsPanel`, `buildInviteUrl`, `invitationStatusLabel`, `invitationTypeLabel`, `sortInvitations`, `validateMaxUses`, `selectNonResponders`, `copyText`, `loadInvitations`, `createLinkInvitation`, `revokeInvitation`, `loadGuests`, and the constants `INVITATION_COLUMNS`, `GUEST_COLUMNS`, `MAX_LINK_USES` (50), `INVITATION_TYPE`, `INVITATION_STATUS`, `COPY_RESULT` and `INVITATIONS_TEXT`. `admin.js` changed only by its import and the Invitations entry.
+  - **The link** is `auth.js`'s `buildRedirectUrl(baseUrl, token)`, after checking the token is 64 lowercase hex characters. `baseUrl` comes from `app.js`'s view context, so local links keep `/public/`.
+  - **The list** is this year's (`current_event_year()`), pending → accepted → revoked, newest first. Copy link is on pending links only (an email invitation's token works only for its own address). Revoke is on anything pending, after `window.confirm`. A revoke result moves focus to the list's feedback line, because the row is redrawn without its button.
+  - **Non-responders** are `selectNonResponders(admin_list_users())`: `is_active === true` and `rsvp === 'no_response'`, sorted by name, with a mark for `registered_at === null`.
+  - **Layout:** a table when the panel is at least 48rem wide, labelled blocks below that. It's a container query on the panel's own width, and the cells carry ARIA roles so the stacked table stays a table to screen readers. The buttons' cell stays a real table cell (a flex `<td>` leaves the table: seen in the first screenshots), with a grid inside it.
+- Results:
+  - `tests/run.sh`: PASS 509/509 (60 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS 2/2. `tests/db/run_local.sh`: PASS 7/7, including the new `test_021_invitations.sql`; `test_003_rls.sql` passes unchanged with 006 applied.
+  - 31 deliberate breaks, one at a time, all caught in the end. In the JS: a malformed token accepted, the token in the fragment, the sort reversed or reordered, deactivated or not-attending guests counted, an off-by-one limit, no select fallback, an extra insert column, a browser `revoked_at`, no confirmation, 55000 treated as a plain failure, late answers drawn after leaving (success and failure), no double-press guard, Copy link on email invitations, Revoke on accepted ones, no copy on create, a name set as HTML, the "hasn't sent the form" mark missing, and the placeholder back in `admin.js`. In the CSS: the buttons stacked, a flex actions cell, no stacked layout on a phone, 32px buttons. In the SQL: a used-up invitation revoked, a browser `revoked_at` kept, un-revoking, `revoked_at` rewritten, the guard made `SECURITY DEFINER`, the guard applied to the owner (which breaks `claim_membership`).
+  - The first round missed 3, and the tests were fixed: a late *successful* answer wasn't checked; the layout test didn't render inside the shell's `.admin-panel` card; and the markup test used an `onerror=alert(…)` payload, which blocked the page instead of failing the test. Two CSS rules that changed nothing (an `overflow-wrap` reset in the table) were removed.
+  - Checked by eye, light and dark, at 360 px and 1280 px, against a fake client: the full list, a new link (the select fallback), an invalid number, both lists failing with Try again, and the empty state. That found a flex `<td>` stacking the buttons and squeezing columns at 1280 px; fixed, and now tested.
+  - Found on the way, not fixed here: `tests/run.sh` exits 0 when the test page hangs or Chrome dies. macOS's bash 3.2 can't parse the apostrophe in `${zone:-this machine's}` on that path, so the script dies there, and its EXIT trap leaves status 0.
 
 ---
 
@@ -1450,6 +1469,7 @@ Invite one or more people by email.
 
 ### Notes
 - Depends on: 021, 022.
+- From ISSUE-021 (ADR-037): the form goes in `renderEmailInvitationsSlot()` in `public/js/admin-invitations.js`, which already gets `siteUrl` (for `buildRedirectUrl`), `addInvitations(rows)` (rows read with `INVITATION_COLUMNS` appear in the list) and `isActive()`. Pending email invitations already show in the list with Revoke, and `006_invitation_revocation.sql` lets the API revoke only pending ones. There's no `create_link_invitation` RPC (the admin's plain INSERT is still granted), but `create_email_invitations` is still needed for skipping registered addresses: only a `SECURITY DEFINER` function can read `users.email`.
 
 ---
 
@@ -1504,6 +1524,7 @@ View, edit, register on behalf of, and remove users.
   - Its default wording speaks to the member ("Your flag", "Uploading your flag…"). Pass `text` with any of `FLAG_TEXT`'s keys for "their flag" (`LABEL`, `HINT`, `ALT_FLAG`, `ALT_DEFAULT`, `UPLOADING`, `REMOVING`, `UPLOADED`, `REMOVED`, `UPLOAD_FAILED`, `SAVE_FAILED`, `REMOVE_FAILED`). `FLAG_MESSAGE` (refused files) is neutral already.
   - The path needs the member's `users.id`, so "register on behalf" must create the profile before the picker can upload a flag: show it after `admin_create_user` returns the id, or on the edit form only.
   - The old file is deleted only if it's in the edited member's own folder with a name `flags.js` makes, so the admin's wider delete rights can't remove someone else's file through a stray `flag_url`.
+- From ISSUE-021 (ADR-037): `006_invitation_revocation.sql` refuses an API revoke of an accepted invitation (55000). Removal's revoke must therefore happen inside the `SECURITY DEFINER` deactivation RPC, which runs as the owner and isn't limited by the trigger (`test_021`'s `[owner]` check). Note that a person may have joined with a multi-use link: revoking it stops it for everyone else too.
 - **As built (2026-12-06), ADR-040:**
   - **Database** (`007_admin_users.sql`): `admin_create_user(name, email, country, rsvp)` → id; `admin_deactivate_user(target_user_id)` and `admin_reactivate_user(target_user_id)` → the profile as it is now. `SECURITY DEFINER`, empty `search_path`, each checks `is_admin()`; EXECUTE for `authenticated` only. Errors: 42501 (not an active admin, or removing yourself), P0002 (unknown id), 22023 (bad RSVP), 23505 (address taken), 23514 (the table's checks). Works with or without 021's migration 006.
   - **Panel** (`public/js/admin-users.js`): exports `renderUsersPanel`, `validateNewUser`, `filterUsers`, `loadUsers`, `loadUser`, `saveUser`, `createUser`, `deactivateUser`, `reactivateUser`, `USERS_COLUMNS`, `USERS_TEXT`, `RSVP_FILTER_ALL` and `MAX_EMAIL_LENGTH`. `admin.js` changed only by importing `renderUsersPanel` into the `users` entry. Three addresses: `#/admin/users`, `#/admin/users/new`, `#/admin/users/<id>`. Reuses `validateProfile` and `buildProfileUpdate` (profile.js), `validateName`, `validateCountry`, `fieldError` and `showFieldErrors` (registration.js), and `renderFlagUpload` with "their" wording (flags.js).
@@ -1575,35 +1596,54 @@ Set the current year's event date, theme title, and description.
 ## [ISSUE-026] Admin — message moderation
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/db/test_026_moderation.sql` in the dev SQL Editor and `tests/manual/test_026_moderation.md` on dev; both passed)
 - **Branch:** `issue/026-admin-moderation`
 - **Spec Reference:** SPEC.md § Message Moderation, § Message Board (Admin moderation)
-- **PR:** —
+- **PR:** #32
 
 ### Description
 The admin can delete any message, from the board or from the admin panel.
 
 ### Acceptance Criteria
-- [ ] A delete control appears on every message for the admin, both on the board and in a moderation list.
-- [ ] Deletion requires confirmation. Afterwards the message, its likes, and its feed entry are gone.
+- [x] A delete control appears on every message for the admin, both on the board and in a moderation list.
+- [x] Deletion requires confirmation. Afterwards the message, its likes, and its feed entry are gone.
 
 ### Tests
-- **Test file(s):** `tests/db/test_026_moderation.sql`, `tests/js/test_026_moderation.js`
-- [ ] SQL: An admin delete removes the likes and the `activity_feed` entry.
-- [ ] SQL: A member delete is denied.
-- [ ] JS: The delete control renders only for the admin.
-- [ ] JS: Cancelling the confirmation sends no request.
-- [ ] JS: A successful delete removes the message from the DOM.
+- **Test file(s):** `tests/db/test_026_moderation.sql`, `tests/js/test_026_moderation.js`, `tests/manual/test_026_moderation.md`
+- [x] SQL: An admin delete removes the likes and the `activity_feed` entry.
+- [x] SQL: A member delete is denied.
+- [x] JS: The delete control renders only for the admin.
+- [x] JS: Cancelling the confirmation sends no request.
+- [x] JS: A successful delete removes the message from the DOM.
+- [x] Added (SQL): a member can't delete even their own message; a deactivated admin, a signed-in stranger and a bulk delete by a member delete nothing; anon is refused (42501); the admin's delete returns the id and leaves other messages and their likes alone; deleting it again returns no row; the admin can delete anyone's message; last year's messages can't be deleted through the API, even by the admin.
+- [x] Added (JS): `deleteMessage` filters on the id only, asks for `id` back, rejects with Supabase's error, and rejects when no row comes back; the button's accessible name names the author ("Former member" for a removed one) and it sits after the meeple; the question names the author and says it can't be undone; focus moves to the next message's Delete, or the previous one's at the end; a failure keeps the message, shows an alert, logs the error and can be retried; no row back is a failure; presses while deleting are ignored (one question, one request), and the button stays focusable; the admin panel's Messages section replaces its placeholder, lists this year's messages newest first with Delete and without likes, the compose box or meeples, deletes from there, says when there are none, and registers its teardown; with the real stylesheet, in both themes on a 360 px phone, Delete is a 44 px target on the meeple's row in the theme's red, and a failure message wraps inside the message.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_026_moderation.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Board delete control
-- [ ] Moderation panel
+- [x] Write tests
+- [x] Board delete control
+- [x] Moderation panel
+- [x] Run `tests/db/test_026_moderation.sql` and `tests/manual/test_026_moderation.md` on dev (Boss)
 
 ### Notes
 - Depends on: 016, 018, 020.
 - From ISSUE-016 (ADR-033): on the board, add the delete control inside `renderMessage()`'s `.board-body` when `account.profile.role` is `admin`; `renderBoard` has `account`, so pass the role down. Each message is an `li.board-message[data-message-id]`; after a delete, remove it. If it was the last one, the board shows nothing rather than "No messages yet" until the next load, which is fine.
 - From ISSUE-017 (ADR-036): each message now has a `.board-actions` row after its text, holding the meeple. Add the delete button to `messageControls(message)` in `renderBoard()` (it returns that row's controls; `renderMessage(doc, message, now, controls)` places them), only when `account.profile.role` is `admin`. The row wraps, so a second control fits on a phone. A message's likes go with it (`ON DELETE CASCADE`), so the delete needs nothing extra for them.
+- **As built (2026-12-06), ADR-039:**
+  - `public/js/moderation.js` exports `deleteMessage`, `renderDeleteControl`, `removeMessageFromList` and `MODERATION_TEXT`. `public/js/admin-messages.js` exports `renderModerationPanel` and `MODERATION_PANEL_TEXT`. `admin.js` changed only by importing `renderModerationPanel` into the `messages` entry of `ADMIN_PANELS`.
+  - **Board:** `renderBoard()` adds Delete after the meeple in `messageControls()` when `account.profile.role` is `admin`, and takes a `confirm` option (default: the browser's). `loadCurrentYear` is now exported for the panel.
+  - **Request:** `.delete().eq('id', id).select('id')`. No row back is a failure (RLS refused it, or it was already gone). Cancelling `confirm()` sends nothing. One request at a time; the button shows "Deleting…" and `aria-busy`, and isn't disabled, so focus stays.
+  - **After a delete:** the message leaves that list, and focus moves to the next message's Delete (or the previous one's). Its id stays in the board's `shown` set.
+  - **Panel:** this year's messages with `id,text,created_at,author:users(id,name,flag_url)`, paged like the board, each with Delete; an intro saying what a delete removes; "No messages this year." when empty.
+  - **Styles:** `.login-submit` with `--btn-secondary` text and outline, a 44 px target, in the `.board-actions` row.
+  - **No migration.** The grant, the `messages_delete` policy and the cascade were already there.
+  - **Layout fix found by eye:** at 360 px, an error line first dragged Delete onto its own row, away from the meeple. Now `.moderation-delete` is `display: contents` and the error has `flex-basis: 100%`, so Delete stays beside the meeple and the error takes the line under both. A test checks it (it failed before the fix).
+- Results:
+  - `tests/run.sh`: PASS 617/617 (19 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 8/8 SQL files, `test_026_moderation.sql` included. `tests/test_035_test_server.sh`: PASS.
+  - 21 deliberate breaks, each alone and then restored:
+    - 18 to `moderation.js`, `messages.js`, `admin-messages.js`, `admin.js` and `styles.css`: no confirm; no row counted as success; no id asked back; no one-at-a-time guard; the button disabled while deleting; the failure not logged; the failure not shown; focus not moved; the label without the author; everyone treated as admin; Delete before the meeple; the deleted message left on the board; the placeholder left in `admin.js`; the panel not filtered to the year; the panel asking for likes; the panel not stopped on leave; no red in the stylesheet; a small touch target. All 18 caught.
+    - 3 to the migrations: members allowed by the delete policy; likes not cascaded; anon granted DELETE. The first run caught 2. The third was a gap in the SQL test: anon's delete was still refused, because its WHERE clause also needs SELECT. The test now checks anon's grants directly, and it catches the break.
+  - Checked by eye in light and dark themes, at 360 px and at 1280 px, against a fake client: the board with Delete beside each meeple, the admin panel's Messages section, and a failed delete.
 
 ---
 
@@ -1640,6 +1680,7 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 ### Notes
 - Depends on: 020, 022.
 - Email copy comes from CONTENT_CHECKLIST § RSVP Follow-Up / § Event Reminder (placeholders until delivered).
+- From ISSUE-021 (ADR-037): the RSVP follow-up's recipients are `selectNonResponders(users)` from `public/js/admin-invitations.js` (active, `rsvp === 'no_response'`, sorted by name), fed by `loadGuests(client)` (`admin_list_users()` with `GUEST_COLUMNS`). Reuse it so the Invitations panel's non-responders and the follow-up's recipients can't disagree. It includes people who signed in but haven't sent the registration form (`registered_at` null); the Boss may narrow that (ADR-037).
 
 ---
 
@@ -1742,6 +1783,8 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
 - From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
+- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`).
+
 ---
 
 ## [ISSUE-030] Production deployment
@@ -2184,3 +2227,54 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
   - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
   - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
+
+---
+
+## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
+
+- **Type:** Bugfix
+- **Status:** Open
+- **Branch:** `issue/038-run-sh-hang-exit-code`
+- **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
+- **PR:** —
+
+### Description
+`tests/run.sh` promises "Exits non-zero if anything failed in any zone", with exit 1 for "failures / crash / timeout". In two cases it exits 0 instead:
+- the page posts no report within `TEST_TIMEOUT_S` (a test hangs);
+- headless Chrome exits before reporting.
+
+Both failure messages (lines 130 and 132) contain `${zone:-this machine's}` inside double quotes. macOS's `/bin/bash` is 3.2, which the script runs under (`#!/usr/bin/env bash`). It reads the apostrophe as the start of a quoted string inside the expansion, prints "bad substitution: no closing `}'", and the script dies on the first failure. Its `EXIT` trap then cleans up, and the script's exit status is 0.
+
+Reproduced on 2026-12-06: `TEST_TIMEOUT_S=1 tests/run.sh` (too short for the suite to report) printed "tests/run.sh: line 132: bad substitution" once, ran no further time zones, and exited 0.
+
+No past result was wrong. Every run reported in this tracker shows a `PASS — n/n` line for all three time zones, and that line only prints after a full report. But anything that trusts the exit code alone, such as a future CI job or a shell `&&`, would take a hanging suite for a passing one. Found by ISSUE-021's subagent.
+
+A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is shown as text by passing `<img src=x onerror=alert(1)>`. If that escaping ever broke, the `alert()` would block headless Chrome, so the run would hang instead of failing. ISSUE-021's tests already use a harmless payload for this reason.
+
+### Acceptance Criteria
+- [ ] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
+- [ ] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
+- [ ] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
+- [ ] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
+- [ ] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
+
+### Tests
+- **Test file(s):** `tests/test_038_run_sh.sh`, next to `tests/run.sh` and `tests/test_035_test_server.sh`.
+- [ ] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
+- [ ] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
+- [ ] Neither case leaves a `tests/server.py` or Chrome process running.
+- [ ] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
+
+### Tasks
+- [ ] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
+- [ ] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
+- [ ] Make the `EXIT` trap keep a failing status
+- [ ] Replace `test_020`'s `alert` payload
+- [ ] README's testing section and SPEC § Testing: name the new test
+
+### Notes
+- Depends on: nothing. It fixes the test tooling on `master`, so like ISSUE-035 it can go ahead of feature work.
+- The fix shouldn't need bash 4 features: macOS ships 3.2, and nothing here should require installing a newer bash.
+- No ADR needed: it's a bug fix to the test runner.
+
+---
