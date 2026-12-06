@@ -228,6 +228,13 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 **Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave, logOut }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. `logOut()` does what the header's Log out button does. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
+**Filling in an admin panel.** `public/js/admin.js` (ISSUE-020, ADR-034) draws `#/admin`: links to six panels, then the open one. The panels are Invitations, Users, Theme, Emails, Messages and New Year, at `#/admin/invitations`, `/users`, `/theme`, `/emails`, `/messages` and `/new-year`; `#/admin` alone opens Invitations. Each panel is an entry in `ADMIN_PANELS` whose `render` starts as a placeholder naming its issue (021 to 028). To take one over, replace that `render` with your function.
+- It gets the view context above, plus `subpath`: what follows the panel's key, so `#/admin/users/42` gives `['42']`.
+- It returns the panel's content. The shell adds the card and the panel's heading, so don't add another.
+- Only the open panel is drawn, so load data in `render`, and use `onLeave` to stop anything that would outlive it. Switching panels redraws the page, and anything typed is lost.
+- If `render` throws, the panel says it couldn't be shown and the console has the error. A failed query is yours to show.
+- Hiding the page from members is convenience only. Every write a panel makes must be refused by the database for a non-admin.
+
 **Seeing member pages on dev.** Sign in with the address of a profile that already exists on dev, such as the seeded admin. `claim_membership` links your account to it on that first sign-in (see [Joining](#joining-invitations-and-registration)).
 
 ---
@@ -296,6 +303,24 @@ The whole round trip, through Google, Facebook or a magic link, is in [`tests/ma
 | "Not on the guest list" with an invite link | The link is used up, revoked, or from last year. Check its `status`, `use_count` and `event_year`. Or it's an email invitation's link, used while signed in with another address. |
 | "Not on the guest list" for a seeded guest | They signed in with a different address from the one on their profile. |
 | "This account has been deactivated" | The profile with that address has `is_active = false`. Reactivate it; a new invitation won't help. |
+
+---
+
+## Profile page
+
+`#/profile` (`public/js/profile.js`, ISSUE-014, ADR-032) lets a member change their name, country and RSVP. Flag upload is ISSUE-015; until then the flag slot shows their picture and a placeholder.
+
+- **It reads the member's own row** by `account.profile.id`, listing its columns (`id,name,country,flag_url,rsvp`): `select=*` on `users` is refused. The email comes from the sign-in (`session.user.email`), because members can't read `users.email`, not even their own.
+- **The rules are the registration form's.** `validateName` and `validateCountry` live in `registration.js` and both forms use them: name required, name and country at most 100 characters (counted as Postgres counts them), blank country saved as none.
+- **Save sends only what changed** (`buildProfileUpdate`), and only `name`, `country` and `rsvp`. Saving with nothing changed sends nothing. The update asks for the row back, because Row Level Security makes a refused update match no row instead of failing.
+- **A new country posts a claim to the activity feed.** The `users_record_country_claim` trigger does it, not the page. Clearing the country posts nothing.
+- **RSVP is yes or no.** "No response" (where everyone starts each year) shows as neither chosen, and saving other changes keeps it. There's no way back to it from this page.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load your profile" | The read of `users` failed: offline, or the profile was deactivated a moment ago. The console has the error. |
+| "Couldn't save your changes", every time | The update was refused or matched no row. Check the console: 42501 means a column other than name, country, flag or RSVP was sent; no error means the row wasn't updatable (deactivated). |
+| A country saved but no claim on the feed | It was the same country as before, or blank. Only a change to a new, non-blank country is a claim. |
 
 ---
 

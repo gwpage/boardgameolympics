@@ -931,38 +931,54 @@ A sidebar on every authenticated page with the event date (prominent), theme tit
 ## [ISSUE-014] Profile page — name, country, RSVP
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss ran `tests/manual/test_014_profile.md` on dev; no migration needed)
 - **Branch:** `issue/014-profile-page`
 - **Spec Reference:** SPEC.md § User Registration & Profile, § RSVP Flow, § Page Structure (Profile)
-- **PR:** —
+- **PR:** #27
 
 ### Description
 `#/profile`: view and edit your name, country, and RSVP. Flag upload is added in ISSUE-015.
 
 ### Acceptance Criteria
-- [ ] Shows name, email (read-only), country, flag slot, and RSVP.
-- [ ] Edit name, country (free text, ≤100, blank allowed), and RSVP (attending / not attending).
-- [ ] Saving a country change produces a feed claim through the trigger.
-- [ ] Success and error feedback; form values are kept on error.
+- [x] Shows name, email (read-only), country, flag slot, and RSVP.
+- [x] Edit name, country (free text, ≤100, blank allowed), and RSVP (attending / not attending).
+- [x] Saving a country change produces a feed claim through the trigger.
+- [x] Success and error feedback; form values are kept on error.
 
 ### Tests
-- **Test file(s):** `tests/js/test_014_profile.js`
-- [ ] `validateProfile`:
+- **Test file(s):** `tests/js/test_014_profile.js`, `tests/manual/test_014_profile.md`; the database side is already in `tests/db/test_003_rls.sql` [profiles-write]
+- [x] `validateProfile`:
   - blank name rejected
   - 101-character country rejected
   - country trimmed; blank → `null`
   - invalid RSVP rejected
-- [ ] `buildProfileUpdate` includes only changed fields and never `role`, `email`, or `is_active`.
-- [ ] Save success shows a confirmation; an error shows a message and keeps the inputs.
+- [x] `buildProfileUpdate` includes only changed fields and never `role`, `email`, or `is_active`.
+- [x] Save success shows a confirmation; an error shows a message and keeps the inputs.
+- [x] Added: name length counted in code points; validateProfile agrees with validateRegistration on every sample name and country; a field left out is never sent as null; loadProfile and saveProfile send listed columns for the member's own row, and treat "no row" as a failure; loading, load failure with Try again, the email shown from the session as text, the flag slot, "no response" shown as neither chosen and kept on save, "nothing to save" sends nothing, the next save compares with the last saved row, typing clears the confirmation, a double submit is ignored, `account.profile.name` follows a rename, and #/profile through `startApp`.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_014_profile.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/profile.js` view and save
+- [x] Write tests
+- [x] `public/js/profile.js` view and save
+- [x] Run the manual checklist on dev (Boss)
 
 ### Notes
 - Depends on: 012.
 - From ISSUE-009 (ADR-023): replace the `VIEW.PROFILE` placeholder in `app.js`'s `VIEWS`. `account.profile` holds only `id, name, role`; select the other columns you need. After saving a name change, call `retry()` from the view context if the header or other views should pick it up.
 - From ISSUE-003 (ADR-015): `users.email` can't be read through the API, not even your own. Show the email from the Auth session (`session.user.email`). Reads of `users` must list columns (`id,name,country,flag_url,rsvp,role,created_at`), because `select=*` is refused. Updates may send only `name`, `country`, `flag_url` and `rsvp`; any other column is refused.
+
+- **As built (2026-12-05), ADR-032:**
+  - `public/js/profile.js` exports `renderProfile`, `validateProfile`, `buildProfileUpdate`, `loadProfile`, `saveProfile`, `PROFILE_COLUMNS` and `PROFILE_MESSAGE`. `app.js`'s `VIEWS` uses `renderProfile`; `memberPage()` stays for the Admin placeholder.
+  - **Shared rules:** `registration.js` now exports `validateName`, `validateCountry`, `fieldError` and `showFieldErrors`, and `validateRegistration` uses them. Its behaviour and test_012 are unchanged.
+  - **Saving:** only the changed fields among `name`, `country` and `rsvp`, through `update(…).eq('id', …).select(PROFILE_COLUMNS).maybeSingle()`. No row back (RLS) is a failure. Nothing changed sends nothing ("Nothing to save"). The saved row becomes the baseline for the next save.
+  - **Feedback** (`role="status"`): "Saved.", or "Saved. Your country claim is on the activity feed." when a new non-blank country was sent; "Couldn't save your changes…" keeps what was typed. Typing clears it.
+  - **Decisions beyond the issue text:** RSVP is yes or no only; "no response" shows as neither chosen with "You haven't said yet" and is kept when other fields are saved. ISSUE-012's note suggested allowing a return to "no response"; the issue's "attending / not attending" won, and the Boss confirmed it on 2026-12-06 ("maybes don't get seats"; ADR-032). After a save, `account.profile.name` is updated in place instead of calling `retry()`, because nothing outside the form shows the name and a reload would wipe the confirmation. The email is plain text with "Only the host can see it".
+  - The flag slot shows `avatarUrl(flag_url)` and a "[Placeholder: uploading a flag, built in ISSUE-015]" line.
+  - Results: `tests/run.sh` PASS 404/404 (33 new) in America/Chicago, Pacific/Kiritimati and Etc/GMT+12. 15 deliberate breaks to `profile.js`, `registration.js` and `app.js` were all caught (one only after adding the "field left out" test). Checked by eye in both themes at 1280 px and 500 px (headless Chrome's narrowest) against a fake client; not yet checked signed in on dev.
+- **Changes for other issues:**
+  - 015: put the upload in the `.profile-flag` slot (replace its placeholder line and update its `<img>`). Save `flag_url` your own way (upload, update, delete); `buildProfileUpdate` ignores `flag_url` on purpose. `PROFILE_COLUMNS` already reads `flag_url`.
+  - 016: `account.profile.name` follows a rename made on the profile page, so it's safe to use for a just-posted message's author.
+  - 024: the admin's edit form can reuse `validateName`/`validateCountry` from `registration.js`, and `buildProfileUpdate` for "only what changed" on another member's row (it never includes anything but name, country and RSVP).
 
 ---
 
@@ -1003,6 +1019,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - Pass `contentType` explicitly (`image/jpeg` or `image/png`). The bucket checks the declared type and the 2 MB size, and the Storage API rejects anything else with an error. Validate first anyway, for a friendly message.
   - Timestamped names mean no `upsert`. Order: upload the new file, then update `flag_url` to `getPublicUrl(path)` (an https URL, which satisfies `users_flag_url_check`), then `remove()` the old file. Get the old path by stripping the public-URL prefix up to `/flags/`. If removing fails, the only cost is an orphaned file.
   - `remove()` works only in your own folder (the admin's: any folder). A file the caller may not delete is skipped, not reported as an error, so check the returned list if it matters.
+- From ISSUE-014 (ADR-032): the profile page's flag slot is `.profile-flag` in `profile.js`'s `renderFlagSlot()`: an `<img class="profile-flag-image">` from `avatarUrl(flag_url)` and a placeholder line to replace. The profile form's Save doesn't send `flag_url`, so the upload saves it itself; afterwards update the slot's image (and, if other views need it, `account.profile`).
 
 ---
 
@@ -1199,32 +1216,59 @@ A reverse-chronological feed of country claims and new messages, which gives the
 ## [ISSUE-020] Admin panel shell & access control
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete
 - **Branch:** `issue/020-admin-shell`
 - **Spec Reference:** SPEC.md § Admin Panel
-- **PR:** —
+- **PR:** #25
 
 ### Description
 An admin-only area with one panel per admin capability. Later issues fill in each panel.
 
 ### Acceptance Criteria
-- [ ] The `#/admin` nav link appears only for admins.
-- [ ] Panels: Invitations, Users, Theme, Emails, Messages, New Year. Each panel has its own sub-route (`#/admin/users`).
-- [ ] Comments note that the client guard is UX only and RLS/RPC is the enforcement.
+- [x] The `#/admin` nav link appears only for admins.
+- [x] Panels: Invitations, Users, Theme, Emails, Messages, New Year. Each panel has its own sub-route (`#/admin/users`).
+- [x] Comments note that the client guard is UX only and RLS/RPC is the enforcement.
 
 ### Tests
-- **Test file(s):** `tests/js/test_020_admin_shell.js`
-- [ ] The admin link renders only for the admin role.
-- [ ] A non-admin visiting `#/admin` lands on home.
-- [ ] Switching panels shows exactly one panel and updates the hash.
+- **Test file(s):** `tests/js/test_020_admin_shell.js`; the first two tests are in `tests/js/test_009_router.js`, from ISSUE-009
+- [x] The admin link renders only for the admin role (test_009: `navLinks` and `renderNav`, "an admin also gets Admin…", "a member on #/admin … gets no Admin link").
+- [x] A non-admin visiting `#/admin` lands on home (test_009: "a member who is not an admin is sent from #/admin to home"; the admin view is never drawn).
+- [x] Switching panels shows exactly one panel and updates the hash.
+- [x] Added: the six panels in order, each with an address the router sends to the admin page; `#/admin` opens Invitations; keys match exactly; every panel address shows exactly that panel, headed with its name, with only its link marked; a placeholder panel names its issue; an unknown panel says so, marks no link, and doesn't repeat the address; only the open panel is drawn, and it gets the view context plus the rest of the address; a panel that throws shows a message, logs once, and leaves the links; in the app, `#/admin/users` shows Users in the member layout with Admin marked, and an unknown panel leaves the address alone.
 
 ### Tasks
-- [ ] Write tests
-- [ ] `public/js/admin.js` shell and panel routing
+- [x] Write tests
+- [x] `public/js/admin.js` shell and panel routing
 
 ### Notes
 - Depends on: 012. The admin has to be able to sign in and get linked first.
 - From ISSUE-009 (ADR-023): two of the tests already pass. The Admin link shows only for the admin (`navLinks`), and a non-admin on `#/admin` or `#/admin/<panel>` is sent to `#/` (test_009). The router accepts `#/admin/<panel>` and passes `route.subpath` (`['users']`) to the view; an empty subpath means the default panel. Unknown panel names are for `admin.js` to handle. Replace the `VIEW.ADMIN` placeholder.
+
+- **As built (2026-12-05), ADR-034:**
+  - `public/js/admin.js` replaces ISSUE-001's stub. `app.js`'s `VIEWS[ADMIN]` now renders `renderAdmin`. The CSS is in `styles.css` § Admin panel.
+  - **The page:** the heading "Admin", a `<nav aria-label="Admin sections">` of ordinary links to `#/admin/<key>`, then the open panel as a card (`section.admin-panel[data-admin-panel=<key>]`, named by its `<h2>`). The keys are `invitations`, `users`, `theme`, `emails`, `messages` and `new-year`. `#/admin` opens Invitations.
+  - **Switching** is just following a link. `app.js` redraws the admin view on `hashchange` and moves focus to "Admin". Only the open panel is drawn.
+  - **Decisions beyond the issue text:**
+    - Links, not ARIA tabs, because each panel has its own address.
+    - Invitations is the default panel.
+    - An unknown panel shows "No such admin section" and leaves the address alone, because views can't change it. The unknown name isn't echoed.
+    - A panel whose `render` throws is caught: it shows a message and logs the error, and the other panels stay reachable.
+    - Each panel gets `subpath`, the segments after its key, for sub-pages.
+    - `<title>` stays "Admin · Board Game Olympics" on every panel.
+  - No migration and no database change.
+- **Changes for other issues** (README § App shell and routing, "Filling in an admin panel"):
+  - **All of 021–028:** take a panel over by replacing its `render` in `ADMIN_PANELS` (`admin.js`) with your function.
+    - It gets the view context plus `subpath`, and returns the panel's content. The shell draws the card and the `<h2>`, so start below it.
+    - Load data in `render`, show your own loading and error states, and stop timers or observers with `onLeave`.
+    - Switching panels redraws the page, so typed input is lost.
+    - Remove your panel's placeholder text. test_020 only requires that a remaining placeholder names an issue.
+    - Every write must be refused by the database for a non-admin. Hiding the page is not security.
+  - **021 and 023 share the Invitations panel.** Whichever lands second adds to the first's content: a section for each in one render function, or a small wrapper that draws both.
+  - **024 (Users):** `subpath` can carry a user's id for an edit view (`#/admin/users/<id>`) with no router change. An unknown id is the panel's to handle.
+  - **025 (Theme):** the sidebar is built once per page load. ISSUE-025 says the next load is enough (A9), but calling `retry()` after saving rebuilds the layout, and with it the sidebar, if you want the change to show at once.
+  - **026 (Messages):** the moderation list goes in the Messages panel. The delete control on the board itself belongs in `messages.js` (ISSUE-016).
+  - **027 (Emails):** an edited subject or body is lost if the admin switches panels. Consider a warning before sending, or keeping a draft.
+  - **028 (New Year):** after a successful reset, call `retry()` so the sidebar and every page reload for the new year.
 
 ---
 

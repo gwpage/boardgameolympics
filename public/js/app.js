@@ -76,6 +76,8 @@ import { renderFeed } from './feed.js';
 import { renderBoard } from './messages.js';
 import { renderSidebar } from './sidebar.js';
 import { renderRules } from './rules.js';
+import { renderProfile } from './profile.js';
+import { renderAdmin } from './admin.js';
 import { createElement as create } from './util.js';
 
 /** The site's name: the whole <title> on the home and landing pages, the suffix elsewhere. */
@@ -636,15 +638,11 @@ const VIEWS = Object.freeze({
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
   [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
-  [VIEW.PROFILE]: {
-    title: 'Profile',
-    memberLayout: true,
-    render: memberPage(VIEW.PROFILE, 'Your profile', 'your name, country, flag and RSVP', 'ISSUE-014 and ISSUE-015'),
-  },
+  [VIEW.PROFILE]: { title: 'Profile', memberLayout: true, render: renderProfile }, // profile.js (ISSUE-014; the flag upload is ISSUE-015)
   [VIEW.ADMIN]: {
     title: 'Admin',
     memberLayout: true,
-    render: memberPage(VIEW.ADMIN, 'Admin', 'the admin panel', 'ISSUE-020'),
+    render: renderAdmin, // admin.js (ISSUE-020); its panels in ISSUE-021 to ISSUE-028
   },
 });
 
