@@ -2140,7 +2140,7 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 - **Status:** In Progress — dev acceptance pending: the Boss runs `tests/manual/test_015_flag_upload.md` on dev, the whole checklist (steps 1, 8 and 14–16 are new or changed; step 16 ideally on a real phone). No migration.
 - **Branch:** `issue/036-flag-any-pixel-size`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image)
-- **PR:** —
+- **PR:** #34
 
 ### Description
 The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag can be **any pixel size**. Only the **2 MB** file-size limit stays, along with JPEG or PNG. The 1024 × 1024 px limit turned away ordinary phone photos and large flag images, and it bought little: 2 MB already caps storage and download size, and the site always shows flags small, cropped to a circle by CSS.
