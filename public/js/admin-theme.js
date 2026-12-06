@@ -92,7 +92,7 @@ const NUMBER_FORMAT = new Intl.NumberFormat('en-US');
 
 /** Everything the panel can tell the admin. */
 export const THEME_MESSAGE = Object.freeze({
-  LOADING: 'Loading this year’s event…',
+  LOADING: "Loading this year's event…",
   LOAD_FAILED: "Couldn't load this year's event. Check your internet connection, then try again.",
   NOT_SET_YET: "Nothing has been set for this year yet. Fill in the date and title, then save to create it.",
   DATE_REQUIRED: 'Enter the full event date.',
@@ -452,7 +452,7 @@ function renderForm(doc, { client, year, settings, onCreated }) {
       { class: 'registration-field' },
       create(doc, 'label', { class: 'login-label', for: ID.DATE }, 'Event date'),
       dateInput,
-      create(doc, 'p', { id: ID.DATE_HINT, class: 'login-hint' }, 'Shown at the top of the sidebar, and on the home page for visitors who aren’t signed in.'),
+      create(doc, 'p', { id: ID.DATE_HINT, class: 'login-hint' }, "Shown at the top of the sidebar, and on the home page for visitors who aren't signed in."),
       dateError
     ),
     create(
@@ -465,7 +465,7 @@ function renderForm(doc, { client, year, settings, onCreated }) {
         doc,
         'p',
         { id: ID.TITLE_HINT, class: 'login-hint' },
-        `The sidebar’s heading, such as “Medieval Mayhem”. Up to ${NUMBER_FORMAT.format(MAX_THEME_TITLE_LENGTH)} characters.`
+        `The sidebar's heading, such as "Medieval Mayhem". Up to ${NUMBER_FORMAT.format(MAX_THEME_TITLE_LENGTH)} characters.`
       ),
       titleError
     ),
