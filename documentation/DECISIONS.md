@@ -874,6 +874,39 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ---
 
+## [ADR-037] Invitations panel: plain INSERT for links, a trigger for revoking, and who counts as a non-responder
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:** ISSUE-021 builds the Invitations panel: make shareable invite links, list this year's invitations, revoke unused ones, and list non-responders. Points that needed settling:
+  - **`create_link_invitation(max_uses)`.** The acceptance criterion names this RPC. But since ISSUE-003 the admin can already INSERT `type`, `email` and `max_uses` into `invitations` (admin only, by RLS), the column default makes the token from two v4 UUIDs (244 random bits, ADR-009), and the column grant refuses a token sent from the browser (ADR-015).
+  - **Revoking.** It's an UPDATE of `status` (plus `revoked_at`), which the admin is granted. The issue's SQL test says revoking must fail on an accepted invitation, and SPEC § Invitation Management only revokes "an unaccepted invitation or an unused invite link". A column grant says which columns may change, not from what to what. So the API would also let the admin revoke a used-up invitation, bring a revoked one back to `pending`, mark one `accepted` or reopen a used-up one behind `claim_membership`'s use count, and choose any `revoked_at`.
+  - **Server functions must keep their rules.** `claim_membership` (ADR-031) marks links `accepted`, and removing a user (ISSUE-024, ADR-010) is planned to revoke the invitation they joined with, which is accepted.
+  - **Who's a non-responder** (SPEC A13: "registered, active users with `no_response`"). Since ADR-031, a profile exists from the first sign-in, and `registered_at` stays null until its owner sends the registration form. ISSUE-012 suggested `registered_at is not null` for "registered". ISSUE-027's RSVP follow-up says "active users with `no_response`", with no mention of registration.
+  - **The link** a guest gets must be exactly what `claim_membership` expects, both on the site's root in production and under `/public/` locally.
+- **Decision:**
+  - **No `create_link_invitation` RPC.** The panel makes a link with `insert({ type: 'link', max_uses }).select(columns).single()`. That already gives everything the RPC was for: admin only, the token made on the server and never accepted from the browser, and the new row back. An RPC would be a second way in, with its own grants and tests, and nothing more. The SQL test checks the panel's INSERT for all of it.
+  - **Migration `006_invitation_revocation.sql`: a BEFORE UPDATE trigger on `invitations`, `invitations_guard_api_update`.** For the API roles (`anon`, `authenticated`), the only status change allowed is pending → revoked, and the trigger sets `revoked_at` to `now()`, whatever the browser sent.
+    - Revoking a used-up invitation raises 55000 (`object_not_in_prerequisite_state`).
+    - An unchanged status leaves the row as it was, so revoking twice (a double click, a stale list) is harmless, and `revoked_at` can't be rewritten.
+    - Any other status change raises 42501.
+    - A link with uses left is still `pending`, so it can be revoked: that's how the admin stops a link that was passed on. People who already joined keep their accounts.
+  - **The trigger decides by `current_user`**, so its function is *not* `SECURITY DEFINER`. Functions that run as the table owner (`claim_membership`, ISSUE-024's removal), the SQL Editor and `service_role` keep their own rules, just as they already get past the column grants. This kept the grants as they were, so `test_003_rls.sql` didn't change. Revoking the UPDATE grant and adding a `revoke_invitation()` RPC would have done the same job, but it would also have changed ISSUE-003's grant tests.
+  - **Non-responders are active profiles whose RSVP is still exactly `no_response`**, including those who haven't sent the registration form yet. Those are marked "Signed in, but hasn't sent the registration form yet". They haven't answered either, and their invitation already shows as accepted, so a stricter rule would leave them on no list at all. `selectNonResponders(users)` in `admin-invitations.js` is the rule; ISSUE-027 reuses it for the RSVP follow-up. It reads `admin_list_users()` with `id,name,email,rsvp,is_active,registered_at`.
+  - **`buildInviteUrl(siteUrl, token)`** is `auth.js`'s `buildRedirectUrl`, which refuses a token that isn't 64 lowercase hex characters, so a broken link is never handed out. `siteUrl` is `app.js`'s `baseUrl` (origin and path), not just the origin, so local links keep `/public/`.
+  - **Copying.** A new link is copied straight away, which is what the criterion asks. Where the Clipboard API is missing or refuses (Safari refuses after a network request), the link is shown selected in a read-only field, with "Press Ctrl+C (⌘C on a Mac)". `document.execCommand('copy')` isn't used, because browsers have deprecated it. Pending links in the list have Copy link too. Email invitations don't, because their token only works for their own address (ADR-031).
+  - **The list** shows only the current event year (`current_event_year()`, as ADR-033 does). Pending invitations come first, then accepted, then revoked, newest first within each. Revoking asks for confirmation (`window.confirm`), because it can't be undone. On 55000 the panel says the invitation was used up, and reloads the list.
+  - **A link is for 1 to 50 people** in the form. That's a typo guard: the database allows any number from 1.
+  - **The panel lives in its own file**, `public/js/admin-invitations.js`, as ADR-034 allows. `admin.js` changed only by its import and the panel's entry. ISSUE-023's email invitations go in `renderEmailInvitationsSlot()`, which already receives `siteUrl`, `addInvitations(rows)` and `isActive()`.
+  - **The table becomes stacked blocks on a narrow panel.** A container query on the panel's own width does it, because the sidebar takes part of the window on wide screens. Every cell also carries its ARIA role, because changing a table's `display` makes some browsers drop the table semantics.
+- **Consequences:**
+  - `006_invitation_revocation.sql` must be applied to each project. Without it, revoking from the panel fails with 23514, because the panel sends no `revoked_at`. That's loud, not a silent bypass.
+  - ISSUE-024's removal must run as the owner (a `SECURITY DEFINER` RPC) to revoke an accepted invitation. A plain API update is refused. Revoking a multi-use link on one person's removal also stops it for everyone else; that's ISSUE-024's to decide.
+  - ISSUE-023 can keep using a plain INSERT, or the `create_email_invitations` RPC its tests plan. Either way, a revoke from the panel follows the same rule.
+  - "Non-responders" here, and ISSUE-027's follow-up, include people who haven't finished registering. Narrowing it later is one line in `selectNonResponders`. The Boss may prefer the stricter reading.
+  - The panel can't change a link's `max_uses` once it's made, or delete invitations. Neither is granted.
+
+---
+
 ## [ADR-038] Theme panel: update what changed or create the year's row (no upsert), the database's limits, and the sidebar on the next load
 - **Date:** 2026-12-06
 - **Status:** Accepted

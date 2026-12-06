@@ -1508,6 +1508,268 @@ h1[tabindex="-1"]:focus {
   border-left-color: var(--text-muted);
 }
 
+/* === Admin: Invitations panel (ISSUE-021) ===
+ *
+ * js/admin-invitations.js renders four sections inside the admin panel's
+ * card: the invite-link form (and the new link, once made), a slot for
+ * ISSUE-023's email invitations, this year's invitations, and the
+ * non-responders. Forms, hints, errors and buttons reuse the login panel's
+ * styles (Login & registration, above).
+ *
+ * The invitation list is a table when the panel is wide enough, and a stack
+ * of blocks when it isn't, each cell headed by its data-label. That depends
+ * on the panel's own width, not the window's, because the sidebar takes some
+ * of the window on wide screens: hence a container query.
+ */
+
+.invitations {
+  display: grid;
+  gap: 1.5rem;
+  container: invitations / inline-size;
+}
+
+.invitations-section + .invitations-section {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.invitations-section h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.invitations-section > .login-hint {
+  margin-bottom: 1rem;
+}
+
+/* The form: a short number box, and Create link at its own width. */
+.invitations-link-form {
+  justify-items: start;
+}
+
+.invitations-link-form .registration-field {
+  justify-self: stretch;
+}
+
+.invitations-max-uses {
+  max-width: 8rem;
+}
+
+/* The new link, with Copy link under it. */
+.invitations-new-link {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 1.25rem;
+}
+
+.invitations-new-link .login-label {
+  margin: 0;
+}
+
+.invitations-new-link .invitations-copy-control {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+/* A link is long and has no spaces: a monospace font makes it easier to check by eye. */
+.invitations-url {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+}
+
+.invitations-copy,
+.invitations-revoke {
+  margin-top: 0;
+}
+
+/* Revoking can't be undone: a red outline sets it apart from Copy link. Text stays the primary colour (COLORS.md). */
+.invitations-revoke {
+  border-color: var(--btn-secondary);
+}
+
+.invitations-copy-status {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.invitations-copy-status:empty {
+  margin: 0;
+}
+
+.invitations-status {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.invitations-load-error p {
+  margin-top: 0;
+}
+
+/* The list's revoke result: no gap while it's empty. */
+.invitations-list .login-feedback {
+  margin: 0 0 0.75rem;
+}
+
+.invitations-list .login-feedback:empty {
+  margin: 0;
+}
+
+/* "That invitation was used up…": neither a success nor a failure, so a neutral bar. */
+.invitations .login-feedback[data-tone="info"] {
+  border-left-color: var(--text-muted);
+}
+
+/* Feedback lines take focus only so keyboard users aren't stranded when a row is redrawn; they aren't controls. */
+.invitations .login-feedback:focus {
+  outline: none;
+}
+
+.invitations-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/*
+ * Short values that read wrongly split ("0 of" over "1"). A guard only: the
+ * table shows from 48rem of panel, where they fit anyway. Email addresses
+ * still break anywhere (.admin-panel), so a long one can't widen the table.
+ */
+.invitations-nowrap {
+  white-space: nowrap;
+}
+
+.invitations-table th,
+.invitations-table td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.invitations-table th {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/*
+ * Copy link and Revoke side by side; under them, the copy result or the link
+ * to select. The copy control's own box steps aside (display: contents) so
+ * its parts join this grid. No row gap: an empty result line takes no room.
+ */
+.invitations-actions {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: 0 0.5rem;
+}
+
+.invitations-actions .login-submit {
+  white-space: nowrap;
+}
+
+.invitations-actions .invitations-copy-control {
+  display: contents;
+}
+
+.invitations-actions .invitations-url,
+.invitations-actions .invitations-copy-status {
+  grid-column: 1 / -1;
+  order: 1;
+}
+
+.invitations-actions .invitations-url {
+  min-width: 0;
+  margin-top: 0.5rem;
+}
+
+.invitations-actions .invitations-copy-status:not(:empty) {
+  margin-top: 0.375rem;
+}
+
+@container invitations (max-width: 48rem) {
+  /* The headings move into each cell (data-label), but stay for screen readers. */
+  .invitations-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .invitations-table,
+  .invitations-table tbody,
+  .invitations-table tr {
+    display: block;
+  }
+
+  .invitations-table tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* The next section's rule already closes the list. */
+  .invitations-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .invitations-table td {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.125rem 0;
+    border-bottom: 0;
+  }
+
+  .invitations-table td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .invitations-table td.invitations-actions-cell {
+    display: block;
+    padding-top: 0.5rem;
+  }
+}
+
+/* Non-responders: name and email on one line where they fit, the note under them. */
+.invitations-count {
+  margin: 0 0 0.5rem;
+}
+
+.invitations-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitations-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.invitations-person-name {
+  font-weight: 600;
+}
+
+.invitations-person-email {
+  color: var(--text-secondary);
+}
+
+.invitations-person-note {
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
 /* === Message moderation (ISSUE-026) ===
  *
  * js/moderation.js's Delete control sits in each message's .board-actions

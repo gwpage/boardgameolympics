@@ -1314,41 +1314,59 @@ An admin-only area with one panel per admin capability. Later issues fill in eac
 ## [ISSUE-021] Admin — invite links, invitation list, revocation
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-06: the Boss applied `db/migrations/006_invitation_revocation.sql` to dev, ran `tests/db/test_021_invitations.sql` and `tests/db/test_003_rls.sql` there, and ran `tests/manual/test_021_invitations.md`; all passed)
 - **Branch:** `issue/021-admin-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management
-- **PR:** —
+- **PR:** #31
 
 ### Description
 Generate shareable invite links, list all invitations, revoke unused ones, and see non-responders.
 
 ### Acceptance Criteria
-- [ ] The `create_link_invitation(max_uses)` RPC (admin only) generates a random token **server-side**. The UI copies the resulting URL to the clipboard.
-- [ ] Lists current-year invitations with type, email, status, created/accepted dates, and uses.
-- [ ] Revoke a pending invitation or deactivate an unused link.
-- [ ] Non-responders list: active registered users with `no_response` (A13).
+- [x] The `create_link_invitation(max_uses)` RPC (admin only) generates a random token **server-side**. The UI copies the resulting URL to the clipboard. *(Met without the RPC, ADR-037: the admin's plain INSERT of `type` and `max_uses` is admin only by RLS, the column default makes the token (244 random bits), and the column grant refuses one from the browser. The new link is copied at once, or selected where the clipboard refuses.)*
+- [x] Lists current-year invitations with type, email, status, created/accepted dates, and uses.
+- [x] Revoke a pending invitation or deactivate an unused link. *(Also a link with uses left, to stop one that was passed on.)*
+- [x] Non-responders list: active registered users with `no_response` (A13). *(Including people who signed in but haven't sent the registration form, marked as such: ADR-037, for the Boss to confirm.)*
 
 ### Tests
-- **Test file(s):** `tests/db/test_021_invitations.sql`, `tests/js/test_021_admin_invitations.js`
-- [ ] SQL: Non-admins cannot create or revoke.
-- [ ] SQL: Tokens are unique and carry ≥128 bits of randomness.
-- [ ] SQL: Revoking works on pending invitations and fails on accepted ones.
-- [ ] SQL: `max_uses` is enforced.
-- [ ] JS: `buildInviteUrl(origin, token)` is correct.
-- [ ] JS: Status labels and sorting are correct.
-- [ ] JS: The non-responder filter excludes inactive users and users who have responded.
-- [ ] JS: Copy uses the Clipboard API, with a select-text fallback.
+- **Test file(s):** `tests/db/test_021_invitations.sql`, `tests/js/test_021_admin_invitations.js`, `tests/manual/test_021_invitations.md`
+- [x] SQL: Non-admins cannot create or revoke. *(A member, a deactivated admin, a signed-in stranger and signed-out.)*
+- [x] SQL: Tokens are unique and carry ≥128 bits of randomness. *(The default draws two `gen_random_uuid()`; 200 tokens made by the admin are all different, each half a v4 UUID, no shared halves, every random position spread over the hex digits; a UNIQUE constraint refuses a repeat.)*
+- [x] SQL: Revoking works on pending invitations and fails on accepted ones. *(55000; revoking twice changes nothing; un-revoking, marking accepted and reopening are refused; `revoked_at` is the server's time.)*
+- [x] SQL: `max_uses` is enforced. *(A link the admin made for 3 lets in exactly 3; nobody can reset the count or raise the limit; 0 and multi-use email invitations are refused.)*
+- [x] JS: `buildInviteUrl(origin, token)` is correct. *(Production and `/public/`; it round-trips through `parseInviteToken`; a malformed token throws.)*
+- [x] JS: Status labels and sorting are correct.
+- [x] JS: The non-responder filter excludes inactive users and users who have responded.
+- [x] JS: Copy uses the Clipboard API, with a select-text fallback.
+- [x] Added (SQL): the trigger's function isn't `SECURITY DEFINER`, has an empty `search_path` and can't be called directly; the admin reads every column the panel shows, token included, and nobody else sees any; a revoked link with uses left lets nobody in; the table owner can still revoke an accepted invitation (ISSUE-024's removal); `admin_list_users()` gives the panel's guest columns to the admin only.
+- [x] Added (JS): what each database call sends (only `type` and `max_uses`; only `status`; named columns) and how failures come back; the panel's loading, empty and failed states with Try again; a new link copied straight away and put at the top; the Safari fallback; field errors; one insert on a double press; revoke asks first, and "no" sends nothing; 55000 reloads the list; other failures leave Revoke to press again; non-responders with the count and the "hasn't sent the form" mark; database text never becomes markup; late answers after leaving are ignored; the panel's place in `admin.js`; the ISSUE-023 slot; with the real stylesheet, nothing wider than a 360 px phone, 44 px buttons, Copy link and Revoke side by side, a table with headings on a wide screen and short words never broken.
+- [x] Manual (Boss, on dev, passed 2026-12-06): `tests/manual/test_021_invitations.md`.
 
 ### Tasks
-- [ ] Write SQL and JS tests
-- [ ] Invitation RPCs (migration)
-- [ ] Invitations panel UI
+- [x] Write SQL and JS tests
+- [x] Invitation RPCs (migration) *(migration `006_invitation_revocation.sql`: a trigger, no RPC; ADR-037)*
+- [x] Invitations panel UI
+- [x] Apply `006_invitation_revocation.sql` to dev, run `test_021_invitations.sql` there, and run the manual checklist (Boss)
 
 ### Notes
 - Depends on: 020.
 
 - `invitations.token` is generated by its column default (244 random bits, ADR-009), so `create_link_invitation` just inserts and returns the token.
 - From ISSUE-003: the admin can already `insert` into `invitations` (`type`, `email`, `max_uses` only; the database generates the token) and revoke with an `update` of `status` + `revoked_at`. Deletes are refused. So `create_link_invitation` may be unnecessary; decide here, and if it stays, make it `SECURITY DEFINER` and admin-checked.
+- As built (ADR-037):
+  - **No RPC for links.** `createLinkInvitation(client, maxUses)` is `insert({ type: 'link', max_uses }).select(INVITATION_COLUMNS).single()`. The INSERT already is admin only, server-side token and row back; an RPC would be a second way in.
+  - **Migration `006_invitation_revocation.sql`**, a BEFORE UPDATE trigger, `invitations_guard_api_update`. For `anon` and `authenticated` the only status change is pending → revoked, with `revoked_at := now()`. Used up → 55000; an unchanged status changes nothing; anything else → 42501. It decides by `current_user` (so it isn't `SECURITY DEFINER`): `claim_membership`, ISSUE-024's removal, the SQL Editor and `service_role` keep their own rules. No grant changed, so `test_003_rls.sql` is untouched. Without the migration, revoking from the panel fails with 23514 (no `revoked_at`): loud, not a bypass.
+  - **`public/js/admin-invitations.js`** exports `renderInvitationsPanel`, `buildInviteUrl`, `invitationStatusLabel`, `invitationTypeLabel`, `sortInvitations`, `validateMaxUses`, `selectNonResponders`, `copyText`, `loadInvitations`, `createLinkInvitation`, `revokeInvitation`, `loadGuests`, and the constants `INVITATION_COLUMNS`, `GUEST_COLUMNS`, `MAX_LINK_USES` (50), `INVITATION_TYPE`, `INVITATION_STATUS`, `COPY_RESULT` and `INVITATIONS_TEXT`. `admin.js` changed only by its import and the Invitations entry.
+  - **The link** is `auth.js`'s `buildRedirectUrl(baseUrl, token)`, after checking the token is 64 lowercase hex characters. `baseUrl` comes from `app.js`'s view context, so local links keep `/public/`.
+  - **The list** is this year's (`current_event_year()`), pending → accepted → revoked, newest first. Copy link is on pending links only (an email invitation's token works only for its own address). Revoke is on anything pending, after `window.confirm`. A revoke result moves focus to the list's feedback line, because the row is redrawn without its button.
+  - **Non-responders** are `selectNonResponders(admin_list_users())`: `is_active === true` and `rsvp === 'no_response'`, sorted by name, with a mark for `registered_at === null`.
+  - **Layout:** a table when the panel is at least 48rem wide, labelled blocks below that. It's a container query on the panel's own width, and the cells carry ARIA roles so the stacked table stays a table to screen readers. The buttons' cell stays a real table cell (a flex `<td>` leaves the table: seen in the first screenshots), with a grid inside it.
+- Results:
+  - `tests/run.sh`: PASS 509/509 (60 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS 2/2. `tests/db/run_local.sh`: PASS 7/7, including the new `test_021_invitations.sql`; `test_003_rls.sql` passes unchanged with 006 applied.
+  - 31 deliberate breaks, one at a time, all caught in the end. In the JS: a malformed token accepted, the token in the fragment, the sort reversed or reordered, deactivated or not-attending guests counted, an off-by-one limit, no select fallback, an extra insert column, a browser `revoked_at`, no confirmation, 55000 treated as a plain failure, late answers drawn after leaving (success and failure), no double-press guard, Copy link on email invitations, Revoke on accepted ones, no copy on create, a name set as HTML, the "hasn't sent the form" mark missing, and the placeholder back in `admin.js`. In the CSS: the buttons stacked, a flex actions cell, no stacked layout on a phone, 32px buttons. In the SQL: a used-up invitation revoked, a browser `revoked_at` kept, un-revoking, `revoked_at` rewritten, the guard made `SECURITY DEFINER`, the guard applied to the owner (which breaks `claim_membership`).
+  - The first round missed 3, and the tests were fixed: a late *successful* answer wasn't checked; the layout test didn't render inside the shell's `.admin-panel` card; and the markup test used an `onerror=alert(…)` payload, which blocked the page instead of failing the test. Two CSS rules that changed nothing (an `overflow-wrap` reset in the table) were removed.
+  - Checked by eye, light and dark, at 360 px and 1280 px, against a fake client: the full list, a new link (the select fallback), an invalid number, both lists failing with Try again, and the empty state. That found a flex `<td>` stacking the buttons and squeezing columns at 1280 px; fixed, and now tested.
+  - Found on the way, not fixed here: `tests/run.sh` exits 0 when the test page hangs or Chrome dies. macOS's bash 3.2 can't parse the apostrophe in `${zone:-this machine's}` on that path, so the script dies there, and its EXIT trap leaves status 0.
 
 ---
 
@@ -1450,6 +1468,7 @@ Invite one or more people by email.
 
 ### Notes
 - Depends on: 021, 022.
+- From ISSUE-021 (ADR-037): the form goes in `renderEmailInvitationsSlot()` in `public/js/admin-invitations.js`, which already gets `siteUrl` (for `buildRedirectUrl`), `addInvitations(rows)` (rows read with `INVITATION_COLUMNS` appear in the list) and `isActive()`. Pending email invitations already show in the list with Revoke, and `006_invitation_revocation.sql` lets the API revoke only pending ones. There's no `create_link_invitation` RPC (the admin's plain INSERT is still granted), but `create_email_invitations` is still needed for skipping registered addresses: only a `SECURITY DEFINER` function can read `users.email`.
 
 ---
 
@@ -1500,6 +1519,7 @@ View, edit, register on behalf of, and remove users.
   - Its default wording speaks to the member ("Your flag", "Uploading your flag…"). Pass `text` with any of `FLAG_TEXT`'s keys for "their flag" (`LABEL`, `HINT`, `ALT_FLAG`, `ALT_DEFAULT`, `UPLOADING`, `REMOVING`, `UPLOADED`, `REMOVED`, `UPLOAD_FAILED`, `SAVE_FAILED`, `REMOVE_FAILED`). `FLAG_MESSAGE` (refused files) is neutral already.
   - The path needs the member's `users.id`, so "register on behalf" must create the profile before the picker can upload a flag: show it after `admin_create_user` returns the id, or on the edit form only.
   - The old file is deleted only if it's in the edited member's own folder with a name `flags.js` makes, so the admin's wider delete rights can't remove someone else's file through a stray `flag_url`.
+- From ISSUE-021 (ADR-037): `006_invitation_revocation.sql` refuses an API revoke of an accepted invitation (55000). Removal's revoke must therefore happen inside the `SECURITY DEFINER` deactivation RPC, which runs as the owner and isn't limited by the trigger (`test_021`'s `[owner]` check). Note that a person may have joined with a multi-use link: revoking it stops it for everyone else too.
 
 ---
 
@@ -1646,6 +1666,7 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 ### Notes
 - Depends on: 020, 022.
 - Email copy comes from CONTENT_CHECKLIST § RSVP Follow-Up / § Event Reminder (placeholders until delivered).
+- From ISSUE-021 (ADR-037): the RSVP follow-up's recipients are `selectNonResponders(users)` from `public/js/admin-invitations.js` (active, `rsvp === 'no_response'`, sorted by name), fed by `loadGuests(client)` (`admin_list_users()` with `GUEST_COLUMNS`). Reuse it so the Invitations panel's non-responders and the follow-up's recipients can't disagree. It includes people who signed in but haven't sent the registration form (`registered_at` null); the Boss may narrow that (ADR-037).
 
 ---
 
