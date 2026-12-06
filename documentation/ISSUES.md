@@ -1456,7 +1456,7 @@ Invite one or more people by email.
 ## [ISSUE-024] Admin — user management
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (pending dev acceptance: apply `007_admin_users.sql`, run `tests/db/test_024_admin_users.sql` and `tests/manual/test_024_admin_users.md` on dev)
 - **Branch:** `issue/024-admin-users`
 - **Spec Reference:** SPEC.md § User Management, § RSVP Flow (admin changes RSVP)
 - **PR:** —
@@ -1465,30 +1465,34 @@ Invite one or more people by email.
 View, edit, register on behalf of, and remove users.
 
 ### Acceptance Criteria
-- [ ] A table of all users: name, email, country, flag, RSVP, role, active, registered date. Filter by RSVP; search by name or email.
-- [ ] Edit any user's name, country, flag (reusing the 015 component), and RSVP.
-- [ ] Register on behalf:
-  - name and email required; country, flag, and RSVP optional
+- [x] A table of all users: name, email, country, flag, RSVP, role, active, registered date. Filter by RSVP; search by name or email. *As built:* removed people stay in the list, marked Removed; "Registered" says "Not yet" for someone who signed in but hasn't sent the form; on a phone the table scrolls sideways inside its frame.
+- [x] Edit any user's name, country, flag (reusing the 015 component), and RSVP. *As built:* RSVP is Coming or Not coming, with no going back to "no answer" once answered (ADR-032, ADR-040).
+- [x] Register on behalf:
+  - name and email required; country, flag, and RSVP optional (*as built:* the flag is added on the person's page right after, because its storage path needs their id)
   - creates a profile with no login
-  - links automatically if that person ever signs in with that email
-- [ ] Remove: after confirmation, deactivates the user and revokes their invitation (A4). Their messages remain.
-- [ ] An admin cannot deactivate or demote themselves.
+  - links automatically if that person ever signs in with that email (*as built:* and skips the registration form: the profile counts as registered)
+- [x] Remove: after confirmation, deactivates the user and revokes their invitation (A4). Their messages remain. *As built (ADR-040, amends ADR-010):* an email invitation is revoked; a shared link gets the person's use back instead of being revoked for everyone. Bring back (reactivate) undoes a removal.
+- [x] An admin cannot deactivate or demote themselves. *As built:* no Remove button on their own page, and `admin_deactivate_user` refuses it; no function changes roles at all.
 
 ### Tests
-- **Test file(s):** `tests/db/test_024_admin_users.sql`, `tests/js/test_024_admin_users.js`
-- [ ] SQL: `admin_list_users` returns emails to the admin and is denied to members.
-- [ ] SQL: The admin can update another user's RSVP, country, and flag. An admin country change still logs a claim.
-- [ ] SQL: `admin_create_user` creates a profile with a null `auth_user_id`. A duplicate email is rejected.
-- [ ] SQL: After deactivation the user loses access, their invitation is revoked, and their messages remain.
-- [ ] SQL: Self-deactivation is rejected.
-- [ ] JS: Create-form validation.
-- [ ] JS: Filter and search helpers.
-- [ ] JS: Remove requires confirmation.
+- **Test file(s):** `tests/db/test_024_admin_users.sql`, `tests/js/test_024_admin_users.js`, `tests/manual/test_024_admin_users.md`
+- [x] SQL: `admin_list_users` returns emails to the admin and is denied to members.
+- [x] SQL: The admin can update another user's RSVP, country, and flag. An admin country change still logs a claim.
+- [x] SQL: `admin_create_user` creates a profile with a null `auth_user_id`. A duplicate email is rejected.
+- [x] SQL: After deactivation the user loses access, their invitation is revoked, and their messages remain.
+- [x] SQL: Self-deactivation is rejected.
+- [x] JS: Create-form validation.
+- [x] JS: Filter and search helpers.
+- [x] JS: Remove requires confirmation.
+- [x] Added (SQL): removed people listed; the admin can't change role (their own or anyone's), email, activation, `registered_at` or the sign-in link with an UPDATE; removed people can still be edited; `admin_create_user` trims, counts the profile as registered, logs a claim for a country, returns the id, defaults the RSVP, and refuses a taken address in any case (removed guests too), a bad RSVP (22023), a blank name, a bad address and an over-long country; members, a removed admin, a stranger and anon can't call any of the three functions; the registered person signs in and gets `linked` with `registered` true; removal keeps the sign-in link (signing in says `deactivated`), blocks reading and posting, keeps messages and meeples, and members see the message but not the profile; removing again keeps the first time; a link gets its use back once (a used-up link opens again), a revoked link is untouched, no invitation is fine; a removed address can't be registered again; bringing back restores access (`existing`) and leaves the invitation alone; unknown ids are P0002; EXECUTE for `authenticated` only. Also passes with ISSUE-021's `006_invitation_revocation.sql` applied.
+- [x] Added (JS): the email rule matches `users_email_format` (one @, no spaces, ≤254, read from the migration); names counted by character; messages about "them"; `loadUsers`, `loadUser`, `saveUser`, `createUser`, `deactivateUser`, `reactivateUser` send what they should and fail on no row; the list's loading, table, headings, links, keyboard-scrollable frame, live count, no-match line, failure with Try again; "Register someone": errors with focus, no flag picker yet, success opens the new page with the confirmation, the address and focus, a taken address as an email error, other failures logged and retryable, a double press sends once; a person's page: details, flag picker worded "their flag", prefilled form, only changes sent, a new country mentioned, unanswered RSVP kept, failed save keeps input, Remove asks naming them, cancel sends nothing, removal shows Removed with Bring back focused, a failed removal logged and retryable, Bring back asks nothing, no Remove on your own page, an unknown id says so; in the admin page instead of the placeholder; the look in light and dark: on a phone the table scrolls in its frame and the page doesn't, Remove is a 44 px red target; at desktop width the table fits.
+- [ ] Manual (Boss, on dev): `tests/manual/test_024_admin_users.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Admin user RPCs
-- [ ] Users panel UI
+- [x] Write tests
+- [x] Admin user RPCs (`db/migrations/007_admin_users.sql`)
+- [x] Users panel UI (`public/js/admin-users.js`)
+- [ ] Apply `007_admin_users.sql` to dev, run `tests/db/test_024_admin_users.sql` and `tests/manual/test_024_admin_users.md` there (Boss)
 
 ### Notes
 - Depends on: 015, 020.
@@ -1500,6 +1504,15 @@ View, edit, register on behalf of, and remove users.
   - Its default wording speaks to the member ("Your flag", "Uploading your flag…"). Pass `text` with any of `FLAG_TEXT`'s keys for "their flag" (`LABEL`, `HINT`, `ALT_FLAG`, `ALT_DEFAULT`, `UPLOADING`, `REMOVING`, `UPLOADED`, `REMOVED`, `UPLOAD_FAILED`, `SAVE_FAILED`, `REMOVE_FAILED`). `FLAG_MESSAGE` (refused files) is neutral already.
   - The path needs the member's `users.id`, so "register on behalf" must create the profile before the picker can upload a flag: show it after `admin_create_user` returns the id, or on the edit form only.
   - The old file is deleted only if it's in the edited member's own folder with a name `flags.js` makes, so the admin's wider delete rights can't remove someone else's file through a stray `flag_url`.
+- **As built (2026-12-06), ADR-040:**
+  - **Database** (`007_admin_users.sql`): `admin_create_user(name, email, country, rsvp)` → id; `admin_deactivate_user(target_user_id)` and `admin_reactivate_user(target_user_id)` → the profile as it is now. `SECURITY DEFINER`, empty `search_path`, each checks `is_admin()`; EXECUTE for `authenticated` only. Errors: 42501 (not an active admin, or removing yourself), P0002 (unknown id), 22023 (bad RSVP), 23505 (address taken), 23514 (the table's checks). Works with or without 021's migration 006.
+  - **Panel** (`public/js/admin-users.js`): exports `renderUsersPanel`, `validateNewUser`, `filterUsers`, `loadUsers`, `loadUser`, `saveUser`, `createUser`, `deactivateUser`, `reactivateUser`, `USERS_COLUMNS`, `USERS_TEXT`, `RSVP_FILTER_ALL` and `MAX_EMAIL_LENGTH`. `admin.js` changed only by importing `renderUsersPanel` into the `users` entry. Three addresses: `#/admin/users`, `#/admin/users/new`, `#/admin/users/<id>`. Reuses `validateProfile` and `buildProfileUpdate` (profile.js), `validateName`, `validateCountry`, `fieldError` and `showFieldErrors` (registration.js), and `renderFlagUpload` with "their" wording (flags.js).
+  - **Stylesheet:** a new "Admin: Users panel" section, and `.admin` now has `grid-template-columns: minmax(0, 1fr)`, so a wide panel scrolls inside its card instead of widening the page (found by the new look test).
+  - **Decisions beyond the issue text:** a link's use is given back rather than the link revoked; Bring back is included (012 named this issue as the way back); no role or email changes; registered people skip the registration form; the flag comes after registering; Remove uses the browser's `confirm()` and Bring back asks nothing; removed people stay in the list.
+- Results:
+  - `tests/run.sh`: PASS 644/644 (46 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. `tests/db/run_local.sh`: PASS 8/8 SQL files, `test_024_admin_users.sql` included; it also passes with ISSUE-021's migration 006 applied.
+  - 32 deliberate breaks to `admin-users.js`, `admin.js` and `styles.css` (RSVP filter ignored, search ignoring addresses or case, no email format check, email limit off by one, "your name" messages, no RSVP default, extra keys sent to `admin_create_user`, no row taken as a saved edit, the wrong RPC argument name, Remove without asking, Remove on your own page, no double-press guard, a taken address as a general failure, no address or focus after registering, "your flag" wording, an unanswered RSVP sent as attending, every field sent, the heading or details not refreshed, focus lost after removal, a removal failure not logged, no Try again, removed shown as active, a table frame that can't be focused, a flag alt repeating the name, the placeholder left in `admin.js`, the admin grid widening the page, a table frame that doesn't scroll, addresses that don't wrap on desktop, Remove not red): all 32 caught. 12 deliberate breaks to `007_admin_users.sql` (no admin check in each function, self-removal allowed, the email invitation not revoked, a link revoked instead of freed, a second removal giving a second use back, a revoked link touched, the new profile not registered, a bad RSVP accepted, the name not trimmed, anon allowed to execute): all 12 caught by `test_024_admin_users.sql`.
+  - Checked by eye in light and dark themes, at 360 px and at desktop width, against a fake client: the list, a person's page, a removed person, the admin's own page, and "Register someone" with a taken address. The look test found that a wide table could push the admin page sideways on a phone; fixed in `.admin`. Not yet checked signed in on dev.
 
 ---
 
