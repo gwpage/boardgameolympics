@@ -339,6 +339,8 @@ export async function copyText(text, { clipboard, field }) {
   field.hidden = false;
   field.focus();
   field.select();
+  // Selecting scrolls to the end, the token; show the start, the site's address, which is what can be checked by eye.
+  field.scrollLeft = 0;
   return COPY_RESULT.SELECTED;
 }
 
@@ -813,13 +815,20 @@ function renderRow(doc, invitation, { siteUrl, clipboard, now, onRevoke }) {
     doc,
     'tr',
     { role: 'row', 'data-invitation-id': invitation.id },
-    cell(COLUMN.TYPE, invitationTypeLabel(invitation)),
-    cell(COLUMN.SENT_TO, isEmail ? invitation.email ?? '' : INVITATIONS_TEXT.ANYONE_WITH_LINK),
-    cell(COLUMN.STATUS, invitationStatusLabel(invitation), { title: revokedTitle }),
+    // Short values never break; an address may break anywhere, so a long one can't widen the table.
+    cell(COLUMN.TYPE, invitationTypeLabel(invitation), { class: 'invitations-nowrap' }),
+    cell(COLUMN.SENT_TO, isEmail ? invitation.email ?? '' : INVITATIONS_TEXT.ANYONE_WITH_LINK, { class: 'invitations-sent-to' }),
+    cell(COLUMN.STATUS, invitationStatusLabel(invitation), { class: 'invitations-nowrap', title: revokedTitle }),
     cell(COLUMN.CREATED, timeElement(doc, invitation.created_at, now)),
     cell(COLUMN.ACCEPTED, invitation.accepted_at ? timeElement(doc, invitation.accepted_at, now) : INVITATIONS_TEXT.NO_DATE),
-    cell(COLUMN.USES, `${invitation.use_count} of ${invitation.max_uses}`),
-    create(doc, 'td', { role: 'cell', class: 'invitations-actions' }, ...renderActions(doc, invitation, { siteUrl, clipboard, onRevoke }))
+    cell(COLUMN.USES, `${invitation.use_count} of ${invitation.max_uses}`, { class: 'invitations-nowrap' }),
+    // The cell stays a table cell; the div inside lays the buttons out (a flex <td> would leave the table).
+    create(
+      doc,
+      'td',
+      { role: 'cell', class: 'invitations-actions-cell' },
+      create(doc, 'div', { class: 'invitations-actions' }, ...renderActions(doc, invitation, { siteUrl, clipboard, onRevoke }))
+    )
   );
 }
 

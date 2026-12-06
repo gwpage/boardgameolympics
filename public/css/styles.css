@@ -1383,6 +1383,20 @@ h1[tabindex="-1"]:focus {
 .invitations-table {
   width: 100%;
   border-collapse: collapse;
+  /*
+   * The card breaks words anywhere (.admin-panel), which would let the table
+   * squeeze "Email" into "Emai l". Words break normally here; only an email
+   * address may break anywhere (.invitations-sent-to).
+   */
+  overflow-wrap: normal;
+}
+
+.invitations-nowrap {
+  white-space: nowrap;
+}
+
+.invitations-sent-to {
+  overflow-wrap: anywhere;
 }
 
 .invitations-table th,
@@ -1399,12 +1413,20 @@ h1[tabindex="-1"]:focus {
   color: var(--text-secondary);
 }
 
-/* Copy link and Revoke side by side; the copy result, or the link to select, on a line under them. */
+/*
+ * Copy link and Revoke side by side; under them, the copy result or the link
+ * to select. The copy control's own box steps aside (display: contents) so
+ * its parts join this grid. No row gap: an empty result line takes no room.
+ */
 .invitations-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: 0 0.5rem;
+}
+
+.invitations-actions .login-submit {
+  white-space: nowrap;
 }
 
 .invitations-actions .invitations-copy-control {
@@ -1413,11 +1435,20 @@ h1[tabindex="-1"]:focus {
 
 .invitations-actions .invitations-url,
 .invitations-actions .invitations-copy-status {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   order: 1;
 }
 
-@container invitations (max-width: 44rem) {
+.invitations-actions .invitations-url {
+  min-width: 0;
+  margin-top: 0.5rem;
+}
+
+.invitations-actions .invitations-copy-status:not(:empty) {
+  margin-top: 0.375rem;
+}
+
+@container invitations (max-width: 48rem) {
   /* The headings move into each cell (data-label), but stay for screen readers. */
   .invitations-table thead {
     position: absolute;
@@ -1439,6 +1470,11 @@ h1[tabindex="-1"]:focus {
     border-bottom: 1px solid var(--border);
   }
 
+  /* The next section's rule already closes the list. */
+  .invitations-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
   .invitations-table td {
     display: grid;
     grid-template-columns: 6.5rem minmax(0, 1fr);
@@ -1453,8 +1489,8 @@ h1[tabindex="-1"]:focus {
     color: var(--text-secondary);
   }
 
-  .invitations-table td.invitations-actions {
-    display: flex;
+  .invitations-table td.invitations-actions-cell {
+    display: block;
     padding-top: 0.5rem;
   }
 }

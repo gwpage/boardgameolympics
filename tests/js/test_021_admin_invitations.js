@@ -1035,10 +1035,18 @@ describe('admin invitations: layout', () => {
       style.textContent = await response.text();
       doc.head.append(style);
       doc.body.append(doc.adoptNode(panel));
+      const linkRow = panel.querySelector(`tr[data-invitation-id="${PENDING_LINK.id}"]`);
+      const [copy, revoke] = [INVITATIONS_TEXT.COPY, INVITATIONS_TEXT.REVOKE].map((label) => buttonIn(linkRow, label).getBoundingClientRect());
+      const typeText = doc.createRange();
+      typeText.selectNodeContents(panel.querySelector(`tr[data-invitation-id="${PENDING_EMAIL.id}"] td[data-label="Type"]`));
       return {
         pageOverflows: doc.documentElement.scrollWidth > width,
         buttonHeights: [...panel.querySelectorAll('button')].filter((button) => button.offsetParent).map((button) => button.getBoundingClientRect().height),
         headerShown: frame.contentWindow.getComputedStyle(panel.querySelector('.invitations-table thead')).position !== 'absolute',
+        actionsDisplay: frame.contentWindow.getComputedStyle(linkRow.querySelector('.invitations-actions-cell')).display,
+        buttonsOnOneLine: Math.abs(copy.top - revoke.top) < 1 && copy.right <= revoke.left,
+        // A short word like "Email" never breaks inside, though the card breaks words anywhere: one line box.
+        typeLines: typeText.getClientRects().length,
       };
     } finally {
       frame.remove();
@@ -1055,9 +1063,17 @@ describe('admin invitations: layout', () => {
     assertEqual(headerShown, false, 'the column headings give way to a label in each cell');
   });
 
-  it('on a wide screen the list is a table with its column headings', async () => {
-    const { headerShown, pageOverflows } = await panelAt(1280);
+  it('on a phone Copy link and Revoke sit side by side', async () => {
+    const { buttonsOnOneLine } = await panelAt(PHONE_WIDTH_PX);
+    assert(buttonsOnOneLine, 'side by side');
+  });
+
+  it('on a wide screen the list is a table with its column headings, one row per invitation', async () => {
+    const { headerShown, pageOverflows, actionsDisplay, buttonsOnOneLine, typeLines } = await panelAt(1280);
     assertEqual(headerShown, true);
     assertEqual(pageOverflows, false);
+    assertEqual(actionsDisplay, 'table-cell', 'the buttons\' cell is still a table cell');
+    assert(buttonsOnOneLine, 'Copy link and Revoke side by side');
+    assertEqual(typeLines, 1, '"Email" on one line');
   });
 });
