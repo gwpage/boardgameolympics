@@ -360,6 +360,22 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ---
 
+## Message board
+
+`public/js/messages.js` (ISSUE-016, ADR-033) draws the board in the dashboard's `#message-board` section: a box to write in, with a counter and Post, then this year's messages, newest first, 20 at a time.
+
+- **Limits.** 1 to 1,000 characters, counted the way Postgres's `char_length` counts them, so an emoji is one. Spaces and line breaks around a message are dropped before it's counted and saved. Use `validateMessage(text)` for both, never `.length` or `maxlength`.
+- **Reading.** `messages`, with the author embedded as `author:users(id,name,flag_url)` and filtered on `event_year`. The year comes from `current_event_year()`, asked once per visit. A null author is someone the host removed, shown as "Former member".
+- **Posting.** Only `user_id` and `text` are sent; the database adds the year and time. The insert returns the saved row, which goes on top. Nothing is live: other people's posts show the next time the dashboard loads.
+- **Adding to a message** (meeples, ISSUE-017; the admin's delete, ISSUE-026): `renderMessage(doc, message)` builds one `<li data-message-id>`. Put new controls inside its `.board-body`, and add any columns they need to `MESSAGE_COLUMNS`, which the list and the insert share.
+
+| Symptom | Likely cause |
+|---------|--------------|
+| "Couldn't load. Check your connection…" under the board | The console has the error. Signed in but not a member, or something stripping the sign-in header from requests to Supabase (an ad blocker, see ISSUE-033). |
+| "Couldn't post your message" | The console has Supabase's error. 42501: the poster isn't an active member, or the year changed since the page loaded (reload). |
+
+---
+
 ## Email
 
 The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):

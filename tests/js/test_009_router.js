@@ -192,7 +192,8 @@ function createFakeClient({
       },
     },
     // Like supabase-js, rpc() returns a builder that can be awaited or narrowed with single() or maybeSingle().
-    // get_public_event_info (the landing page's date, ISSUE-010) answers "no event yet".
+    // get_public_event_info (the landing page's date, ISSUE-010) answers "no event yet", and
+    // current_event_year (the message board's year, ISSUE-016) answers 2025.
     rpc(name, args) {
       calls.push(['rpc', name, args]);
       let result;
@@ -200,6 +201,8 @@ function createFakeClient({
         if (result === undefined) {
           if (name === 'get_public_event_info') {
             result = { data: null, error: null };
+          } else if (name === 'current_event_year') {
+            result = { data: 2025, error: null };
           } else {
             result = queuedRpcResults && queuedRpcResults.length > 0 ? queuedRpcResults.shift() : { data: claimRow(memberId, profile), error: null };
           }
