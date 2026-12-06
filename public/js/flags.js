@@ -128,25 +128,36 @@ const MB_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 const TENTHS = 10;
 
 /**
+ * Between a number and its unit, and around the ×, so "2 MB" and
+ * "1024 × 1024" never break across two lines on a phone.
+ */
+const NO_BREAK_SPACE = '\u00a0';
+
+/**
  * A size in MB to one decimal place, rounded UP, so a file one byte over
  * the limit reads "2.1 MB", never "2 MB".
  */
 function formatMegabytes(bytes) {
-  return MB_FORMAT.format(Math.ceil((bytes / BYTES_PER_MB) * TENTHS) / TENTHS);
+  return `${MB_FORMAT.format(Math.ceil((bytes / BYTES_PER_MB) * TENTHS) / TENTHS)}${NO_BREAK_SPACE}MB`;
+}
+
+/** "1024 × 768". Digits only, no thousands separator: that's how picture sizes are usually written. */
+function formatPixels(width, height) {
+  return `${width}${NO_BREAK_SPACE}×${NO_BREAK_SPACE}${height}`;
 }
 
 /** "2 MB" and "1024 × 1024", for the hint and the messages. */
-const MAX_SIZE_TEXT = `${formatMegabytes(MAX_FLAG_BYTES)} MB`;
-const MAX_PIXELS_TEXT = `${MAX_FLAG_SIZE_PX} × ${MAX_FLAG_SIZE_PX}`;
+const MAX_SIZE_TEXT = formatMegabytes(MAX_FLAG_BYTES);
+const MAX_PIXELS_TEXT = formatPixels(MAX_FLAG_SIZE_PX, MAX_FLAG_SIZE_PX);
 
 /** Why a file was refused. The same whoever's flag it is, so the admin's editor uses them unchanged. */
 export const FLAG_MESSAGE = Object.freeze({
   NO_FILE: 'Choose a picture first.',
   WRONG_TYPE: 'Flags must be JPEG or PNG pictures. Choose a .jpg or .png file.',
   NOT_READABLE: "Couldn't read that file as a picture. Choose a JPEG or PNG.",
-  TOO_BIG: (bytes) => `That picture is ${formatMegabytes(bytes)} MB. Flags can be at most ${MAX_SIZE_TEXT}, so choose a smaller one.`,
+  TOO_BIG: (bytes) => `That picture is ${formatMegabytes(bytes)}. Flags can be at most ${MAX_SIZE_TEXT}, so choose a smaller one.`,
   TOO_MANY_PIXELS: (width, height) =>
-    `That picture is ${width} × ${height} pixels. Flags can be at most ${MAX_PIXELS_TEXT}, so choose a smaller one.`,
+    `That picture is ${formatPixels(width, height)} pixels. Flags can be at most ${MAX_PIXELS_TEXT}, so choose a smaller one.`,
 });
 
 /**
@@ -163,8 +174,8 @@ export const FLAG_TEXT = Object.freeze({
   REMOVE: 'Remove flag',
   UPLOADING: 'Uploading your flag…',
   REMOVING: 'Removing your flag…',
-  UPLOADED: "Flag saved. It's your picture everywhere on the site now.",
-  REMOVED: "Flag removed. You'll have the default picture until you upload another.",
+  UPLOADED: 'Flag saved.',
+  REMOVED: 'Flag removed. You have the default picture now.',
   UPLOAD_FAILED: "Couldn't upload your flag. Check your internet connection, then try again.",
   SAVE_FAILED: "Couldn't save your new flag. Check your internet connection, then try again.",
   REMOVE_FAILED: "Couldn't remove your flag. Check your internet connection, then try again.",

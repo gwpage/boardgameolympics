@@ -101,6 +101,11 @@ function gifFile(type = 'image/gif', name = 'flag.gif') {
   return new File([bytes], name, { type });
 }
 
+/** Text with its non-breaking spaces (kept between a number and its unit) read as spaces. */
+function plain(text) {
+  return text.replace(/\u00a0/g, ' ');
+}
+
 /** A promise you settle by hand, to hold an upload open. */
 function deferred() {
   let resolve;
@@ -311,8 +316,8 @@ describe('flags: validateFlagFile', () => {
     const tooBig = validateFlagFile(bytesFile(TWO_MB + 1, 'image/png'));
     assertEqual(tooBig.ok, false, 'one byte over is refused');
     assertEqual(tooBig.error, FLAG_MESSAGE.TOO_BIG(TWO_MB + 1));
-    assert(tooBig.error.includes('2.1 MB'), `its size, rounded up so it never reads as 2 MB: ${tooBig.error}`);
-    assert(tooBig.error.includes('2 MB'), 'the limit');
+    assert(plain(tooBig.error).includes('2.1 MB'), `its size, rounded up so it never reads as 2 MB: ${tooBig.error}`);
+    assert(plain(tooBig.error).includes('at most 2 MB'), 'the limit');
   });
 
   it('a big file of the wrong type is told about its type first', () => {
@@ -338,8 +343,8 @@ describe('flags: validateFlagDimensions', () => {
       const result = validateFlagDimensions(size);
       assertEqual(result.ok, false, `${size.width}×${size.height} is refused`);
       assertEqual(result.error, FLAG_MESSAGE.TOO_MANY_PIXELS(size.width, size.height));
-      assert(result.error.includes(`${size.width} × ${size.height}`), `says its size: ${result.error}`);
-      assert(result.error.includes('1024 × 1024'), 'says the limit');
+      assert(plain(result.error).includes(`${size.width} × ${size.height} pixels`), `says its size: ${result.error}`);
+      assert(plain(result.error).includes('at most 1024 × 1024'), 'says the limit');
     }
   });
 
@@ -681,7 +686,8 @@ describe('flags: the upload component', () => {
     assertEqual(remove.hidden, true, 'nothing to remove');
     assert(input.hidden, 'the file input is hidden; the button stands in for it');
     assert(hint.textContent.includes('JPEG') && hint.textContent.includes('PNG'), 'the hint names the types');
-    assert(hint.textContent.includes('2 MB') && hint.textContent.includes('1024 × 1024'), 'and the limits');
+    assert(plain(hint.textContent).includes('2 MB') && plain(hint.textContent).includes('1024 × 1024'), 'and the limits');
+    assert(!/\d [M×]|× \d/.test(hint.textContent), 'numbers stay with their units on a narrow screen (no-break spaces)');
     assert((choose.getAttribute('aria-describedby') ?? '').split(' ').includes(hint.id), 'the hint describes the button');
     assertEqual(root.getAttribute('role'), 'group', 'one labelled group');
     assert(root.getAttribute('aria-labelledby'), 'labelled');
