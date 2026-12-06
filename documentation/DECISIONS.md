@@ -829,10 +829,13 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **Limits are the database's:** `MAX_THEME_TITLE_LENGTH` (100) and `MAX_THEME_DESC_LENGTH` (1,000), counted by code point after trimming, as the message board and profile count. `test_025_admin_theme.js` reads both numbers out of `001_schema.sql`, so the two can't drift. No `maxlength`, which counts UTF-16 units.
   - **The date** is an `<input type="date">`, required, and must pass `formatEventDate` (util.js): `YYYY-MM-DD`, a day that exists, and a year from 0100 on. Postgres would take years 0001 to 0099, but the sidebar couldn't show them. There's no rule tying the date to the event year: the database has none, and an event could fall early in the next calendar year.
   - **The description** is optional and trimmed; blank is saved as `''`. Line breaks inside it are kept.
-  - **The sidebar catches up on the next load (A9).** The confirmation says so: "Everyone, you included, sees the change in the sidebar the next time they open or reload the site." The panel doesn't redraw the sidebar beside it.
+  - **The admin's own sidebar updates at once; everyone else's on their next load.** After a save (or a create), the panel swaps the sidebar beside it for a new `renderSidebar({ doc, client })`, found by `SIDEBAR_ID` (sidebar.js), which reads the settings again. That meets SPEC's "immediately" for the person who made the change. Nothing is live (A9), so other people see it the next time they open or reload the site. The confirmation says both: "Saved. Your sidebar shows it now; everyone else sees it the next time they open or reload the site." A failed save, or "Nothing to save", leaves the sidebar alone.
+    - *Changed 2026-12-06, after the Boss's dev test:* as first built, the panel left the sidebar alone, and a saved date didn't show on Home until a reload, because the member layout keeps one sidebar per page load. The Boss reported that as a problem.
+    - Not `retry()` (the other way to rebuild the layout, ISSUE-020's note): it would redraw the whole page and wipe the "Saved" confirmation.
   - The form reuses `registration.js`'s `fieldError` and `showFieldErrors`, and the login and registration styles, like the profile page.
 - **Consequences:**
-  - The admin's own sidebar shows the old values until a reload. If the Boss wants it to update at once, replacing `#sidebar` with a new `renderSidebar({ doc, client })` after a save does it; the A9 test in `test_025_admin_theme.js` would change with it.
+  - A save costs one more request: the redrawn sidebar reads the settings again. It shows "Loading…" for a moment while it does.
+  - Other members' open pages still show the old values until they reload (A9).
   - Opening the panel takes two requests (the year, then the row).
   - If Start New Year (ISSUE-028) runs in another tab between opening the panel and saving, the save still goes to the year the panel loaded, because the update is filtered by that year. Reloading the panel moves it to the new year.
   - The same save changes the date on the public landing page (`get_public_event_info()`), on its next load.
