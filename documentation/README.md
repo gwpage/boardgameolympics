@@ -476,6 +476,27 @@ The round trip, making a link and joining with it in a private window, is [`test
 
 ---
 
+## Admin: Users panel
+
+`#/admin/users` (`public/js/admin-users.js`, ISSUE-024, ADR-040) is the guest list. It needs `db/migrations/007_admin_users.sql`.
+
+- **`#/admin/users`**: everyone, removed people included, in a table: flag, name, email, country, RSVP, role, status and the date they registered ("Not yet" for someone who signed in but hasn't sent the registration form). Search by name or email, and filter by RSVP. On a phone the table scrolls sideways inside its frame. It reads `admin_list_users()` (`002_rls.sql`), the only way to see addresses.
+- **`#/admin/users/new`, "Register someone"**, for a guest who can't sign up themselves: name and email required, RSVP and country optional. `admin_create_user()` makes a profile with no login and no invitation, counted as registered. When that person first signs in with the address (Google or a magic link), `claim_membership` links the profile and they go straight to the dashboard. Afterwards the new person's page opens, where their flag can be added (a flag's storage path needs their id, so it can't be on this form).
+- **`#/admin/users/<id>`, one person's page**: their details, their flag (`flags.js`'s picker, worded "their flag"), and a form for name, RSVP and country. Save sends only what changed with a plain UPDATE and asks for the row back; no row back is a failure. A new country shows on the activity feed, as for anyone. As on the profile page, RSVP is Coming or Not coming: someone who hasn't answered shows neither, and once answered there's no going back to "no answer" (ADR-032).
+- **Remove** asks first, naming the person, then calls `admin_deactivate_user()`: they lose access at once, their messages and meeples stay (shown as by a former member), and their invitation is freed: an email invitation is revoked, a link gets their use back. **Bring back** (`admin_reactivate_user()`) undoes it and leaves the invitation alone. You can't remove yourself: your own page has no Remove button, and the database refuses it.
+- **Not here:** changing someone's role or email address. Nothing in SPEC asks for either; the database has no way to do them through the API (ADR-040).
+- **The database is the guard:** all three functions check for an active admin themselves, and the column grants keep role, email and activation out of plain UPDATEs (`tests/db/test_024_admin_users.sql`).
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load the guest list", every time | `admin_list_users()` refused (42501: the profile isn't an active admin) or the sign-in header was stripped (an ad blocker, see ISSUE-033). The console has the error. |
+| "Couldn't register them", every time | `007_admin_users.sql` isn't applied to this project (the console says `admin_create_user` doesn't exist, or 404 on `/rpc/admin_create_user`). |
+| "Someone on the guest list already has this address" | Someone has it already, ignoring case, possibly a removed guest. Find them in the list (search by the address) and bring them back instead. |
+| A guest you registered says "You're not on the guest list" | They signed in with a different address than the one you entered, or their address isn't confirmed yet (magic links confirm it). Check the address on their page. |
+| A removed guest says "This account has been deactivated" | That's removal working. Bring them back from their page if it was a mistake. |
+
+---
+
 ## Email
 
 The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):

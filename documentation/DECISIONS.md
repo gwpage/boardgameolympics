@@ -184,7 +184,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 - **Decision:**
   - `users.is_active` and `users.deactivated_at` change together; a CHECK keeps them consistent.
   - A deactivated user fails `is_member()` and `is_admin()`, so RLS gives them nothing. That includes a deactivated admin.
-  - Removal revokes the invitation recorded in `users.invitation_id`, so the same email can be invited again (ISSUE-024).
+  - Removal revokes the invitation recorded in `users.invitation_id`, so the same email can be invited again (ISSUE-024). *Amended by ADR-040 (2026-12-06): an email invitation is revoked; a shared link gets the person's use back instead, so it still works for everyone else.*
   - Every foreign key to `users` is `on delete restrict`. A hard delete of a user with any history fails loudly instead of cascading.
 - **Consequences:**
   - The admin can undo a removal by reactivating the profile.
@@ -978,6 +978,31 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - `confirm()` looks like the browser, not the site. A custom dialog could come with ISSUE-029's accessibility pass if the Boss wants one.
   - There's no undo and no "deleted by admin" placeholder: the message is simply gone, as SPEC says ("delete any message").
   - Earlier years' messages can only be removed in the SQL Editor.
+
+---
+
+## [ADR-040] User management: three admin functions, removal frees a link's use instead of revoking it, no role changes, and one panel with three addresses
+
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:** ISSUE-024 builds SPEC § User Management: view everyone, register someone on their behalf, edit anyone's profile, and remove a user, which "deactivates their account and frees up their invitation". The column grants (ADR-015) already let the admin edit anyone's name, country, flag and RSVP with a plain UPDATE, but close inserts and every account column (role, email, activation, sign-in link, registration) to the API, the admin included. ADR-010 said removal revokes "the invitation recorded in `users.invitation_id`". For a shareable link that invitation is shared: revoking it would shut out everyone else it was sent to. The issue also asks that an admin can't "deactivate or demote themselves", and SPEC has one host and says nothing about making anyone else an admin.
+- **Decision:**
+  - **Three `SECURITY DEFINER` functions** (`db/migrations/007_admin_users.sql`), each checking for an active admin itself (42501 otherwise):
+    - `admin_create_user(name, email, country, rsvp)` returns the new id. The profile has no login and no invitation, and `registered_at` is set: the admin filled in the details, so the registration form never appears (ADR-031). When the person first signs in with that address, `claim_membership` links it. Inputs are trimmed; the table's checks apply (23514); a taken address, ignoring case and including removed guests, is refused (23505); an RSVP other than the three values is 22023. A country logs a claim, as any new country does.
+    - `admin_deactivate_user(target_user_id)` sets `is_active` and `deactivated_at`, keeps the sign-in link (so signing in says "deactivated", not "not invited"), and frees the invitation: **an email invitation is revoked; a link gets the person's use back** (a used-up link becomes pending again); a revoked invitation is left alone. Messages, meeples and claims stay. Removing yourself is 42501. Removing someone already removed changes nothing, so a link can't get a second use back. This amends ADR-010 for links.
+    - `admin_reactivate_user(target_user_id)` undoes a removal and leaves the invitation alone: a freed place may already be someone else's, and the person needs no invitation to come back.
+    - Unknown ids are P0002. EXECUTE goes to `authenticated` only.
+    - They work with or without ISSUE-021's `006_invitation_revocation.sql`: its trigger trusts functions that run as the table owner.
+  - **No role changes and no email changes.** No function changes `users.role` or `users.email`, so "an admin cannot demote themselves" holds because nobody can change a role through the API. A second admin, or correcting an address, would be a new issue.
+  - **The panel** (`public/js/admin-users.js`) has three addresses under `#/admin/users`: the list, `new` ("Register someone") and `<id>` (one person's page). Every address change redraws the admin page, so each view loads fresh. After registering someone the panel swaps in their page itself and sets the address with `history.replaceState`, so the confirmation survives and Back goes to the list. The flag is added on the person's page, because its storage path needs their id (ADR-035).
+  - **The forms reuse the profile page's rules** (`validateProfile`, `buildProfileUpdate`) with the name messages about "them", and the same RSVP rule: Coming or Not coming, no going back to "no answer" (ADR-032). Save sends only what changed and treats no row back as a failure.
+  - **Remove asks first** with the browser's `confirm()`, naming the person; Bring back asks nothing, because it loses nothing. The admin's own page has no Remove button.
+  - **The table scrolls sideways inside its own frame** on a phone. The admin page's grid now uses `minmax(0, 1fr)`, so a wide panel can't widen the page.
+- **Consequences:**
+  - A guest removed by mistake comes back with one press, with their messages, meeples and country as they were.
+  - Someone who joined through a link and is removed frees a place on that link. They can't use it themselves (their address finds their removed profile), but they could sign in with a different address and use it, as anyone with the link could.
+  - Registering someone needs no invitation. Their address is the only key: whoever signs in with it, confirmed, gets the profile. The registration form tells the admin so.
+  - `admin_list_users()` returns every column; the panel picks the ones it shows through PostgREST.
 
 ---
 
