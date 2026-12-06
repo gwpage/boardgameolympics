@@ -88,6 +88,8 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 033 | Same-origin Supabase proxy & ad-blocker message | 007, 009, 011, 034 |
 | 034 | Host on Workers static assets instead of Pages | 001 |
 | 035 | Test server drops connections when Chrome loads many modules at once | — |
+| 036 | Flags: any pixel size (keep the 2 MB limit) | 015 |
+| 037 | Admin — download all of this year's flags | 015, 020 |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -97,7 +99,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
-8. 023, 024, 026, 028, 029
+8. 023, 024, 026, 028, 029, 036, 037
 9. 030
 
 ---
@@ -2072,3 +2074,100 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
   - The script also checks one request on its own first, so a moved or broken test page isn't mistaken for a queue problem.
 - **After the fix (2026-12-05):** `tests/test_035_test_server.sh` PASS 5 out of 5. `tests/run.sh` PASS 10 runs in a row: 337/337 in each of the three time zones every time, with no `✗ load` lines. No server was left running.
 - The fix is a `TestServer` subclass of `ThreadingHTTPServer` that sets `request_queue_size = LISTEN_QUEUE_SIZE` (128). `socketserver` passes that to `listen()`. The bind address, handler and everything else are unchanged.
+
+---
+
+## [ISSUE-036] Flags: any pixel size (keep the 2 MB limit)
+
+- **Type:** Enhancement
+- **Status:** Open
+- **Branch:** `issue/036-flag-any-pixel-size`
+- **Spec Reference:** SPEC.md § Optional Fields (Flag image)
+- **PR:** —
+
+### Description
+The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag can be **any pixel size**. Only the **2 MB** file-size limit stays, along with JPEG or PNG. The 1024 × 1024 px limit turned away ordinary phone photos and large flag images, and it bought little: 2 MB already caps storage and download size, and the site always shows flags small, cropped to a circle by CSS.
+
+### Acceptance Criteria
+- [ ] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
+- [ ] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today).
+- [ ] Still refused before anything is sent:
+  - the wrong type;
+  - contents that don't match the type;
+  - more than 2,097,152 bytes;
+  - a file the browser can't decode as a picture.
+- [ ] The hint and messages no longer mention 1024 × 1024.
+- [ ] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
+
+### Tests
+- **Test file(s):** `tests/js/test_015_flag_upload.js` (updated), `tests/manual/test_015_flag_upload.md` (updated)
+- [ ] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
+- [ ] 2,097,152 bytes still passes; one byte more still fails with the size message.
+- [ ] A file with a PNG signature that won't decode is still refused as unreadable.
+- [ ] The hint says 2 MB and doesn't mention 1024.
+- [ ] Manual: on dev, a large phone photo (under 2 MB) uploads and shows as the avatar.
+
+### Tasks
+- [ ] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
+- [ ] Update the tests first: the pixel-limit tests become "any size passes"
+- [ ] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
+- [ ] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+
+### Notes
+- Depends on: 015.
+- Requested by the Boss on 2026-12-06, while accepting ISSUE-015 on dev.
+- **Memory on phones:** `readImageSize` decodes the whole picture to read its size. A 2 MB JPEG can be 6000 × 4000 px, about 96 MB of pixels while it's decoded. That's usually fine on a current phone. If it isn't, read the size from the file's header instead (PNG's IHDR; JPEG's SOF marker) without decoding. Decide here, and test with a big phone photo on a real phone.
+- The bucket's own limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged, so **no migration**.
+- ISSUE-024's admin editor reuses the upload component, so it picks this up with no extra work.
+- Avatars use `object-fit: cover`, so a wide flag (most are 3:2) shows its middle in the circle, as it does today.
+
+---
+
+## [ISSUE-037] Admin — download all of this year's flags
+
+- **Type:** Feature
+- **Status:** Open
+- **Branch:** `issue/037-admin-flag-export`
+- **Spec Reference:** SPEC.md § Admin Panel (a new "Flag Export" subsection, written and approved by the Boss as this issue's first task); § File Storage (Flag Images)
+- **PR:** —
+
+### Description
+The admin needs to download every guest's flag for the current year in one go. The Boss asked for this on 2026-12-06. It wasn't in SPEC or in any issue before.
+
+### Acceptance Criteria
+- [ ] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code.
+- [ ] In the admin panel, **Download all flags** saves one ZIP file, e.g. `board-game-olympics-flags-2026.zip`. It holds the flag of every active guest who has one. Each file is named so the admin can tell whose it is, e.g. `Genovia - Casey Jones.png`:
+  - names are made safe for Windows and macOS (no `/ \ : * ? " < > |`, no leading dots, not too long);
+  - duplicates get " (2)";
+  - the extension matches the file's type.
+- [ ] Active guests without a flag are listed, so the admin knows who's missing. The list appears in the panel and as a text file in the ZIP.
+- [ ] The panel shows progress while it fetches ("12 of 30"). A flag that fails to download is listed in the result, and the rest still export.
+- [ ] No third-party library (zero dependencies): a small ZIP writer that **stores** files uncompressed, with CRC-32. JPEG and PNG are already compressed, so storing loses almost nothing.
+- [ ] Only the admin sees it. The guest list comes from `admin_list_users()`, which only the admin may call. The flag files themselves are public URLs (ADR-018).
+
+### Tests
+- **Test file(s):** `tests/js/test_037_flag_export.js`, `tests/manual/test_037_flag_export.md`
+- [ ] CRC-32 of known inputs matches published values (e.g. "123456789" → `cbf43926`).
+- [ ] The ZIP writer's output parses back in the test with a small reader: local headers, central directory, end record, offsets, sizes, CRCs and names (UTF-8 flag set).
+- [ ] File names: country and name, made safe, duplicates numbered, the extension taken from the type.
+- [ ] Only active guests with a `flag_url` are fetched. Guests without one are listed.
+- [ ] A failed fetch is reported and the others are still in the ZIP. Progress counts up.
+- [ ] Manual: on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures.
+
+### Tasks
+- [ ] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve
+- [ ] Write tests
+- [ ] ZIP writer (stored entries, CRC-32) in its own module
+- [ ] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
+- [ ] The panel UI, styles, README, ADR, manual checklist
+
+### Notes
+- Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
+- **"This year's flags"** are the `flag_url`s on profiles now. Start New Year (ISSUE-028) clears `flag_url`, so after a reset the export is empty until guests upload again. Past years' files stay in the bucket, but nothing points at them. Exporting past years would be a different feature. If the Boss wants it, ISSUE-028 would need to record each year's `flag_url`s before clearing them.
+- **Fetching the files:** the bucket is public. Check on dev that Supabase Storage's public URLs allow a cross-origin `fetch()` (`Access-Control-Allow-Origin`). With ISSUE-033's same-origin proxy they'd be same-origin anyway.
+- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less.
+- **Open questions for the Boss when this starts** (each with a suggested default):
+  - Where it lives: its own **Flags** admin panel (suggested), or a section of the Users panel (ISSUE-024, not built yet).
+  - Who's included: active guests with a flag (suggested), or only those who said they're coming.
+  - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
+  - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
