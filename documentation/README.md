@@ -308,7 +308,7 @@ The whole round trip, through Google, Facebook or a magic link, is in [`tests/ma
 
 ## Profile page
 
-`#/profile` (`public/js/profile.js`, ISSUE-014, ADR-032) lets a member change their name, country and RSVP. Flag upload is ISSUE-015; until then the flag slot shows their picture and a placeholder.
+`#/profile` (`public/js/profile.js`, ISSUE-014, ADR-032) lets a member change their name, country and RSVP. Its flag slot holds the [flag upload](#flag-upload), which saves on its own, apart from Save.
 
 - **It reads the member's own row** by `account.profile.id`, listing its columns (`id,name,country,flag_url,rsvp`): `select=*` on `users` is refused. The email comes from the sign-in (`session.user.email`), because members can't read `users.email`, not even their own.
 - **The rules are the registration form's.** `validateName` and `validateCountry` live in `registration.js` and both forms use them: name required, name and country at most 100 characters (counted as Postgres counts them), blank country saved as none.
@@ -321,6 +321,38 @@ The whole round trip, through Google, Facebook or a magic link, is in [`tests/ma
 | "Couldn't load your profile" | The read of `users` failed: offline, or the profile was deactivated a moment ago. The console has the error. |
 | "Couldn't save your changes", every time | The update was refused or matched no row. Check the console: 42501 means a column other than name, country, flag or RSVP was sent; no error means the row wasn't updatable (deactivated). |
 | A country saved but no claim on the feed | It was the same country as before, or blank. Only a change to a new, non-blank country is a claim. |
+
+---
+
+## Flag upload
+
+`public/js/flags.js` (ISSUE-015, ADR-035) uploads, replaces and removes a member's flag, their picture everywhere on the site. The profile page shows it in its flag slot; the admin's user editor (ISSUE-024) will reuse it.
+
+- **Limits.** JPEG or PNG, at most 2 MB (2,097,152 bytes) and 1024 × 1024 pixels. The browser checks all of this before anything is sent: type and size, then the file's first bytes (a GIF renamed to `.png` is refused), then it decodes the picture to measure it. The bucket checks type and size again; only the browser checks pixels.
+- **Where files go.** Bucket `flags`, at `{users.id}/{epoch-ms}.jpg` or `.png`. The folder is the profile id, not the auth user id; the bucket's policies refuse any other folder (ADR-018). `users.flag_url` holds the file's public URL.
+- **The order.** Upload, then save `flag_url`, then delete the old file. Removing clears `flag_url`, then deletes the file. A failed upload or save leaves the flag as it was. If the save's answer is lost, the row is read back to decide whether the new file can be deleted. Only files in that member's folder with names `flags.js` makes are ever deleted.
+- **Reusing it** (ISSUE-024):
+
+  ```js
+  import { renderFlagUpload } from './flags.js';
+  const picker = renderFlagUpload({
+    doc, client,
+    memberId: user.id,            // users.id of the member being edited
+    flagUrl: user.flag_url,
+    onChange: (flagUrl) => { user.flag_url = flagUrl; },   // the new URL, or null once removed
+    text: { ALT_FLAG: `${user.name}'s flag`, HINT: '…' },  // any of FLAG_TEXT's keys
+  });
+  ```
+
+  Without the component, use `uploadFlag(client, { memberId, file, currentFlagUrl })` and `removeFlag(client, { memberId, currentFlagUrl })`. Both return `{ ok, … }` and never throw for a refused file or a failed request.
+- **Unused files.** A failed delete leaves the old file in the bucket. It's harmless, and the console says which file. Delete it in the dashboard (**Storage** → `flags` → the member's folder) if you like. Never delete storage rows with SQL, which orphans the file (ADR-018).
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't upload your flag", every time | The upload was refused. The console has Storage's error. "new row violates row-level security policy" means the folder isn't the signed-in member's `users.id`, the member is deactivated, or something stripped the sign-in header (an ad blocker, see ISSUE-033). |
+| "Couldn't save your new flag" | The upload worked but `flag_url` wasn't saved, and the new file was deleted again. The console has PostgREST's error. |
+| The flag saved, but the old file is still in the bucket | Its delete failed or was skipped. The console warning names the file. |
+| A picture you know is a PNG is refused as "must be JPEG or PNG" | Its name says one type and its bytes another (a `.png` that's really a JPEG, say). Export it again as PNG or JPEG. |
 
 ---
 
