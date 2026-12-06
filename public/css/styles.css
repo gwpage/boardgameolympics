@@ -1071,8 +1071,9 @@ h1[tabindex="-1"]:focus {
 
 /* === Profile & flag upload (ISSUE-014, ISSUE-015) ===
  *
- * js/profile.js renders #/profile as one card: the flag slot (ISSUE-015 puts
- * the upload there), the email (read only), then the form. The form reuses
+ * js/profile.js renders #/profile as one card: the flag slot (.profile-flag,
+ * holding js/flags.js's upload component, styled under "Flag upload" at the
+ * end of this file), the email (read only), then the form. The form reuses
  * the registration form's layout and the login panel's fields, hints, errors
  * and button (Login & registration, above); these rules add the card.
  */
@@ -1100,29 +1101,6 @@ h1[tabindex="-1"]:focus {
   overflow-wrap: anywhere;
 }
 
-.profile-flag {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-/* Round, like the avatars in the activity feed, just bigger. */
-.profile-flag-image {
-  flex: none;
-  width: 4rem;
-  height: 4rem;
-  object-fit: cover;
-  border-radius: 50%;
-  background-color: var(--bg-subtle);
-}
-
-.profile-flag-text {
-  display: grid;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.profile-flag-text p,
 .profile-email-field p {
   margin: 0;
 }
@@ -1261,3 +1239,68 @@ h1[tabindex="-1"]:focus {
 }
 
 /* === Responsive overrides (ISSUE-029) === */
+
+/* === Flag upload (ISSUE-015) ===
+ *
+ * js/flags.js's renderFlagUpload(): the flag (or the default picture) beside
+ * its label, hint, buttons and status line. The profile page puts it in its
+ * flag slot; the admin's user editor reuses it (ISSUE-024). The buttons and
+ * the status line reuse the login panel's .login-submit and .login-feedback
+ * (Login & registration, above), so every form on the site looks alike.
+ */
+
+.flag-upload {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+/* Round, like the avatars in the activity feed and on the board, just bigger. */
+.flag-upload-image {
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  object-fit: cover;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+}
+
+/* min-width: 0 lets a long message wrap instead of pushing the card wider. */
+.flag-upload-text {
+  display: grid;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.flag-upload-label,
+.flag-upload-hint {
+  margin: 0;
+}
+
+/* Upload and Remove side by side, wrapping onto two rows on a narrow phone. */
+.flag-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* .login-submit's top margin is for the login panel; here the grid gap spaces it. */
+.flag-upload .login-submit {
+  margin-top: 0;
+}
+
+.flag-upload .login-submit:disabled {
+  color: var(--text-muted);
+  background-color: transparent;
+  cursor: progress;
+}
+
+/* The status line: no gap while it's empty, a neutral bar while working. */
+.flag-upload .login-feedback {
+  margin: 0;
+}
+
+.flag-upload .login-feedback[data-tone="info"] {
+  border-left-color: var(--text-muted);
+}

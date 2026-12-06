@@ -956,7 +956,7 @@ describe('flags: on the profile page', () => {
 /* ------------------------------------------------------------------------- */
 
 describe('flags: layout', () => {
-  it("on a 360 px phone nothing is wider than the screen, the buttons are 44 px touch targets, and the picture isn't squashed", async () => {
+  it("on a 360 px phone: nothing wider than the screen, 44 px buttons, a round picture beside the text, and no gap above an empty status line", async () => {
     const { root } = renderWith();
     const frame = document.createElement('iframe');
     frame.style.width = `${PHONE_WIDTH_PX}px`;
@@ -969,13 +969,18 @@ describe('flags: layout', () => {
       style.textContent = await response.text();
       doc.head.append(style);
       doc.body.append(doc.adoptNode(root));
-      const { image, choose, remove } = parts(root);
+      const { image, choose, remove, feedback } = parts(root);
       const imageBox = image.getBoundingClientRect();
+      const textBox = root.querySelector('.flag-upload-text').getBoundingClientRect();
       assertEqual(doc.documentElement.scrollWidth > PHONE_WIDTH_PX, false, 'nothing is wider than the phone');
       for (const button of [choose, remove]) {
         assert(button.getBoundingClientRect().height >= MIN_TOUCH_TARGET_PX, `${button.textContent}: ${button.getBoundingClientRect().height}px tall`);
       }
       assert(imageBox.width > 0 && Math.abs(imageBox.width - imageBox.height) < 1, `the picture is square: ${imageBox.width}×${imageBox.height}`);
+      assertEqual(frame.contentWindow.getComputedStyle(image).borderRadius, '50%', 'round, like the other avatars');
+      assert(imageBox.right <= textBox.left, `the text is beside the picture, not under it: ${imageBox.right} vs ${textBox.left}`);
+      assert(Math.abs(imageBox.top - textBox.top) < 1, 'their tops line up');
+      assertEqual(frame.contentWindow.getComputedStyle(feedback).marginTop, '0px', 'an empty status line takes no room');
     } finally {
       frame.remove();
     }
