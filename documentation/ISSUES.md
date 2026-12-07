@@ -1813,21 +1813,21 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [ ] SETUP_CLOUDFLARE.md and SETUP_SUPABASE.md are updated to match reality.
 
 ### Tests
-- **Test file(s):** `tests/deploy/test_030_deploy.sh`
+- **Test file(s):** `tests/deploy/test_030_deploy.sh`, `tests/manual/test_030_launch.md`
 - [x] `scripts/write-config.sh` writes a valid `public/config.js` from env vars and correctly escapes quote characters in values. It exits non-zero when either variable is missing, or when the key starts with `sb_secret_`.
 - [x] `git grep` finds no secret key (`sb_secret_`), legacy `service_role` key, or other secret in the repo.
 - [ ] Against production (written as test_030's URL mode; the Boss runs it on a preview, then on prod):
   - `/` and `/config.js` return 200
   - `/documentation/`, `/db/`, `/tests/`, `/scripts/` return 404
   - security headers are present
-- [ ] Manual smoke checklist on prod:
+- [ ] Manual smoke checklist on prod (written: `tests/manual/test_030_launch.md` Part B, after its Part A setup steps):
   - invite link → register
   - magic link and Google sign-in
   - post and like
   - each admin panel
 
 ### Tasks
-- [ ] Write tests (local mode and URL mode are written; the manual prod smoke checklist isn't yet)
+- [x] Write tests (test_030's local and URL modes, and `tests/manual/test_030_launch.md`)
 - [x] `scripts/write-config.sh` and `public/_headers` (as built, `_headers` is generated from `scripts/_headers.template` at build time, ADR-044)
 - [ ] Provision prod Supabase
 - [ ] Set the Worker's build command and build variables, and attach the domain. ISSUE-034 made the GitHub connection.

@@ -553,7 +553,7 @@ Pushing to `master` deploys automatically. The site is a Cloudflare Worker that 
 - **Security headers:** edit `scripts/_headers.template`, never `public/_headers`, which every build overwrites. Neither `python3 -m http.server` nor `tests/run.sh` sends them, so locally the site runs without a CSP; `tests/deploy/test_030_deploy.sh` is what checks the page under it.
 - **Check a deploy:** `tests/deploy/test_030_deploy.sh <site URL>` runs test_034's checks (the page is served, the repo-only files aren't), then checks `/config.js` and the security headers. Run it against a preview before merging a change to the build, and against `https://boardgameolympics.net` after.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003, ADR-030 and ADR-044 for the reasons.
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003, ADR-030 and ADR-044 for the reasons. **Launch day:** [`tests/manual/test_030_launch.md`](../tests/manual/test_030_launch.md) puts every production setup step from both setup guides in order, then smoke-tests the live site.
 
 ## Workflow
 
