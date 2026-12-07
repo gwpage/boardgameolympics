@@ -2258,7 +2258,7 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 - **Status:** In Progress — PR pending (the Boss's dev check, `tests/manual/test_037_flag_export.md`, is still to do. No migration.)
 - **Branch:** `issue/037-admin-flag-export`
 - **Spec Reference:** SPEC.md § Admin Panel (a new "Flag Export" subsection, written and approved by the Boss as this issue's first task); § File Storage (Flag Images)
-- **PR:** —
+- **PR:** #41
 
 ### Description
 The admin needs to download every guest's flag for the current year in one go. The Boss asked for this on 2026-12-06. It wasn't in SPEC or in any issue before.
