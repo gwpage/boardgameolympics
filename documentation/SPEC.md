@@ -253,7 +253,7 @@ The reasons are in [ADR-007 – ADR-011](./DECISIONS.md) and [ADR-031](./DECISIO
 
 - **HTML / CSS / vanilla JavaScript** — no frameworks, no bundler, no transpilation.
 - Single-page or multi-page static site (developer's choice during build).
-- Hosted on **Cloudflare Workers static assets** (free tier; requests for static files are free and unlimited). `wrangler.jsonc` at the repo root tells Cloudflare to serve `public/`, and every push to `master` deploys. Cloudflare Pages was the original plan, but new Pages projects can no longer be created from the dashboard (see [ADR-030](./DECISIONS.md)). Custom domain already reserved — will be configured via Cloudflare DNS.
+- Hosted on **Cloudflare Workers static assets** (free tier; requests for static files are free and unlimited). `wrangler.jsonc` at the repo root tells Cloudflare to serve `public/`, and to run one small script, the API proxy (`worker/api-proxy.js`), for addresses under `/api/` only (see [ADR-026](./DECISIONS.md)). Every push to `master` deploys. Cloudflare Pages was the original plan, but new Pages projects can no longer be created from the dashboard (see [ADR-030](./DECISIONS.md)). Custom domain already reserved — will be configured via Cloudflare DNS.
 
 ### Configuration
 
@@ -269,8 +269,10 @@ const CONFIG = {
 
 A `public/config.example.js` with placeholder values is committed to the repo. The real `config.js` is gitignored so credentials stay out of version control.
 
-- **Local development:** copy `public/config.example.js` to `public/config.js` and fill in the dev project's values.
-- **Production:** Cloudflare runs `sh scripts/write-config.sh` as the Worker's build command, which writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. It also writes `public/_headers`, the security headers, from `scripts/_headers.template` with the Supabase origin filled in (see [ADR-044](./DECISIONS.md)). These two file writes are the only "build" step; there is no bundling, transpiling, or npm. See [ADR-003](./DECISIONS.md).
+`SUPABASE_URL` means "where the browser sends Supabase requests":
+
+- **Local development:** copy `public/config.example.js` to `public/config.js` and fill in the dev project's values. The URL is the project's own `https://<ref>.supabase.co`: a local static server can't run the API proxy.
+- **Production:** Cloudflare runs `sh scripts/write-config.sh` as the Worker's build command, which writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Its `SUPABASE_URL` is `'/api'`, the site's own address, which `supabase.js` resolves against the page's origin. The API proxy forwards `/api/*` to the project named in `wrangler.jsonc`'s `vars.SUPABASE_URL`, a runtime variable, and the build stops unless the build variable `SUPABASE_URL` names the same project (see [ADR-026](./DECISIONS.md)). The script also writes `public/_headers`, the security headers, from `scripts/_headers.template` (see [ADR-044](./DECISIONS.md)). These two file writes are the only "build" step; there is no bundling, transpiling, or npm. See [ADR-003](./DECISIONS.md).
 
 ### Database & Auth
 
@@ -302,17 +304,17 @@ Tests are written before implementation and need no installed tooling beyond Pyt
 - **JS tests** (`tests/js/`): ES modules run in a real browser by a small hand-written harness (`tests/index.html`). `tests/run.sh` runs them in headless Chrome. Supabase is faked, so tests never touch the network.
 - **Test tooling tests** (`tests/test_###_*.sh`, next to the tools they check): `bash` and `curl`, plus what the tool under test needs (`python3`, Chrome). `tests/test_035_test_server.sh` checks that `tests/server.py` answers a burst of 64 simultaneous requests. `tests/test_038_run_sh.sh` checks that `tests/run.sh` exits non-zero, and leaves no server or Chrome running, when the test page hangs, Chrome dies, or the script itself fails, under macOS's `/bin/bash` 3.2.
 - **Database tests** (`tests/db/`): plain SQL `ASSERT` scripts, each wrapped in a transaction that rolls back. They are run in the Supabase SQL Editor against the **dev** project, never production.
-- **Deploy tests** (`tests/deploy/`): `bash` and `curl`. Some also use `python3` to start a local server, and `test_030_deploy.sh` also uses Chrome and macOS's `osascript` to check the security headers and the generated `config.js`.
+- **Deploy tests** (`tests/deploy/`): `bash` and `curl`. Some also use `python3` to start a local server, and `test_030_deploy.sh` also uses Chrome and macOS's `osascript` to check the security headers and the generated `config.js`. `test_033_api_proxy.sh` checks a deployed site's `/api` proxy.
 
 ### Project Structure
 
-Everything the browser loads lives in `public/`, the only folder Cloudflare serves (`assets.directory` in `wrangler.jsonc`). Everything else stays in the repo but is never served (see [ADR-003](./DECISIONS.md)).
+Everything the browser loads lives in `public/`, the only folder Cloudflare serves (`assets.directory` in `wrangler.jsonc`). Everything else stays in the repo but is never served (see [ADR-003](./DECISIONS.md)). The one exception is `worker/api-proxy.js`, which Cloudflare deploys as the Worker's script (`main` in `wrangler.jsonc`) and runs, but never serves.
 
 ```
 board-game-olympics/
 ├── public/                     ← Served by Cloudflare (wrangler.jsonc assets.directory)
 │   ├── index.html              ← Landing page / dashboard (single URL, two views)
-│   ├── config.js               ← Real Supabase settings (gitignored; generated at deploy)
+│   ├── config.js               ← Supabase settings (gitignored; generated at deploy, with SUPABASE_URL '/api')
 │   ├── config.example.js       ← Placeholder settings (committed to repo)
 │   ├── _headers                ← Security headers (gitignored; generated at deploy from scripts/_headers.template)
 │   ├── css/
@@ -336,6 +338,8 @@ board-game-olympics/
 │       │   ├── meeple.svg          ← Meeple icon used for the "like" button
 │       │   └── og-image.png        ← Open Graph social sharing image
 │       └── favicon.ico
+├── worker/
+│   └── api-proxy.js            ← The Worker script: forwards /api/* to Supabase, nothing else (ADR-026)
 ├── db/
 │   ├── migrations/             ← Ordered SQL: schema, RLS, storage, RPCs
 │   └── seed/                   ← Admin seed (all envs) + 2025 test data (dev only)
@@ -352,8 +356,8 @@ board-game-olympics/
 │   ├── db/                     ← SQL tests (run in Supabase SQL Editor)
 │   └── deploy/                 ← bash/curl deploy checks
 ├── scripts/
-│   ├── write-config.sh         ← Cloudflare build command: writes public/config.js and public/_headers from build variables
-│   ├── _headers.template       ← The security headers write-config.sh fills in (ADR-044)
+│   ├── write-config.sh         ← Cloudflare build command: writes public/config.js and public/_headers, and checks wrangler.jsonc names the same project
+│   ├── _headers.template       ← The security headers write-config.sh copies to public/_headers (ADR-044)
 │   └── keepalive.sh            ← The ping that keepalive.yml runs
 ├── .github/
 │   └── workflows/
@@ -368,13 +372,13 @@ board-game-olympics/
 │   ├── SEED_DATA_2025.md
 │   ├── CONTENT_CHECKLIST.md
 │   └── COLORS.md
-├── wrangler.jsonc              ← Cloudflare hosting config: serve public/ as static assets (ADR-030)
+├── wrangler.jsonc              ← Cloudflare hosting config: serve public/ as static assets, run worker/api-proxy.js for /api/* (ADR-030, ADR-026)
 └── .gitignore
 ```
 
 **Guiding principles for the structure:**
 
-- **Served vs. not served**: only `public/` is deployed. Site code uses relative paths so it works both at `/` in production and at `/public/` on a local server rooted at the repo.
+- **Served vs. not served**: only `public/` is served. `worker/api-proxy.js` is deployed as the Worker's script and runs, but is never served as a file. Site code uses relative paths so it works both at `/` in production and at `/public/` on a local server rooted at the repo. The one exception is production's `config.js`, whose `SUPABASE_URL` is `/api` (ADR-026).
 - **One JS file per feature** — each file handles one area of the app. If a file gets too long, split it further, but start here.
 - **One file per admin panel** — `admin.js` is only the admin page's shell: the access check, the panel links, and sending `#/admin/<panel>` to the right panel. Each panel's form and queries live in `admin-<panel>.js`, which exports one render function that `admin.js` puts in that panel's `ADMIN_PANELS` entry. Code a panel shares with the rest of the site lives with that feature instead, such as `flags.js` (the flag picker) or `moderation.js` (the Delete button the message board uses too). See [ADR-041](./DECISIONS.md).
 - **CSS in one file** — for a small app, a single stylesheet is easier to maintain than scattered styles. Use comments to section it (e.g., `/* === Message Board === */`).
