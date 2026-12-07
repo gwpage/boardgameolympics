@@ -119,7 +119,14 @@ describe('escapeHtml', () => {
   });
 
   it('makes hostile text render as plain text in element content and quoted attributes (real DOM)', () => {
-    const hostile = `<img src=x onerror="alert(1)">Tom & Jerry's "best" <script>alert(2)</script>`;
+    // Shaped like an attack, but harmless if it ever runs. If escapeHtml broke,
+    // innerHTML would make a real <img>, its load would fail, and an alert() in
+    // onerror would open a dialog that blocks headless Chrome: the run would
+    // hang until TEST_TIMEOUT_S instead of failing here (ISSUE-039, as
+    // ISSUE-038 found in test_020). This handler only marks the image, and the
+    // last check below catches the image itself. (A <script> added by
+    // innerHTML never runs; it's here to check that no element is made.)
+    const hostile = `<img src=x onerror="this.dataset.ran='yes'">Tom & Jerry's "best" <script>void 'not run'</script>`;
     const container = document.createElement('div');
     container.innerHTML = `<span title="${escapeHtml(hostile)}" data-x='${escapeHtml(hostile)}'>${escapeHtml(hostile)}</span>`;
     const span = container.querySelector('span');
