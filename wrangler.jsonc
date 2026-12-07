@@ -34,7 +34,7 @@
   "compatibility_date": "2026-12-01",
 
   // Serve the free *.workers.dev address too. That's useful before the custom
-  // domain is attached (SETUP_CLOUDFLARE.md Step 4). ISSUE-030 decides whether
+  // domain is attached (SETUP_CLOUDFLARE.md Step 5). ISSUE-030 decides whether
   // to turn it off for launch. Change it HERE, not in the dashboard: the next
   // deploy resets a dashboard change back to this value.
   "workers_dev": true,
