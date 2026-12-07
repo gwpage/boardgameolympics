@@ -1074,7 +1074,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A removed guest's address is never invited by email. Bring back (ADR-040) is the way.
   - Supabase limits how many emails a project sends an hour. Past the limit, sends fail with "Too many emails in a short time", and those invitations stay pending for Send again later.
   - The panel compares `sendInvitation()`'s message with `INVITE_MESSAGE.ALREADY_REGISTERED` to spot "already has a login". If `email.js` ever returns codes, this should use the code.
-  - **For the Boss to confirm:** skipping removed guests, the 50-address limit, semicolons as separators, and Send again (none is in the issue text).
+  - **Beyond the issue text, confirmed by the Boss 2026-12-07:** skipping removed guests (pointed to Bring back), the 50-address limit, semicolons and tabs as separators, refusing entries with `<>()[]":\`, Send again, "already has a login" with its own explanation and no Retry, and the rest of a batch still sent after leaving the panel.
 
 ---
 
