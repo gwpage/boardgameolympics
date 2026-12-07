@@ -2236,7 +2236,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - **Status:** In Progress — PR pending
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
-- **PR:** —
+- **PR:** #37
 
 ### Description
 `tests/run.sh` promises "Exits non-zero if anything failed in any zone", with exit 1 for "failures / crash / timeout". In two cases it exits 0 instead:
