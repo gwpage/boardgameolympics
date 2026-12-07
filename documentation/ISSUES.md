@@ -2255,7 +2255,7 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 ## [ISSUE-037] Admin — download all of this year's flags
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress
 - **Branch:** `issue/037-admin-flag-export`
 - **Spec Reference:** SPEC.md § Admin Panel (a new "Flag Export" subsection, written and approved by the Boss as this issue's first task); § File Storage (Flag Images)
 - **PR:** —
@@ -2264,7 +2264,7 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 The admin needs to download every guest's flag for the current year in one go. The Boss asked for this on 2026-12-06. It wasn't in SPEC or in any issue before.
 
 ### Acceptance Criteria
-- [ ] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code.
+- [x] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code. (Approved as written on 2026-12-07.)
 - [ ] In the admin panel, **Download all flags** saves one ZIP file, e.g. `board-game-olympics-flags-2026.zip`. It holds the flag of every active guest who has one. Each file is named so the admin can tell whose it is, e.g. `Genovia - Casey Jones.png`:
   - names are made safe for Windows and macOS (no `/ \ : * ? " < > |`, no leading dots, not too long);
   - duplicates get " (2)";
@@ -2284,7 +2284,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - [ ] Manual: on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures.
 
 ### Tasks
-- [ ] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve
+- [x] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve (approved as written, 2026-12-07)
 - [ ] Write tests
 - [ ] ZIP writer (stored entries, CRC-32) in its own module
 - [ ] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
@@ -2300,6 +2300,7 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
   - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
   - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
+- **Approved (2026-12-07):** the Boss approved SPEC § Admin Panel → Flag Export as written. That settles the open questions above: its own **Flags** admin panel; every active guest with a flag, the admin included, whatever their RSVP; files named `<Country> - <Name>.<ext>`; and a list of who's missing, in the panel and in `missing-flags.txt`. Just the ZIP, no printable sheet.
 
 ---
 
