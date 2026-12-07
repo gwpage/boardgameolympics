@@ -44,7 +44,7 @@ Board Game Olympics is a lightweight, invitation-only event registration website
 | Field | Notes |
 |-------|-------|
 | Country | Freeform text — can be a real country or a made-up name. Multiple users may claim the same country. Max **100 characters**. |
-| Flag image | JPEG or PNG upload that represents the user's country. Max file size: **2 MB**. Max dimensions: **1024 × 1024 px**. |
+| Flag image | JPEG or PNG upload that represents the user's country. Max file size: **2 MB**. **No pixel limit**: any width and height. (The Boss's decision, 2026-12-06: the earlier 1024 × 1024 px limit turned away ordinary phone photos and large flag images, and 2 MB already caps storage and download size. See ISSUE-036 and ADR-035.) |
 
 ### RSVP Flow
 

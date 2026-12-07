@@ -328,7 +328,7 @@ Create the `flags` bucket in SQL instead of dashboard clicks, so it's reproducib
 
 ### Notes
 - Depends on: 002.
-- The bucket can't enforce the 1024×1024 limit; that's checked client-side in ISSUE-015.
+- The bucket can't enforce the 1024×1024 limit; that's checked client-side in ISSUE-015. (Superseded 2026-12-06: ISSUE-036 dropped the pixel limit. Flags can be any width and height, still at most 2 MB, and the bucket is unchanged.)
 - To run `test_004` locally, extend `tests/db/supabase_stub.sql` with a minimal `storage` schema (`buckets`, `objects`, `storage.foldername()`). The stub mimics only what migrations use (ADR-013).
 - As built (ADR-018):
   - "Anyone can read" is met by the bucket's **public URLs**, which need no policy. Nobody gets a bucket-wide SELECT policy, so the bucket can't be listed. Members can list their own folder, which the Storage API needs in order to remove or overwrite; the admin can list every folder.
@@ -1045,6 +1045,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - `tests/run.sh`: PASS 510/510 (61 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
   - 22 deliberate breaks to `flags.js`, `profile.js` and `styles.css`, one at a time, all caught: the size limit off by one; the pixel limit needing both sides over; no first-bytes check; width and height swapped; the path in seconds; `upsert` on; no `contentType`; carrying on after a failed upload; deleting the old file before saving; deleting the new file when the save can't be checked; no read-back; a no-row update counted as saved; `flagPathFromUrl` ignoring the folder; the deleted-file list not checked; `removeFlag` deleting before clearing; the input not emptied; no busy guard; focus not restored after Remove; sizes rounded to nearest; `account.profile.flag_url` not kept; the auth user id passed instead of the member id; the picture stacked above the text.
   - Checked by eye in light and dark themes at 360 px (in a 360 px frame) and 1280 px, against a fake client: the profile card after "Flag saved.", no flag with a refused file, uploading (buttons disabled), and removed. That's where the long sizes got no-break spaces, so "1024 × 1024" never splits across lines.
+- From ISSUE-036 (2026-12-06): the 1024 × 1024 pixel limit described above is gone, by the Boss's decision. A flag is JPEG or PNG, at most 2 MB, of any width and height. The decode check stays, to catch corrupt files (ADR-035's amendment). This section is left as it was built.
 
 ---
 
@@ -1947,7 +1948,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Blocked (waiting on ISSUE-012's PR: both change how `app.js` loads the membership)
+- **Status:** Open. ISSUE-012's PR #24 has merged, so no code blocks it. Its first task, the SPEC § Design Principles amendment and ADR-026, needs the Boss's approval before any code. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** —
@@ -2143,38 +2144,43 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 ## [ISSUE-036] Flags: any pixel size (keep the 2 MB limit)
 
 - **Type:** Enhancement
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-07: the Boss ran `tests/manual/test_015_flag_upload.md` on dev; all passed, step 16 in the browser's phone mode rather than on a real phone. No migration.)
 - **Branch:** `issue/036-flag-any-pixel-size`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image)
-- **PR:** —
+- **PR:** #34
 
 ### Description
 The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag can be **any pixel size**. Only the **2 MB** file-size limit stays, along with JPEG or PNG. The 1024 × 1024 px limit turned away ordinary phone photos and large flag images, and it bought little: 2 MB already caps storage and download size, and the site always shows flags small, cropped to a circle by CSS.
 
 ### Acceptance Criteria
-- [ ] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
-- [ ] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today).
-- [ ] Still refused before anything is sent:
+- [x] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
+- [x] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today). (Automated, against a fake client; through the real Storage API in manual steps 14–16.)
+- [x] Still refused before anything is sent:
   - the wrong type;
   - contents that don't match the type;
   - more than 2,097,152 bytes;
   - a file the browser can't decode as a picture.
-- [ ] The hint and messages no longer mention 1024 × 1024.
-- [ ] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
+- [x] The hint and messages no longer mention 1024 × 1024.
+- [x] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
 
 ### Tests
 - **Test file(s):** `tests/js/test_015_flag_upload.js` (updated), `tests/manual/test_015_flag_upload.md` (updated)
-- [ ] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
-- [ ] 2,097,152 bytes still passes; one byte more still fails with the size message.
-- [ ] A file with a PNG signature that won't decode is still refused as unreadable.
-- [ ] The hint says 2 MB and doesn't mention 1024.
-- [ ] Manual: on dev, a large phone photo (under 2 MB) uploads and shows as the avatar.
+- [x] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
+- [x] 2,097,152 bytes still passes; one byte more still fails with the size message.
+- [x] A file with a PNG signature that won't decode is still refused as unreadable.
+- [x] The hint says 2 MB and doesn't mention 1024.
+- [x] Added:
+  - `validateFlagDimensions`: 10 × 1025, 4000 × 3000, 8064 × 6048 and 20000 × 1 pass; a size that isn't a decoded picture's (0, negative, fractional, NaN, strings, missing) is refused as unreadable, which nothing tested before;
+  - `checkFlagFile`: real PNGs of 1024 × 1024, 1025 × 10, 10 × 1025 and 3000 × 2000, and a real 4000 × 3000 JPEG (decoded at full size), pass; each test picture is checked to be under 2 MB, so only its pixels are on trial; a real PNG and a real JPEG cut in half are refused as unreadable, the PNG with its header (and so its 600 × 400 size) still intact;
+  - the flow and the component: a 3000 × 2000 picture uploads and is sent as chosen, not shrunk; a 1025 × 10 picture is saved through the component; a refused file is now shown with a cut-short PNG; no text in `FLAG_TEXT` or `FLAG_MESSAGE` states a pixel limit ("1024" or any "width × height").
+- [x] Manual (Boss, on dev, passed 2026-12-07): on dev, a large phone photo (under 2 MB) uploads and shows as the avatar. `tests/manual/test_015_flag_upload.md`, steps 15 (on the Mac) and 16 (on a real phone). Step 16 ran in the browser's phone mode: no real phone was to hand. The Boss accepted that, and the real-phone check moves to the full acceptance test before production. A problem found then gets a new bug issue.
 
 ### Tasks
-- [ ] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
-- [ ] Update the tests first: the pixel-limit tests become "any size passes"
-- [ ] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
-- [ ] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+- [x] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
+- [x] Update the tests first: the pixel-limit tests become "any size passes"
+- [x] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
+- [x] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+- [x] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015.
@@ -2183,6 +2189,16 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 - The bucket's own limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged, so **no migration**.
 - ISSUE-024's admin editor reuses the upload component, so it picks this up with no extra work.
 - Avatars use `object-fit: cover`, so a wide flag (most are 3:2) shows its middle in the circle, as it does today.
+- **Memory on phones, decided:** keep decoding the whole picture with `createImageBitmap`; don't read the size from the header. With no pixel limit the size no longer matters, only whether the file decodes, and a header can't tell that: a file cut short keeps its header and decodes to nothing (Chrome rejects a PNG or JPEG cut in half, and a PNG missing only its last 12-byte IEND chunk). So a header reader would come on top of the decode, not instead of it. Decoding takes width × height × 4 bytes for a moment (about 48 MB for 12 megapixels, 96 MB for 24), freed at once by `bitmap.close()`, and every page that shows the flag decodes the same file anyway. If a real phone can't cope, the fix is a new issue that shrinks pictures in the browser before upload, which would spare every viewer too. Recorded in ADR-035's amendment and in `readImageSize`'s comment. Step 16 of the manual checklist is the real-phone check.
+- As built (ADR-035, amended 2026-12-06):
+  - `documentation/SPEC.md` § Optional Fields: JPEG or PNG, at most 2 MB, no pixel limit, with the Boss's decision and its date.
+  - `public/js/flags.js`: `MAX_FLAG_SIZE_PX`, `FLAG_MESSAGE.TOO_MANY_PIXELS`, `formatPixels` and the pixel text are gone. `validateFlagDimensions` only requires a decoded size of whole pixels, at least 1 × 1. The hint is now "… JPEG or PNG, up to 2 MB." The header comment, `readImageSize`'s comment (the memory decision) and the other comments say why. Exports otherwise unchanged; nothing else imported the removed ones.
+  - `public/js/admin-users.js`: comment only. Its hint is flags.js's with the opening swapped, so it followed with no code change.
+  - `db/migrations/003_storage.sql`: comment only (it said the form checks 1024 × 1024). The SQL is unchanged, so nothing to apply. Production doesn't exist yet (ISSUE-030), so this edits no migration production has run.
+  - Docs: ADR-035 amended in place (two inline notes and a dated amendment at the end); README § Flag upload (limits, and a Memory note); SETUP_SUPABASE.md § Step 5; `tests/manual/test_015_flag_upload.md` (new pictures `wide.png`, `cut-short.png` and `phone-photo.jpg`; steps 1 and 8 changed; steps 14–16 new).
+- Results:
+  - `tests/run.sh`: PASS 730/730 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12 (the updated tests failed for the right reason first: 7 of 730, each the 1024 px cap). `tests/db/run_local.sh`: PASS 10/10 (only a comment changed in SQL; run to be sure it still applies twice).
+  - 7 deliberate breaks to `flags.js`, one at a time, all caught: a 1024 px cap brought back; a 10-megapixel cap; the decode check removed; the 1 × 1 guard removed; the size limit one byte looser; the PNG size read from its header instead of decoding; a pixel limit put back in the hint.
 
 ---
 
@@ -2228,7 +2244,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
 - **"This year's flags"** are the `flag_url`s on profiles now. Start New Year (ISSUE-028) clears `flag_url`, so after a reset the export is empty until guests upload again. Past years' files stay in the bucket, but nothing points at them. Exporting past years would be a different feature. If the Boss wants it, ISSUE-028 would need to record each year's `flag_url`s before clearing them.
 - **Fetching the files:** the bucket is public. Check on dev that Supabase Storage's public URLs allow a cross-origin `fetch()` (`Access-Control-Allow-Origin`). With ISSUE-033's same-origin proxy they'd be same-origin anyway.
-- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less.
+- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less. Since ISSUE-036, a flag can be any size in pixels (4000 × 3000 or more) while staying under 2 MB, so this estimate still holds. A printable sheet, if the Boss picks one, would have to scale big pictures down.
 - **Open questions for the Boss when this starts** (each with a suggested default):
   - Where it lives: its own **Flags** admin panel (suggested), or a section of the Users panel (ISSUE-024, not built yet).
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.

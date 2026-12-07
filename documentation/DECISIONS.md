@@ -821,7 +821,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **Checks before anything is sent** (`checkFlagFile`):
     - the type is JPEG or PNG, and the size at most 2,097,152 bytes;
     - the file's first bytes are that format's signature, so a renamed GIF isn't stored labelled as a PNG and the type declared to the bucket is always true;
-    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px.
+    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px. *Amended 2026-12-06 (ISSUE-036): any width and height now; the decode stays as the check that the file really is a picture. See the amendment at the end of this record.*
 
     `createImageBitmap`, not an `<img>` with a `blob:` URL, so a CSP's `img-src` needs no `blob:`.
   - **The order of a change.**
@@ -836,11 +836,21 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **No confirmation before Remove.** Removing deletes the file just as replacing does, which nobody would confirm, and uploading again undoes it. Listed for the Boss to overrule.
 - **Consequences:**
   - Unused files can pile up in the bucket: after a failed delete, after a lost answer that couldn't be read back, or when the flag was changed in another tab meanwhile. Each is at most 2 MB, public only to someone with its URL, and nothing links to it. The admin can delete them in the dashboard (Storage → flags). Nothing finds them automatically.
-  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG.
-  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture".
+  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG. *(Amended 2026-12-06, ISSUE-036: there's no pixel limit any more, so only the real format, and that the file decodes, are browser-only checks.)*
+  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture". *(Amended 2026-12-06, ISSUE-036: kept on purpose with no pixel limit; see the amendment below.)*
   - A browser may keep showing a replaced file from its cache for a while, but only where it's still linked: nothing links to it once `flag_url` changes.
   - `account.profile.flag_url` is undefined until the member changes their flag on the profile page, because `claim_membership` doesn't return it. A view that needs the flag on first load should read `users.flag_url`.
   - ISSUE-024 reuses `renderFlagUpload` with `memberId` set to the edited member's `users.id`. A profile made on someone's behalf needs its id before a flag can be uploaded. ISSUE-028 clears `flag_url` and keeps the files as the archive. This module never deletes them afterwards, because it only deletes the file the current `flag_url` names.
+- **Amendment (2026-12-06, ISSUE-036): no pixel limit, and still a full decode.**
+  - **Context:** while accepting ISSUE-015 on dev, the Boss found that the 1024 × 1024 px limit turned away ordinary phone photos and large flag images. It bought little: 2 MB already caps storage and download size, and flags are always shown small, cropped to a circle (`object-fit: cover`). ISSUE-036 asked whether, without the limit, reading the size from the file's header would be kinder to a phone's memory than decoding the whole picture.
+  - **Decision:**
+    - A flag is JPEG or PNG, at most 2 MB, **of any width and height** (SPEC § Optional Fields, the Boss's decision). `MAX_FLAG_SIZE_PX` and the "too many pixels" message are gone, and the hint says only "JPEG or PNG, up to 2 MB". The other checks stay, in the same order: type and size, first bytes, decode.
+    - **The decode stays, as the check that the file really is a picture.** `validateFlagDimensions` now only requires a decoded size of whole pixels, at least 1 × 1.
+    - **A full decode, not the header.** Decoding briefly takes width × height × 4 bytes (about 48 MB for a 12-megapixel phone photo, 96 MB at 24), handed back at once by `bitmap.close()`. Reading the header (PNG's IHDR, JPEG's SOF marker) would take almost none, but it was turned down. With no limit, the size no longer matters; only whether the file decodes does, and a header can't tell that. A file cut short keeps its header, and Chrome refuses to decode it (the tests check a PNG and a JPEG cut in half). So a header reader would have come on top of the decode, not instead of it: extra code, including a JPEG marker walker, for no gain. Every page that shows the flag decodes the same file anyway.
+  - **Consequences:**
+    - A picture that compresses unusually well, such as a huge flat-colour PNG, can be far more pixels than a photo of the same file size. Decoding it may fail for lack of memory on a small phone. Then it's refused as unreadable, or at worst the phone reloads the tab. Anyone viewing it would have the same trouble.
+    - If a real phone can't manage a real photo under 2 MB, the fix is a new issue that shrinks the picture in the browser before uploading. That would spare every viewer as well. A header reader wouldn't help. The Boss checks a large phone photo on a real phone on dev (`tests/manual/test_015_flag_upload.md`).
+    - No migration: the bucket's limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged. The admin's editor (ISSUE-024) uses the same component, so it changed with no work.
 
 ---
 

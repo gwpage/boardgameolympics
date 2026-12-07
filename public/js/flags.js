@@ -8,9 +8,13 @@
  * admin panel depending on the profile page.
  *
  * WHAT A FLAG IS
- *   A JPEG or PNG of at most 2 MB (2,097,152 bytes) and 1024 × 1024 pixels
- *   (SPEC § Optional Fields). It's the member's picture everywhere on the
- *   site. Without one they get the default avatar (util.js's avatarUrl).
+ *   A JPEG or PNG of at most 2 MB (2,097,152 bytes), of any width and height
+ *   (SPEC § Optional Fields). There was a 1024 × 1024 pixel limit until the
+ *   Boss dropped it on 2026-12-06 (ISSUE-036): it turned away ordinary phone
+ *   photos, and 2 MB already caps what's stored and downloaded. It's the
+ *   member's picture everywhere on the site, always shown small and cropped
+ *   to a circle by CSS. Without one they get the default avatar (util.js's
+ *   avatarUrl).
  *
  * WHERE IT'S KEPT (ADR-018, db/migrations/003_storage.sql)
  *   - In the public `flags` bucket, at {member_id}/{epoch-ms}.{jpg|png}.
@@ -26,8 +30,11 @@
  *   3. Its first bytes really are a JPEG or PNG of that type. The browser
  *      guesses the type from the file name, so without this a GIF renamed
  *      to .png would be stored labelled as a PNG.
- *   4. The browser can decode it, and it's at most 1024 × 1024 pixels
- *      (readImageSize, validateFlagDimensions).
+ *   4. The browser can decode it into a picture of at least 1 × 1 pixels
+ *      (readImageSize, validateFlagDimensions). This is what catches a
+ *      corrupt file, such as one cut short, whose first bytes are fine. Any
+ *      width and height passes; see readImageSize for why it still decodes
+ *      the whole picture rather than reading the size from the file's header.
  *   The bucket checks 1 and 2 again (allowed_mime_types, file_size_limit).
  *   Nothing on the server can check 3 or 4. Checking first means a clear
  *   message, and nothing sent.
@@ -80,11 +87,11 @@ import { DEFAULT_AVATAR_URL, avatarUrl, createElement as create } from './util.j
 /** The storage bucket (db/migrations/003_storage.sql). */
 export const FLAG_BUCKET = 'flags';
 
-/** 2 MB, as the bucket's file_size_limit counts it: 2,097,152 bytes. */
+/**
+ * 2 MB, as the bucket's file_size_limit counts it: 2,097,152 bytes. The only
+ * size limit: there's no limit in pixels (SPEC § Optional Fields, ISSUE-036).
+ */
 export const MAX_FLAG_BYTES = 2 * 1024 * 1024;
-
-/** The largest width and height, in pixels (SPEC § Optional Fields). The bucket can't check this. */
-export const MAX_FLAG_SIZE_PX = 1024;
 
 /**
  * The types the bucket accepts (allowed_mime_types), the extension each is
@@ -127,10 +134,7 @@ const BYTES_PER_MB = 1024 * 1024;
 const MB_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 const TENTHS = 10;
 
-/**
- * Between a number and its unit, and around the ×, so "2 MB" and
- * "1024 × 1024" never break across two lines on a phone.
- */
+/** Between a number and its unit, so "2 MB" never breaks across two lines on a phone. */
 const NO_BREAK_SPACE = '\u00a0';
 
 /**
@@ -141,32 +145,29 @@ function formatMegabytes(bytes) {
   return `${MB_FORMAT.format(Math.ceil((bytes / BYTES_PER_MB) * TENTHS) / TENTHS)}${NO_BREAK_SPACE}MB`;
 }
 
-/** "1024 × 768". Digits only, no thousands separator: that's how picture sizes are usually written. */
-function formatPixels(width, height) {
-  return `${width}${NO_BREAK_SPACE}×${NO_BREAK_SPACE}${height}`;
-}
-
-/** "2 MB" and "1024 × 1024", for the hint and the messages. */
+/** "2 MB", for the hint and the messages. */
 const MAX_SIZE_TEXT = formatMegabytes(MAX_FLAG_BYTES);
-const MAX_PIXELS_TEXT = formatPixels(MAX_FLAG_SIZE_PX, MAX_FLAG_SIZE_PX);
 
-/** Why a file was refused. The same whoever's flag it is, so the admin's editor uses them unchanged. */
+/**
+ * Why a file was refused. The same whoever's flag it is, so the admin's
+ * editor uses them unchanged. None is about pixels: any width and height
+ * is allowed (ISSUE-036).
+ */
 export const FLAG_MESSAGE = Object.freeze({
   NO_FILE: 'Choose a picture first.',
   WRONG_TYPE: 'Flags must be JPEG or PNG pictures. Choose a .jpg or .png file.',
   NOT_READABLE: "Couldn't read that file as a picture. Choose a JPEG or PNG.",
   TOO_BIG: (bytes) => `That picture is ${formatMegabytes(bytes)}. Flags can be at most ${MAX_SIZE_TEXT}, so choose a smaller one.`,
-  TOO_MANY_PIXELS: (width, height) =>
-    `That picture is ${formatPixels(width, height)} pixels. Flags can be at most ${MAX_PIXELS_TEXT}, so choose a smaller one.`,
 });
 
 /**
  * The component's wording, for a member's own flag. The admin's editor
- * (ISSUE-024) passes replacements through renderFlagUpload's `text`.
+ * (ISSUE-024) passes replacements through renderFlagUpload's `text`; its
+ * hint is this one with the opening changed, so it follows any change here.
  */
 export const FLAG_TEXT = Object.freeze({
   LABEL: 'Flag',
-  HINT: `Your flag is your picture everywhere on the site. JPEG or PNG, up to ${MAX_SIZE_TEXT} and ${MAX_PIXELS_TEXT} pixels.`,
+  HINT: `Your flag is your picture everywhere on the site. JPEG or PNG, up to ${MAX_SIZE_TEXT}.`,
   ALT_FLAG: 'Your flag',
   ALT_DEFAULT: 'No flag yet: the default picture',
   CHOOSE: 'Upload a flag',
@@ -217,7 +218,11 @@ export function validateFlagFile(file) {
 }
 
 /**
- * The size limit in pixels: neither side over 1024.
+ * Whether the decoded size is a real picture's: whole pixels, at least 1 × 1.
+ * There's no upper limit: any width and height is fine (SPEC § Optional
+ * Fields; the 1024 × 1024 limit went in ISSUE-036). This stays as a second
+ * guard after the decode, so a file that somehow "decodes" to nothing is
+ * refused as unreadable rather than uploaded.
  *
  * @param {{width: number, height: number}} size  From readImageSize().
  * @returns {{ok: true}|{ok: false, error: string}}
@@ -226,9 +231,6 @@ export function validateFlagDimensions({ width, height } = {}) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     return { ok: false, error: FLAG_MESSAGE.NOT_READABLE };
   }
-  if (width > MAX_FLAG_SIZE_PX || height > MAX_FLAG_SIZE_PX) {
-    return { ok: false, error: FLAG_MESSAGE.TOO_MANY_PIXELS(width, height) };
-  }
   return { ok: true };
 }
 
@@ -236,9 +238,27 @@ export function validateFlagDimensions({ width, height } = {}) {
  * A picture's width and height in pixels, decoded by the browser itself.
  *
  * createImageBitmap rather than an <img> with a blob: URL: it loads no URL,
- * so a Content Security Policy's img-src (ISSUE-030) can't block it. Only
- * files already checked to be at most 2 MB get here, which keeps the decoded
- * picture's memory reasonable even on a phone.
+ * so a Content Security Policy's img-src (ISSUE-030) can't block it.
+ *
+ * WHY IT DECODES THE WHOLE PICTURE (decided in ISSUE-036, ADR-035)
+ *   Decoding briefly needs width × height × 4 bytes: about 48 MB for a
+ *   12-megapixel phone photo, 96 MB for 24 megapixels. bitmap.close() hands
+ *   it back at once. A current phone should cope; the Boss checks one on dev
+ *   (tests/manual/test_015_flag_upload.md).
+ *   Reading the size from the file's header instead (PNG's IHDR chunk,
+ *   JPEG's SOF marker) would use almost no memory, but it was turned down:
+ *   - With no pixel limit, the size itself no longer matters. What this
+ *     check is for now is "is it really a picture?", and a header can't
+ *     answer that: a file cut short keeps its header (the tests check one).
+ *     So the decode would stay anyway, and the header reader would only add
+ *     a JPEG marker parser to maintain.
+ *   - Every page that shows the flag loads the same file and decodes it too,
+ *     so a picture too big to decode here would be a burden there as well.
+ *   If a real phone ever can't manage it, shrinking the picture in the
+ *   browser before uploading is the better fix, since it would spare every
+ *   viewer too. That would be an issue of its own.
+ *   A picture the browser can't decode, for lack of memory or anything else,
+ *   makes createImageBitmap reject, and checkFlagFile refuses it as unreadable.
  *
  * @param {Blob} blob
  * @returns {Promise<{width: number, height: number}>}
