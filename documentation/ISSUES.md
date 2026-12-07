@@ -2278,3 +2278,36 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 - No ADR needed: it's a bug fix to the test runner.
 
 ---
+
+## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
+
+- **Type:** Bugfix
+- **Status:** In Progress
+- **Branch:** `issue/039-test-008-alert-payload`
+- **Spec Reference:** SPEC.md § Testing
+- **PR:** —
+
+### Description
+`tests/js/test_008_util.js` checks `escapeHtml` with hostile text that contains `<img src=x onerror="alert(1)">`. If `escapeHtml` ever stopped escaping, setting that text with `innerHTML` would make a real image. Its load would fail, `alert(1)` would open a dialog, and the dialog blocks headless Chrome. The run would then sit until `TEST_TIMEOUT_S` and report "no test report", instead of failing at this test with a clear message. On `master`, where ISSUE-038's fix isn't merged yet, it would even exit 0. ISSUE-038 fixed the same trap in `test_020` and noted this one. The Boss approved this issue on 2026-12-06.
+
+### Acceptance Criteria
+- [ ] The hostile text can't open a dialog, even if `escapeHtml` breaks.
+- [ ] It keeps what the test is about: the `<`, `>`, `&`, `"` and `'` characters, and an `<img onerror>` and a `<script>`. The test still fails if `escapeHtml` stops escaping.
+- [ ] No other test in `tests/js/` puts a dialog call where broken code would run it.
+
+### Tests
+- **Test file(s):** `tests/js/test_008_util.js`
+- [ ] Before the fix, with the escaping removed from this one test, the run hangs (shows the bug).
+- [ ] After the fix, with the same break, the test fails and the run reports it. No hang and no dialog.
+- [ ] The full suite passes in all three time zones.
+
+### Tasks
+- [ ] Show the hang with today's payload
+- [ ] Replace the payload
+- [ ] Check the other dialog strings in the tests
+
+### Notes
+- Depends on: nothing. Found by ISSUE-038's subagent.
+- No ADR needed: it's a fix to one test.
+
+---
