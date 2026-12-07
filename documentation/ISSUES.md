@@ -2001,7 +2001,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 - **Status:** In Progress — PR pending. The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. Everything but the Boss's preview checks is built, and the local suites pass. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
-- **PR:** —
+- **PR:** #42
 
 ### Description
 Some ad blockers filter traffic at the system level. AdGuard is one: its Mac, Windows and Android apps have a **Block third-party Authorization header** option. A blocker like that removes the `Authorization` header from the browser's requests to `<ref>.supabase.co`, because that is a different site from the page. Sign-in still works, but every database request after it runs as signed out (`anon`). So a signed-in guest sees "Can't reach Board Game Olympics", and Try again doesn't help. This was found on 2026-11-17 during ISSUE-011's manual test. Guests are likely to run blockers like this, and they shouldn't have to turn them off to use the site.
