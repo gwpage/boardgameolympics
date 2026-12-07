@@ -1452,7 +1452,7 @@ Invite one or more people by email.
 ### Acceptance Criteria
 - [x] Accepts emails separated by commas, spaces, or newlines. *(Also tabs and semicolons, for lists pasted from a mail app. Up to 50 at a time.)*
   - Invalid entries are shown inline. *(Named under the box; nothing is sent until they're fixed.)*
-  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, for the Boss to confirm.)*
+  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, confirmed by the Boss 2026-12-07.)*
 - [x] Creates email invitation records with tokens and sends them through ISSUE-022. *(One call to `create_email_invitations`, then `sendInvitation()` for each new one, one at a time.)*
 - [x] Shows a result for each email. Failed sends stay pending and can be retried. *(Retry on the result, and Send again on every pending email invitation in the list, because the database doesn't record whether an email went out.)*
 
@@ -1481,7 +1481,7 @@ Invite one or more people by email.
   - **Sending:** one at a time, in order, after the database call; `redirectTo` is `buildInviteUrl(siteUrl, token)`. A failed send shows `email.js`'s message and Retry. `already_registered` (someone who signed in before being invited) is explained instead: the invitation lets them in when they sign in again, so there's no Retry. Leaving the panel halfway doesn't stop the rest from being sent.
   - **Send again** on every pending email invitation in the list re-sends its link, because the database doesn't record whether an email went out.
   - **Stylesheet:** only the "Admin: Invitations panel" section: the box, the results (a coloured bar per outcome), and Send again beside Revoke.
-  - **Decisions beyond the issue text (ADR-042, for the Boss to confirm):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
+  - **Decisions beyond the issue text (ADR-042, confirmed by the Boss 2026-12-07):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
 - Results:
   - `tests/run.sh`: PASS 770/770 (47 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 11/11 SQL files, including the new `test_023_email_invitations.sql`; `test_003_rls.sql` and `test_021_invitations.sql` pass unchanged with 008 applied.
   - 43 deliberate breaks, one at a time. 12 to `008_email_invitations.sql` (no admin check, no lowercasing, no trimming, no profile check, removed counted as registered, any year counted, revoked counted, invalid raising, not `SECURITY DEFINER`, anon allowed to execute, already-invited without its token, no pinned `search_path`): all caught. 28 to `admin-invitations.js` (no lowercasing, no dedupe, no comma split, no paste-debris check, bad entries not blocking, limit off by one, repeats counted to the limit, repeats not reported, sending counted as sent, all sent at once, no login explanation, Retry offered for a login, no Retry, no double-press guard on Send or Retry, box not emptied, list not updated, leaving stops sending, redrawn after leaving, drawn after leaving, text cleared on failure, failure not logged, address set as HTML, no Send again, Send again unguarded or ignoring failure, wrong `redirectTo`, unknown outcome hidden) and 3 to `styles.css` (a short box, a small Retry, a box narrower than the section).
@@ -1840,7 +1840,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
 - **PR:** #38 (part 1)
@@ -2306,7 +2306,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 ## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
 
 - **Type:** Bugfix
-- **Status:** In Progress — PR pending
+- **Status:** Complete (PR #37 merged 2026-12-07)
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
 - **PR:** #37
@@ -2371,7 +2371,7 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
 
 - **Type:** Bugfix
-- **Status:** In Progress (PR #39 awaits merge; no dev check needed)
+- **Status:** Complete (PR #39 merged 2026-12-07; no dev check needed)
 - **Branch:** `issue/039-test-008-alert-payload`
 - **Spec Reference:** SPEC.md § Testing
 - **PR:** #39
