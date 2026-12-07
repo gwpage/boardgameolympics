@@ -1513,10 +1513,10 @@ h1[tabindex="-1"]:focus {
 /* === Admin: Invitations panel (ISSUE-021) ===
  *
  * js/admin-invitations.js renders four sections inside the admin panel's
- * card: the invite-link form (and the new link, once made), a slot for
- * ISSUE-023's email invitations, this year's invitations, and the
- * non-responders. Forms, hints, errors and buttons reuse the login panel's
- * styles (Login & registration, above).
+ * card: the invite-link form (and the new link, once made), the email
+ * invitations form (ISSUE-023) with a result for each address, this year's
+ * invitations, and the non-responders. Forms, hints, errors and buttons
+ * reuse the login panel's styles (Login & registration, above).
  *
  * The invitation list is a table when the panel is wide enough, and a stack
  * of blocks when it isn't, each cell headed by its data-label. That depends
@@ -1557,6 +1557,84 @@ h1[tabindex="-1"]:focus {
   max-width: 8rem;
 }
 
+/* The email form: the box as wide as the section, Send invitations at its own width. */
+.invitations-email-form {
+  justify-items: start;
+}
+
+.invitations-email-form .registration-field {
+  justify-self: stretch;
+}
+
+/*
+ * .login-input is sized for one line. The addresses box is several lines, so
+ * it gets padding on all sides and a height the admin can drag taller (as
+ * the Theme panel's description does).
+ */
+.invitations-emails {
+  min-height: 8.5rem;
+  padding: 0.5rem 0.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* A result for each address: the address, then what happened, then Retry if a send failed. */
+.invitations-email-results {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.invitations-results-summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.invitations-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A bar down the left says how it went at a glance; the words say it for everyone. */
+.invitations-result {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+  margin-top: 0.5rem;
+  padding: 0.375rem 0 0.375rem 0.75rem;
+  border-left: 4px solid var(--border);
+}
+
+.invitations-result[data-state="sent"] {
+  border-left-color: var(--color-success);
+}
+
+.invitations-result[data-state="failed"] {
+  border-left-color: var(--btn-secondary);
+}
+
+.invitations-result[data-state="skipped"] {
+  border-left-color: var(--text-muted);
+}
+
+.invitations-result-email {
+  font-weight: 600;
+}
+
+.invitations-result-status {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.invitations-result-status strong {
+  color: var(--text-primary);
+}
+
+.invitations-retry {
+  margin-top: 0.25rem;
+}
+
 /* The new link, with Copy link under it. */
 .invitations-new-link {
   display: grid;
@@ -1581,6 +1659,7 @@ h1[tabindex="-1"]:focus {
 }
 
 .invitations-copy,
+.invitations-send-again,
 .invitations-revoke {
   margin-top: 0;
 }
@@ -1590,13 +1669,15 @@ h1[tabindex="-1"]:focus {
   border-color: var(--btn-secondary);
 }
 
-.invitations-copy-status {
+.invitations-copy-status,
+.invitations-send-status {
   margin: 0;
   font-size: 0.875rem;
   color: var(--text-secondary);
 }
 
-.invitations-copy-status:empty {
+.invitations-copy-status:empty,
+.invitations-send-status:empty {
   margin: 0;
 }
 
@@ -1657,9 +1738,10 @@ h1[tabindex="-1"]:focus {
 }
 
 /*
- * Copy link and Revoke side by side; under them, the copy result or the link
- * to select. The copy control's own box steps aside (display: contents) so
- * its parts join this grid. No row gap: an empty result line takes no room.
+ * Copy link (or Send again) and Revoke side by side; under them, the copy or
+ * send result, or the link to select. The copy and send controls' own boxes
+ * step aside (display: contents) so their parts join this grid. No row gap:
+ * an empty result line takes no room.
  */
 .invitations-actions {
   display: grid;
@@ -1672,12 +1754,14 @@ h1[tabindex="-1"]:focus {
   white-space: nowrap;
 }
 
-.invitations-actions .invitations-copy-control {
+.invitations-actions .invitations-copy-control,
+.invitations-actions .invitations-send-control {
   display: contents;
 }
 
 .invitations-actions .invitations-url,
-.invitations-actions .invitations-copy-status {
+.invitations-actions .invitations-copy-status,
+.invitations-actions .invitations-send-status {
   grid-column: 1 / -1;
   order: 1;
 }
@@ -1687,7 +1771,8 @@ h1[tabindex="-1"]:focus {
   margin-top: 0.5rem;
 }
 
-.invitations-actions .invitations-copy-status:not(:empty) {
+.invitations-actions .invitations-copy-status:not(:empty),
+.invitations-actions .invitations-send-status:not(:empty) {
   margin-top: 0.375rem;
 }
 

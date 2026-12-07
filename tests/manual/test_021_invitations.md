@@ -22,7 +22,7 @@ Record the date, browser, and a ✓ or what happened instead.
 
 | # | Do this | Expect |
 |---|---------|--------|
-| 1 | Click **Admin** in the header. | The Invitations panel: **Invite link**, **Email invitations** ("[Placeholder: … ISSUE-023]"), **This year's invitations** (this year's rows from the SQL above, pending first) and **Non-responders**, with a count. The Network tab shows a `GET` to `…/rest/v1/invitations` with `event_year=eq.<this year>`, and a call to `rpc/admin_list_users`. |
+| 1 | Click **Admin** in the header. | The Invitations panel: **Invite link**, **Email invitations** (its form, checked in [`test_023_email_invitations.md`](./test_023_email_invitations.md)), **This year's invitations** (this year's rows from the SQL above, pending first) and **Non-responders**, with a count. The Network tab shows a `GET` to `…/rest/v1/invitations` with `event_year=eq.<this year>`, and a call to `rpc/admin_list_users`. |
 | 2 | Leave "How many people can join with it?" at 1, press **Create link**. | "Link created and copied. Paste it into a text or a group chat." (or, in Safari, "Link created. Press Ctrl+C…" with the link selected). The link shows under **The new link**, `http://localhost:8000/public/?invite=` and 64 characters. The new row is at the top of the list: Link, Anyone with the link, Pending, just now, —, 0 of 1. The `POST` body is only `{"type":"link","max_uses":1}`. |
 | 3 | Run the SQL. | The new row, `pending`, `max_uses` 1, `use_count` 0, and `token_start` matching the link's first 8 characters after `invite=`. |
 | 4 | Paste the link into the **private window** and continue with Google as the guest. | "You're on the guest list" (the registration form). Don't send it yet. |

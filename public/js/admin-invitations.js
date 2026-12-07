@@ -1,7 +1,7 @@
 /**
  * admin-invitations.js: the admin's Invitations panel at #/admin/invitations
- * (ISSUE-021, ADR-037; SPEC § Invitation Management). Email invitations are
- * added in ISSUE-023.
+ * (ISSUE-021, ADR-037; email invitations ISSUE-023, ADR-042; SPEC §
+ * Invitation Management).
  *
  * FILE LAYOUT
  *   One file per admin panel (SPEC § Project Structure, ADR-041). admin.js
@@ -13,13 +13,15 @@
  *     Invite link            How many people may join with it (1 by default),
  *                            and Create link. The new link is copied at once
  *                            and shown, with Copy link to copy it again.
- *     Email invitations      A placeholder until ISSUE-023 (see ADDING EMAIL
+ *     Email invitations      A box for addresses, and Send invitations. A
+ *                            result for each address underneath (see EMAIL
  *                            INVITATIONS below).
  *     This year's invitations  Every invitation for the current event year:
  *                            type, who it's for, status, when it was made and
  *                            first used, and its uses ("2 of 5"). Pending
  *                            ones first, newest first. A pending link has
- *                            Copy link; anything pending has Revoke.
+ *                            Copy link; a pending email invitation has Send
+ *                            again; anything pending has Revoke.
  *     Non-responders         Active guests whose RSVP is still "no response",
  *                            with their email addresses (SPEC A13).
  *
@@ -34,6 +36,7 @@
  *   else: claim_membership matches it by the guest's address (ADR-031).
  *
  * WHERE THE DATA COMES FROM, AND WHAT IT WRITES
+ *   - Email invitations: see EMAIL INVITATIONS below.
  *   - Making a link is a plain INSERT of { type: 'link', max_uses }. The
  *     database makes the token (two v4 UUIDs: 244 random bits, ADR-009) and
  *     refuses one sent from here (column grant, ADR-015). There's no
@@ -64,18 +67,44 @@
  *   read-only field and asks for Ctrl+C. document.execCommand('copy') isn't
  *   used: browsers have deprecated it.
  *
- * ADDING EMAIL INVITATIONS (ISSUE-023)
- *   Replace renderEmailInvitationsSlot() below with the email form. It gets
- *   the view context plus siteUrl (for buildRedirectUrl) and
- *   addInvitations(rows), which puts new or changed invitation rows (read
- *   with INVITATION_COLUMNS) into the list, and isActive(), false once the
- *   admin has left the panel. Pending email invitations already show in the
- *   list with Revoke.
+ * EMAIL INVITATIONS (ISSUE-023, ADR-042)
+ *   1. The admin types or pastes addresses, separated by commas, spaces or
+ *      new lines (tabs and semicolons work too, for lists pasted from a mail
+ *      app). parseEmailList() trims and lowercases them, keeps one of each,
+ *      and flags anything that isn't an address, using the sign-in form's
+ *      rule (auth.js's validateEmail). Anything flagged is named under the
+ *      box and nothing is sent until it's fixed. Up to MAX_EMAILS_PER_BATCH
+ *      at a time.
+ *   2. One call to create_email_invitations(emails) (008_email_invitations.sql)
+ *      creates the invitations that are needed and says, for each address,
+ *      why any was skipped: already on the guest list, removed from it, or
+ *      already invited this year. Only a database function can do this,
+ *      because only it can read users.email (ADR-015).
+ *   3. Each new invitation is emailed through email.js's sendInvitation()
+ *      (the invite-user Edge Function, ISSUE-022), one at a time, in order.
+ *      The email's link comes back to buildInviteUrl(siteUrl, token): the
+ *      site's address plus ?invite=<this invitation's token>, built as a
+ *      shareable link's is (ISSUE-022's notes). The token isn't what lets
+ *      them in, though: claim_membership accepts an email invitation by the
+ *      address someone signs in with (ADR-031).
+ *   4. Each address gets a result: Sent, Skipped (and why), or Not sent (and
+ *      email.js's reason). A failed send leaves its invitation pending, and
+ *      Retry sends it again. Someone who already has a login (they tried to
+ *      sign in before being invited) can't be emailed by Supabase, but the
+ *      invitation still lets them in when they next sign in, so they get
+ *      that explanation and no Retry.
+ *   The database doesn't record whether an invitation's email went out, so
+ *   a pending email invitation in the list has Send again, which emails the
+ *   same link again (a lost email, or a failed send after a reload).
+ *   If the admin leaves the panel halfway through a batch, the rest are
+ *   still emailed (the invitations exist, and the admin asked for them to
+ *   be sent), but the panel that's gone isn't touched.
  *
  * SECURITY
  *   Only the admin reaches this panel, but that's convenience (admin.js).
  *   The database refuses everyone else: invitations are admin-only by Row
- *   Level Security, admin_list_users() checks for the admin itself, and the
+ *   Level Security, admin_list_users() and create_email_invitations() check
+ *   for the admin themselves, the invite-user function checks again, and the
  *   token and the revoke rule are the database's. Text from the database
  *   goes in as text nodes, never as HTML (util.js's createElement).
  *
@@ -88,15 +117,21 @@
  */
 
 import { createElement as create, formatFullTimestamp, formatRelativeTime } from './util.js';
-import { buildRedirectUrl, isInviteToken, siteBaseUrl } from './auth.js';
+import { buildRedirectUrl, isInviteToken, siteBaseUrl, validateEmail } from './auth.js';
+import { INVITE_MESSAGE, sendInvitation } from './email.js';
 import { fieldError, showFieldErrors } from './registration.js';
 
 const INVITATIONS_TABLE = 'invitations';
 const CURRENT_YEAR_RPC = 'current_event_year';
 const LIST_USERS_RPC = 'admin_list_users';
+const CREATE_EMAIL_INVITATIONS_RPC = 'create_email_invitations';
 
 /** The list's columns: every column of invitations. The token rebuilds a link; nothing here is select=*. */
 export const INVITATION_COLUMNS = 'id,type,email,token,status,max_uses,use_count,event_year,created_at,accepted_at,revoked_at';
+const INVITATION_KEYS = INVITATION_COLUMNS.split(',');
+
+/** What create_email_invitations() is asked for: why, and the invitation's columns (null when there's none). */
+const EMAIL_RESULT_COLUMNS = `outcome,${INVITATION_COLUMNS}`;
 
 /** What the non-responder list reads from admin_list_users(): only what the filter and the list need. */
 export const GUEST_COLUMNS = 'id,name,email,rsvp,is_active,registered_at';
@@ -107,6 +142,46 @@ export const GUEST_COLUMNS = 'id,name,email,rsvp,is_active,registered_at';
  * any number from 1, so raising this needs no migration.
  */
 export const MAX_LINK_USES = 50;
+
+/**
+ * The most addresses one press of Send invitations takes. A typo guard
+ * against pasting a whole address book: each one is an invitation and an
+ * email, and Supabase limits how many emails a project sends an hour
+ * (failed sends stay pending for Retry or Send again). The database has no
+ * limit, so changing this needs no migration.
+ */
+export const MAX_EMAILS_PER_BATCH = 50;
+
+/** create_email_invitations()'s answer for each address (008_email_invitations.sql). */
+export const EMAIL_OUTCOME = Object.freeze({
+  CREATED: 'created',
+  ALREADY_INVITED: 'already_invited',
+  REGISTERED: 'registered',
+  REMOVED: 'removed',
+  INVALID: 'invalid',
+});
+
+/** Where each address's result stands. data-state on its line, for styling and tests. */
+export const RESULT_STATE = Object.freeze({
+  WAITING: 'waiting',
+  SENDING: 'sending',
+  SENT: 'sent',
+  FAILED: 'failed',
+  SKIPPED: 'skipped',
+});
+
+/**
+ * What separates addresses in the box: white space of any kind (spaces, new
+ * lines, tabs), commas, and semicolons (how Outlook joins a list).
+ */
+const EMAIL_SEPARATORS = /[\s,;]+/;
+
+/**
+ * Characters no address we'd send to has, but that pasting "Pat <pat@…>", a
+ * quoted name or a mailto: link leaves behind. Refused here, so the admin
+ * fixes the entry instead of Supabase refusing the send.
+ */
+const PASTE_DEBRIS_PATTERN = /[<>()[\]"\\:]/;
 
 /** invitations.type and invitations.status (001_schema.sql). */
 export const INVITATION_TYPE = Object.freeze({ EMAIL: 'email', LINK: 'link' });
@@ -144,6 +219,37 @@ export const INVITATIONS_TEXT = Object.freeze({
   SELECTED: 'Press Ctrl+C (⌘C on a Mac) to copy the selected link.',
 
   EMAIL_HEADING: 'Email invitations',
+  EMAIL_HINT: "Each person gets an email with a link to join. It works only when they sign in with that address, so it can't be passed on.",
+  EMAILS_LABEL: 'Email addresses',
+  EMAILS_HINT: `Separate them with commas, spaces or new lines. Up to ${MAX_EMAILS_PER_BATCH} at a time.`,
+  EMAILS_EMPTY: 'Enter at least one email address.',
+  emailsInvalid: (entries) =>
+    entries.length === 1
+      ? `This doesn't look like an email address: ${entries[0]}. Fix it or take it out, then send again.`
+      : `These don't look like email addresses: ${entries.join(', ')}. Fix them or take them out, then send again.`,
+  emailsTooMany: (count) => `That's ${count} addresses. Send at most ${MAX_EMAILS_PER_BATCH} at a time.`,
+  SEND: 'Send invitations',
+  SENDING: 'Sending…',
+  CREATE_EMAILS_FAILED: "Couldn't create the invitations, so nothing was sent. Check your internet connection, then try again.",
+  RESULTS_LABEL: 'What happened to each address',
+  RESULT_WAITING: 'Waiting',
+  RESULT_SENDING: 'Sending…',
+  RESULT_SENT: 'Sent',
+  RESULT_FAILED: 'Not sent',
+  RESULT_SKIPPED: 'Skipped',
+  SKIPPED_ALREADY_INVITED: 'Already invited this year, and not used yet. To email it again, use Send again in the list below.',
+  SKIPPED_REGISTERED: 'Already on the guest list.',
+  SKIPPED_REMOVED: 'Removed from the guest list. To let them back in, use Bring back on their page under Users.',
+  SKIPPED_INVALID: "The database won't take this address. Check it for typos.",
+  SKIPPED_REPEAT: 'Listed more than once, so invited once.',
+  skippedUnknown: (outcome) => `The database answered "${outcome}", which this page doesn't know. Reload the page and check the list.`,
+  HAS_LOGIN:
+    "They already have a login here, so Supabase won't email them an invitation. The invitation is in place: ask them to sign in again with this address.",
+  RETRY: 'Retry',
+  emailSummary: ({ sent, skipped, failed, waiting }) =>
+    waiting > 0 ? `Sending invitations: ${sent + failed} of ${sent + failed + waiting} done…` : `${sent} sent, ${skipped} skipped, ${failed} failed.`,
+  SEND_AGAIN: 'Send again',
+  SENT_AGAIN: 'Sent.',
 
   LIST_HEADING: "This year's invitations",
   LOADING: 'Loading…',
@@ -181,6 +287,35 @@ const STATUS_LABEL = new Map([
   [INVITATION_STATUS.REVOKED, 'Revoked'],
 ]);
 
+/** Each result's state, as its line starts. A Map, like the labels above. */
+const RESULT_LABEL = new Map([
+  [RESULT_STATE.WAITING, INVITATIONS_TEXT.RESULT_WAITING],
+  [RESULT_STATE.SENDING, INVITATIONS_TEXT.RESULT_SENDING],
+  [RESULT_STATE.SENT, INVITATIONS_TEXT.RESULT_SENT],
+  [RESULT_STATE.FAILED, INVITATIONS_TEXT.RESULT_FAILED],
+  [RESULT_STATE.SKIPPED, INVITATIONS_TEXT.RESULT_SKIPPED],
+]);
+
+/** Why the database skipped an address. An outcome not here is shown as it is (INVITATIONS_TEXT.skippedUnknown). */
+const SKIP_REASON = new Map([
+  [EMAIL_OUTCOME.ALREADY_INVITED, INVITATIONS_TEXT.SKIPPED_ALREADY_INVITED],
+  [EMAIL_OUTCOME.REGISTERED, INVITATIONS_TEXT.SKIPPED_REGISTERED],
+  [EMAIL_OUTCOME.REMOVED, INVITATIONS_TEXT.SKIPPED_REMOVED],
+  [EMAIL_OUTCOME.INVALID, INVITATIONS_TEXT.SKIPPED_INVALID],
+]);
+
+/** Outcomes whose row carries an invitation, which then goes into the list. */
+const OUTCOMES_WITH_INVITATION = new Set([EMAIL_OUTCOME.CREATED, EMAIL_OUTCOME.ALREADY_INVITED]);
+
+/** Which count in summarizeResults() each state adds to. Waiting and sending are both "still to go". */
+const SUMMARY_COUNT = new Map([
+  [RESULT_STATE.SENT, 'sent'],
+  [RESULT_STATE.SKIPPED, 'skipped'],
+  [RESULT_STATE.FAILED, 'failed'],
+  [RESULT_STATE.WAITING, 'waiting'],
+  [RESULT_STATE.SENDING, 'waiting'],
+]);
+
 /** The list's order: what the admin can still act on first. A status not here goes last. */
 const STATUS_ORDER = [INVITATION_STATUS.PENDING, INVITATION_STATUS.ACCEPTED, INVITATION_STATUS.REVOKED];
 
@@ -210,6 +345,9 @@ const ID = Object.freeze({
   MAX_USES_HINT: 'invitations-max-uses-hint',
   MAX_USES_ERROR: 'invitations-max-uses-error',
   EMAIL_HEADING: 'invitations-email-heading',
+  EMAILS: 'invitations-emails',
+  EMAILS_HINT: 'invitations-emails-hint',
+  EMAILS_ERROR: 'invitations-emails-error',
   LIST_HEADING: 'invitations-list-heading',
   NON_RESPONDERS_HEADING: 'invitations-non-responders-heading',
 });
@@ -309,6 +447,124 @@ export function selectNonResponders(users) {
 /** Whether a guest's owner has sent the registration form. Only an explicit null means no (ADR-031). */
 function hasSentRegistration(user) {
   return user.registered_at !== null;
+}
+
+/**
+ * Reads the addresses the admin typed or pasted into the email box.
+ *
+ * Splits on white space, commas and semicolons; drops empty pieces. Each
+ * address is lowercased (claim_membership and the database compare
+ * addresses ignoring case anyway), and only its first appearance counts.
+ * An entry is an address if the sign-in form would take it (auth.js's
+ * validateEmail: something@something.something, at most 254 characters)
+ * and has none of the debris a pasted name or mailto: link leaves behind.
+ *
+ * @param {*} text  What's in the box.
+ * @returns {{emails: string[], invalid: string[], duplicates: string[]}}
+ *   emails: each address once, lowercased, in the order typed.
+ *   invalid: entries that aren't addresses, as typed, each once.
+ *   duplicates: one entry per repeat of an address (lowercased), to report as skipped.
+ */
+export function parseEmailList(text) {
+  const emails = [];
+  const invalid = [];
+  const duplicates = [];
+  const seen = new Set();
+  const pieces = typeof text === 'string' ? text.split(EMAIL_SEPARATORS) : [];
+  for (const piece of pieces) {
+    if (piece === '') {
+      continue; // Separators at the start or end leave an empty piece.
+    }
+    if (!isInvitableAddress(piece)) {
+      if (!invalid.includes(piece)) {
+        invalid.push(piece);
+      }
+      continue;
+    }
+    const email = piece.toLowerCase();
+    if (seen.has(email)) {
+      duplicates.push(email);
+    } else {
+      seen.add(email);
+      emails.push(email);
+    }
+  }
+  return { emails, invalid, duplicates };
+}
+
+/** Whether one piece of the box is an address worth sending to (see parseEmailList). */
+function isInvitableAddress(entry) {
+  return validateEmail(entry).ok && !PASTE_DEBRIS_PATTERN.test(entry);
+}
+
+/**
+ * The email form's check: something to send, nothing that isn't an address,
+ * and no more than MAX_EMAILS_PER_BATCH at once (repeats don't count).
+ *
+ * @param {*} text  What's in the box.
+ * @returns {{ok: true, emails: string[], duplicates: string[]} | {ok: false, error: string}}
+ */
+export function validateEmailList(text) {
+  const { emails, invalid, duplicates } = parseEmailList(text);
+  if (invalid.length > 0) {
+    return { ok: false, error: INVITATIONS_TEXT.emailsInvalid(invalid) };
+  }
+  if (emails.length === 0) {
+    return { ok: false, error: INVITATIONS_TEXT.EMAILS_EMPTY };
+  }
+  if (emails.length > MAX_EMAILS_PER_BATCH) {
+    return { ok: false, error: INVITATIONS_TEXT.emailsTooMany(emails.length) };
+  }
+  return { ok: true, emails, duplicates };
+}
+
+/**
+ * One result per address from create_email_invitations()'s answer, in its
+ * order, then one per repeat the admin typed. A new invitation starts
+ * waiting to be emailed; everything else is skipped, with the reason.
+ *
+ * @param {object[]} rows  The database's answer: outcome, email and INVITATION_COLUMNS.
+ * @param {string[]} duplicates  From validateEmailList().
+ * @returns {Array<{email: string, state: string, message: string, invitation: object|null, retry: boolean}>}
+ *   invitation: the row with just INVITATION_COLUMNS, for a new invitation or one already pending.
+ *   retry: whether Retry is offered (only ever after a failed send).
+ */
+export function planEmailResults(rows, duplicates) {
+  const fromDatabase = rows.map((row) => {
+    const invitation = OUTCOMES_WITH_INVITATION.has(row.outcome) ? pickInvitationColumns(row) : null;
+    if (row.outcome === EMAIL_OUTCOME.CREATED) {
+      return { email: row.email, state: RESULT_STATE.WAITING, message: '', invitation, retry: false };
+    }
+    const message = SKIP_REASON.get(row.outcome) ?? INVITATIONS_TEXT.skippedUnknown(row.outcome);
+    return { email: row.email, state: RESULT_STATE.SKIPPED, message, invitation, retry: false };
+  });
+  const repeats = duplicates.map((email) => ({
+    email,
+    state: RESULT_STATE.SKIPPED,
+    message: INVITATIONS_TEXT.SKIPPED_REPEAT,
+    invitation: null,
+    retry: false,
+  }));
+  return [...fromDatabase, ...repeats];
+}
+
+/** An invitation row with just the list's columns, in their order (the database's answer adds `outcome`). */
+function pickInvitationColumns(row) {
+  return Object.fromEntries(INVITATION_KEYS.map((key) => [key, row[key]]));
+}
+
+/**
+ * The numbers the summary line shows.
+ *
+ * @param {Array<{state: string}>} results
+ * @returns {{sent: number, skipped: number, failed: number, waiting: number}}  waiting includes sending.
+ */
+export function summarizeResults(results) {
+  const counts = { sent: 0, skipped: 0, failed: 0, waiting: 0 };
+  for (const { state } of results) {
+    counts[SUMMARY_COUNT.get(state)] += 1;
+  }
+  return counts;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -434,6 +690,65 @@ export async function loadGuests(client) {
   return data ?? [];
 }
 
+/**
+ * Creates the email invitations that are needed (008_email_invitations.sql).
+ * Sends nothing: see sendEmailInvitation().
+ *
+ * @param {object} client
+ * @param {string[]} emails  From validateEmailList(): each once, lowercased.
+ * @returns {Promise<object[]>}  One row per address, in order: outcome (EMAIL_OUTCOME), email,
+ *   and the invitation's INVITATION_COLUMNS (null unless created or already invited).
+ * @throws The PostgREST error as it came (42501 for anyone but an active admin).
+ */
+export async function createEmailInvitations(client, emails) {
+  const { data, error } = await client.rpc(CREATE_EMAIL_INVITATIONS_RPC, { emails }).select(EMAIL_RESULT_COLUMNS);
+  if (error) {
+    throw error;
+  }
+  return data ?? [];
+}
+
+/**
+ * Emails one invitation its link, through the invite-user Edge Function
+ * (email.js). Not async, so a bad token throws at once and nothing is sent.
+ *
+ * @param {object} client
+ * @param {string} siteUrl  app.js's baseUrl.
+ * @param {{email: string, token: string}} invitation  An email invitation row.
+ * @returns {Promise<{ok: true} | {ok: false, message: string}>}  sendInvitation()'s answer. Never rejects.
+ * @throws {TypeError} If the token isn't one the database could have made (buildInviteUrl): a bug.
+ */
+export function sendEmailInvitation(client, siteUrl, invitation) {
+  const redirectTo = buildInviteUrl(siteUrl, invitation.token);
+  return sendInvitation(client, { email: invitation.email, redirectTo });
+}
+
+/**
+ * Sends one invitation and says what that means for its result: sent; not
+ * sent, with email.js's reason and Retry; or, for someone who already has a
+ * login, not sent with the explanation and no Retry (it would fail the same
+ * way, and the invitation lets them in when they sign in anyway).
+ *
+ * @returns {Promise<{state: string, message: string, retry: boolean}>}  Never rejects.
+ */
+async function deliver(client, siteUrl, invitation) {
+  try {
+    const answer = await sendEmailInvitation(client, siteUrl, invitation);
+    if (answer.ok) {
+      return { state: RESULT_STATE.SENT, message: '', retry: false };
+    }
+    // email.js's advice for this one (the RSVP follow-up) is for guests already on the list, who are never sent one here.
+    if (answer.message === INVITE_MESSAGE.ALREADY_REGISTERED) {
+      return { state: RESULT_STATE.FAILED, message: INVITATIONS_TEXT.HAS_LOGIN, retry: false };
+    }
+    return { state: RESULT_STATE.FAILED, message: answer.message, retry: true };
+  } catch (error) {
+    // Only a bug gets here: sendInvitation never rejects, so it's buildInviteUrl refusing a token.
+    console.error("Admin invitations: couldn't email the invitation.", error);
+    return { state: RESULT_STATE.FAILED, message: INVITE_MESSAGE.GENERIC, retry: false };
+  }
+}
+
 /* ------------------------------------------------------------------------- */
 /* The panel                                                                 */
 /* ------------------------------------------------------------------------- */
@@ -469,7 +784,7 @@ export function renderInvitationsPanel(
 
   const list = createInvitationList({ ...shared, confirm, now });
   const linkSection = createLinkSection({ ...shared, onCreated: (row) => list.add([row]) });
-  const emailSection = renderEmailInvitationsSlot({ ...context, siteUrl, addInvitations: list.add, isActive });
+  const emailSection = createEmailSection({ ...shared, addInvitations: list.add });
   const nonResponders = createNonResponders(shared);
 
   list.load();
@@ -667,21 +982,190 @@ function createLinkSection({ doc, client, siteUrl, clipboard, isActive, onCreate
 /* Email invitations (ISSUE-023) ------------------------------------------- */
 
 /**
- * The place for email invitations. ISSUE-023 replaces this function (see
- * ADDING EMAIL INVITATIONS in the header); it's already given everything
- * that section needs.
+ * "Email invitations": the box, Send invitations, and a result for each
+ * address (see EMAIL INVITATIONS in the header).
  *
- * @param {object} context  The view context plus { siteUrl, addInvitations(rows), isActive() }.
+ * @param {object} options
+ * @param {(rows: object[]) => void} options.addInvitations  Puts invitation rows (INVITATION_COLUMNS) into the list.
  * @returns {HTMLElement}
  */
-function renderEmailInvitationsSlot({ doc }) {
+function createEmailSection({ doc, client, siteUrl, isActive, addInvitations }) {
+  const input = create(doc, 'textarea', {
+    id: ID.EMAILS,
+    class: 'login-input invitations-emails',
+    name: 'emails',
+    rows: 4,
+    // Addresses, not prose: no spelling marks, no capital first letter, and the @ key on phones.
+    spellcheck: 'false',
+    autocapitalize: 'off',
+    autocomplete: 'off',
+    inputmode: 'email',
+    'aria-describedby': ID.EMAILS_HINT,
+  });
+  const error = fieldError(doc, ID.EMAILS_ERROR);
+  const submit = create(doc, 'button', { type: 'submit', class: 'login-submit' }, INVITATIONS_TEXT.SEND);
+  const feedback = feedbackLine(doc);
+  const summary = create(doc, 'p', { class: 'invitations-results-summary', role: 'status' });
+  const list = create(doc, 'ul', { class: 'invitations-results', 'aria-label': INVITATIONS_TEXT.RESULTS_LABEL });
+  const resultsBox = create(doc, 'div', { class: 'invitations-email-results', hidden: true }, summary, list);
+  const fields = [{ key: 'emails', error, described: input, hintId: ID.EMAILS_HINT, invalid: [input], focus: input }];
+
+  // The batch on show, and each result's line. Results from an earlier batch
+  // (a Retry still going when a new batch starts) are no longer drawn.
+  let results = [];
+  const lines = new Map();
+
+  const setBusy = (busy) => {
+    submit.disabled = busy;
+    submit.textContent = busy ? INVITATIONS_TEXT.SENDING : INVITATIONS_TEXT.SEND;
+    if (busy) {
+      submit.setAttribute('aria-busy', 'true');
+    } else {
+      submit.removeAttribute('aria-busy');
+    }
+  };
+
+  const showSummary = () => {
+    summary.textContent = INVITATIONS_TEXT.emailSummary(summarizeResults(results));
+  };
+
+  const showBatch = (batch) => {
+    results = batch;
+    lines.clear();
+    list.replaceChildren(
+      ...batch.map((result) => {
+        const line = renderResult(doc, result, () => retry(result));
+        lines.set(result, line);
+        return line;
+      })
+    );
+    resultsBox.hidden = false;
+    showSummary();
+  };
+
+  /** Redraws one result's line and the summary, unless the admin has left or a new batch replaced it. */
+  const redraw = (result) => {
+    if (!isActive() || !lines.has(result)) {
+      return;
+    }
+    const line = renderResult(doc, result, () => retry(result));
+    lines.get(result).replaceWith(line);
+    lines.set(result, line);
+    showSummary();
+  };
+
+  const sendOne = async (result) => {
+    Object.assign(result, { state: RESULT_STATE.SENDING, message: '', retry: false });
+    redraw(result);
+    Object.assign(result, await deliver(client, siteUrl, result.invitation));
+    redraw(result);
+  };
+
+  async function retry(result) {
+    // Only a failed send that another try could fix. Anything else (already sending again after a double
+    // press, or sent) is ignored; this is the one guard, whatever happens to the buttons.
+    if (result.state !== RESULT_STATE.FAILED || !result.retry) {
+      return;
+    }
+    await sendOne(result);
+  }
+
+  // novalidate: the form checks itself, the same in every browser (as the link form does).
+  const form = create(
+    doc,
+    'form',
+    { class: 'registration-form invitations-email-form', novalidate: true },
+    create(
+      doc,
+      'div',
+      { class: 'registration-field' },
+      create(doc, 'label', { class: 'login-label', for: ID.EMAILS }, INVITATIONS_TEXT.EMAILS_LABEL),
+      input,
+      create(doc, 'p', { id: ID.EMAILS_HINT, class: 'login-hint' }, INVITATIONS_TEXT.EMAILS_HINT),
+      error
+    ),
+    submit,
+    feedback.line
+  );
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault(); // Never a real form submission: the page would reload.
+    if (submit.disabled) {
+      return; // A batch is already on its way.
+    }
+    const checked = validateEmailList(input.value);
+    feedback.set();
+    showFieldErrors(fields, checked.ok ? {} : { emails: checked.error });
+    if (!checked.ok) {
+      return;
+    }
+
+    setBusy(true);
+    let rows;
+    try {
+      rows = await createEmailInvitations(client, checked.emails);
+    } catch (failure) {
+      if (!isActive()) {
+        return;
+      }
+      console.error("Admin invitations: couldn't create the email invitations.", failure);
+      setBusy(false);
+      // Nothing was created, so what was typed stays, ready to send again.
+      feedback.set(INVITATIONS_TEXT.CREATE_EMAILS_FAILED, TONE.ERROR);
+      return;
+    }
+
+    const batch = planEmailResults(rows, checked.duplicates);
+    if (isActive()) {
+      // The addresses now live in the results, and sending the same box again would only skip them all.
+      input.value = '';
+      addInvitations(batch.map((result) => result.invitation).filter(Boolean));
+      showBatch(batch);
+    }
+    // One at a time, in order: a steady pace for Supabase's email limits, and results that fill in from the top.
+    // This goes on after the admin leaves (see EMAIL INVITATIONS in the header); redraw() then draws nothing.
+    for (const result of batch) {
+      if (result.state === RESULT_STATE.WAITING) {
+        await sendOne(result);
+      }
+    }
+    if (isActive()) {
+      setBusy(false);
+    }
+  });
+
+  return section(
+    doc,
+    { className: 'invitations-email', headingId: ID.EMAIL_HEADING, heading: INVITATIONS_TEXT.EMAIL_HEADING },
+    create(doc, 'p', { class: 'login-hint' }, INVITATIONS_TEXT.EMAIL_HINT),
+    form,
+    resultsBox
+  );
+}
+
+/** One address's result: the address, what happened, and Retry after a failed send that another try could fix. */
+function renderResult(doc, result, onRetry) {
+  let retryButton = '';
+  if (result.state === RESULT_STATE.FAILED && result.retry) {
+    retryButton = create(doc, 'button', { type: 'button', class: 'login-submit invitations-retry' }, INVITATIONS_TEXT.RETRY);
+    // No need to disable it: Retry redraws this line at once, without the button, and retry() ignores a second press.
+    retryButton.addEventListener('click', () => {
+      onRetry();
+    });
+  }
   return create(
     doc,
-    'section',
-    { class: 'invitations-section invitations-email', 'data-slot': 'email-invitations', 'aria-labelledby': ID.EMAIL_HEADING },
-    create(doc, 'h3', { id: ID.EMAIL_HEADING }, INVITATIONS_TEXT.EMAIL_HEADING),
-    // Same marker as app.js's placeholders, so the unbuilt part can't go unnoticed.
-    create(doc, 'p', { class: 'placeholder' }, '[Placeholder: inviting people by email, built in ISSUE-023]')
+    'li',
+    { class: 'invitations-result', 'data-state': result.state },
+    create(doc, 'span', { class: 'invitations-result-email' }, result.email ?? ''),
+    create(
+      doc,
+      'span',
+      { class: 'invitations-result-status' },
+      create(doc, 'strong', {}, RESULT_LABEL.get(result.state) ?? String(result.state)),
+      result.message ? `: ${result.message}` : ''
+    ),
+    retryButton
   );
 }
 
@@ -702,9 +1186,12 @@ function createInvitationList({ doc, client, siteUrl, clipboard, confirm, now, i
     body.replaceChildren(
       invitations.length === 0
         ? create(doc, 'p', { class: 'invitations-status' }, INVITATIONS_TEXT.LIST_EMPTY)
-        : renderTable(doc, sortInvitations(invitations), { siteUrl, clipboard, now, onRevoke: revoke })
+        : renderTable(doc, sortInvitations(invitations), { siteUrl, clipboard, now, isActive, onRevoke: revoke, onResend: resend })
     );
   };
+
+  /** Send again: emails a pending email invitation its link once more (see EMAIL INVITATIONS in the header). */
+  const resend = (invitation) => deliver(client, siteUrl, invitation);
 
   const load = async () => {
     body.replaceChildren(loadingLine(doc));
@@ -804,7 +1291,7 @@ function renderTable(doc, invitations, options) {
 }
 
 /** One invitation. */
-function renderRow(doc, invitation, { siteUrl, clipboard, now, onRevoke }) {
+function renderRow(doc, invitation, { siteUrl, clipboard, now, isActive, onRevoke, onResend }) {
   const cell = (label, content, attributes = {}) => create(doc, 'td', { role: 'cell', 'data-label': label, ...attributes }, content);
   const isEmail = invitation.type === INVITATION_TYPE.EMAIL;
   // When it was revoked, on hover: the list has no column of its own for it.
@@ -827,13 +1314,18 @@ function renderRow(doc, invitation, { siteUrl, clipboard, now, onRevoke }) {
       doc,
       'td',
       { role: 'cell', class: 'invitations-actions-cell' },
-      create(doc, 'div', { class: 'invitations-actions' }, ...renderActions(doc, invitation, { siteUrl, clipboard, onRevoke }))
+      create(
+        doc,
+        'div',
+        { class: 'invitations-actions' },
+        ...renderActions(doc, invitation, { siteUrl, clipboard, isActive, onRevoke, onResend })
+      )
     )
   );
 }
 
-/** Copy link (pending links only) and Revoke (anything pending). */
-function renderActions(doc, invitation, { siteUrl, clipboard, onRevoke }) {
+/** Copy link (pending links), Send again (pending email invitations) and Revoke (anything pending). */
+function renderActions(doc, invitation, { siteUrl, clipboard, isActive, onRevoke, onResend }) {
   if (invitation.status !== INVITATION_STATUS.PENDING) {
     return [];
   }
@@ -843,12 +1335,41 @@ function renderActions(doc, invitation, { siteUrl, clipboard, onRevoke }) {
     copier.setUrl(buildInviteUrl(siteUrl, invitation.token));
     actions.push(copier.element);
   }
+  if (invitation.type === INVITATION_TYPE.EMAIL) {
+    actions.push(createSendAgainControl(doc, { isActive, send: () => onResend(invitation) }));
+  }
   const revoke = create(doc, 'button', { type: 'button', class: 'login-submit invitations-revoke' }, INVITATIONS_TEXT.REVOKE);
   revoke.addEventListener('click', () => {
     onRevoke(invitation, revoke);
   });
   actions.push(revoke);
   return actions;
+}
+
+/**
+ * Send again, and a line under the row's buttons saying how it went. No
+ * question first: sending again loses nothing. The row isn't redrawn, so
+ * the button stays where the admin's focus is.
+ */
+function createSendAgainControl(doc, { isActive, send }) {
+  const button = create(doc, 'button', { type: 'button', class: 'login-submit invitations-send-again' }, INVITATIONS_TEXT.SEND_AGAIN);
+  const status = create(doc, 'p', { class: 'invitations-send-status', role: 'status' });
+  button.addEventListener('click', async () => {
+    if (button.disabled) {
+      return; // Already sending.
+    }
+    button.disabled = true;
+    button.textContent = INVITATIONS_TEXT.SENDING;
+    status.textContent = '';
+    const outcome = await send();
+    if (!isActive()) {
+      return;
+    }
+    button.disabled = false;
+    button.textContent = INVITATIONS_TEXT.SEND_AGAIN;
+    status.textContent = outcome.state === RESULT_STATE.SENT ? INVITATIONS_TEXT.SENT_AGAIN : outcome.message;
+  });
+  return create(doc, 'div', { class: 'invitations-send-control' }, button, status);
 }
 
 /* Non-responders ------------------------------------------------------------ */

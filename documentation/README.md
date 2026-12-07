@@ -478,23 +478,32 @@ Timestamps must be passed exactly as Supabase returns them. They're ISO strings 
 
 ## Admin: invitations
 
-`#/admin/invitations` (`public/js/admin-invitations.js`, ISSUE-021, ADR-037) is the admin's first panel. It has four parts: make an invite link, email invitations (ISSUE-023), this year's invitations, and the non-responders.
+`#/admin/invitations` (`public/js/admin-invitations.js`, ISSUE-021, ADR-037; email invitations ISSUE-023, ADR-042) is the admin's first panel. It has four parts: make an invite link, email invitations, this year's invitations, and the non-responders. Email invitations need `db/migrations/008_email_invitations.sql` and the `invite-user` function ([Email](#email)).
 
 - **Making a link** is a plain INSERT of `{ type: 'link', max_uses }` (1 to 50 people). The database makes the token, and refuses one sent from the browser. The new link is copied at once. If the clipboard refuses (Safari, after the request), it's shown selected, ready for Ctrl+C.
 - **The link** is `buildInviteUrl(baseUrl, token)`: the site's address plus `?invite=<token>`, exactly what `claim_membership` expects. Locally that's `http://localhost:8000/public/?invite=…`.
-- **The list** shows invitations for `current_event_year()`: pending first, then accepted, then revoked, newest first. Pending links have **Copy link**. Anything pending has **Revoke**, which asks first.
+- **Email invitations:** type or paste addresses, separated by commas, spaces or new lines (tabs and semicolons work too), up to 50 at a time, and press **Send invitations**.
+  - Addresses are lowercased and kept once each. Anything that isn't an address (the sign-in form's rule, plus no `<>()[]":\` left over from a pasted "Name <address>") is named under the box, and nothing is sent until it's fixed.
+  - One call to `create_email_invitations(emails)` creates the invitations that are needed. It skips, and says why, anyone already on the guest list, anyone removed from it (Bring back is the way for them), and anyone with a pending email invitation this year. Only a database function can do this, because only it can read profiles' addresses.
+  - Each new invitation is then emailed through `sendInvitation()`, one at a time. Its link is the site's address plus `?invite=<token>`.
+  - Each address gets a line: **Sent**, **Skipped** (and why), or **Not sent** (and why) with **Retry**. A failed send leaves the invitation pending. Someone who already has a login (they tried signing in before being invited) can't be emailed by Supabase. Their invitation still lets them in when they next sign in, and the line says so.
+  - The new invitations appear in the list straight away, and the box is emptied.
+- **The list** shows invitations for `current_event_year()`: pending first, then accepted, then revoked, newest first. Pending links have **Copy link**. Pending email invitations have **Send again**, which emails the same link again (the database doesn't record whether an email went out, so this is how to resend a lost or failed one). Anything pending has **Revoke**, which asks first.
 - **Revoking** is an UPDATE of `status` alone. `006_invitation_revocation.sql` lets the API make exactly one change, pending → revoked, and stamps `revoked_at` itself. A used-up invitation can't be revoked (55000), and a revoked one can't come back. Database functions that run as the owner (`claim_membership`, ISSUE-024's removal) aren't limited by it.
 - **Non-responders** are active guests whose RSVP is still `no_response`, read through `admin_list_users()`. Someone who signed in but hasn't sent the registration form is included and marked. `selectNonResponders(users)` is the rule; ISSUE-027's RSVP follow-up uses it too.
-- **Adding email invitations (ISSUE-023):** replace `renderEmailInvitationsSlot()` in `admin-invitations.js`. It gets the view context plus `siteUrl`, `addInvitations(rows)` (puts rows read with `INVITATION_COLUMNS` into the list) and `isActive()`.
 
 | What you see | Likely cause |
 |--------------|--------------|
+| "Couldn't create the invitations, so nothing was sent", every time | `008_email_invitations.sql` isn't applied to this project (the console says `create_email_invitations` doesn't exist, or 404 on `/rpc/create_email_invitations`), or the session isn't the admin's (42501). |
+| Every address says **Not sent** | The `invite-user` function isn't deployed or is failing: see [SETUP_SUPABASE.md Step 8](./SETUP_SUPABASE.md#step-8-deploy-the-invite-user-function) and the function's log. The invitations are there, pending: press **Send again** once it's fixed. |
+| "Too many emails in a short time" | Supabase's hourly email limit (Authentication → Rate Limits). Wait, then use **Send again** on those invitations. |
+| The email arrives, but its link loses `?invite=` | The site's address isn't on the project's redirect allow list (SETUP_SUPABASE.md Step 4). The invitation still works: the guest signs in with that address. |
 | "Couldn't revoke the invitation", every time, with 23514 in the console | `006_invitation_revocation.sql` isn't applied: without its trigger nothing sets `revoked_at`. |
 | "That invitation was used up before it could be revoked" | Someone joined with it after the list loaded. The list has reloaded; nothing is wrong. |
 | "Couldn't load the invitations" or "the guest list" | The console has Supabase's error. 42501: the session isn't the admin's, or something is stripping the sign-in header (ISSUE-033). |
 | A copied link says "not on the guest list" | It's used up, revoked or from last year (the list shows which), or the guest signed in with an address that has a deactivated profile. |
 
-The round trip, making a link and joining with it in a private window, is [`tests/manual/test_021_invitations.md`](../tests/manual/test_021_invitations.md).
+The round trip, making a link and joining with it in a private window, is [`tests/manual/test_021_invitations.md`](../tests/manual/test_021_invitations.md). Inviting by email and joining from the email is [`tests/manual/test_023_email_invitations.md`](../tests/manual/test_023_email_invitations.md).
 
 ---
 

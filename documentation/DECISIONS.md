@@ -1037,6 +1037,47 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ---
 
+## [ADR-042] Email invitations: one admin function that skips who's in or invited, sends one at a time, and Send again for pending ones
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:** ISSUE-023 builds SPEC § Invitation Management's "enter one or more email addresses to generate and send invitations via email". The admin may paste a list. People already on the guest list, and people already invited, must be reported and skipped. Each address needs a result, and a failed send must stay pending for a retry. Points that needed settling:
+  - **Who's on the guest list.** The admin can INSERT an email invitation (ADR-037), but `users.email` is hidden from every API role, the admin included (ADR-015). Only a `SECURITY DEFINER` function can check an address against the profiles.
+  - **Sending.** Only the `invite-user` Edge Function holds the secret key (ADR-029). A database function can't call it without a new extension (`pg_net`), so the browser has to create and then send.
+  - **What "already invited" means.** `claim_membership` accepts the newest pending email invitation to the address, this year, with a use left (ADR-031, its step 3). A revoked invitation, a used-up one or last year's lets nobody in.
+  - **Removed guests.** The issue says "an active profile". A removed (deactivated) guest's profile still holds the address, so `claim_membership` answers `deactivated` for it, and an invitation could never let them in (ADR-031).
+  - **What the database can't see.** `invitations` has no column for "the email went out". A pending invitation whose send failed looks the same as one that arrived.
+  - **Someone who already has a login.** Supabase's invite fails for an address with a confirmed account (ADR-002). Here that's nearly always someone who signed in with Google before being invited and saw "not on the guest list". Guests with profiles are skipped before sending. Their invitation still works: `claim_membership` finds it by address on their next sign-in. email.js's message for this case points to the RSVP follow-up, which is advice for guests already on the list.
+- **Decision:**
+  - **`create_email_invitations(emails text[])`** (`db/migrations/008_email_invitations.sql`). It's `SECURITY DEFINER` with an empty `search_path`, checks `is_admin()` (42501 otherwise), and EXECUTE is granted to `authenticated` only. It returns one row per entry, in the order given: `outcome`, the trimmed lowercase address, and the invitation's columns (the panel's `INVITATION_COLUMNS`, null when there's none). The outcomes:
+    - `created`: a new pending email invitation.
+    - `already_invited`: claim_membership's own definition, with that invitation, so the panel can send it again.
+    - `registered`: an active profile has the address.
+    - `removed`: a deactivated profile has it. This goes beyond the issue's "active profile", for the reason above.
+    - `invalid`: not an address the table accepts, returned as given. It's a backstop that keeps one bad entry from failing a batch; the panel checks before calling.
+    - The same address twice in one call gets one invitation. A transaction-level advisory lock serializes calls, so two tabs can't both create one.
+    - No grant changes: the plain INSERT stays (ADR-037), and `test_003_rls.sql` is unchanged.
+  - **The form** (`admin-invitations.js`). A box for addresses, split on white space, commas and semicolons (Outlook joins lists with semicolons).
+    - Addresses are lowercased and kept once each, and repeats are reported as skipped.
+    - The address rule is the sign-in form's (`auth.js`'s `validateEmail`: something@something.something), which is stricter than the database's and catches `pat@gmail`. Entries with `< > ( ) [ ] " \ :`, left over from pasting "Pat <pat@…>" or a `mailto:` link, are also refused.
+    - Any bad entry is named under the box, and nothing is sent until it's fixed.
+    - Up to 50 addresses at a time (`MAX_EMAILS_PER_BATCH`). It's a typo guard against pasting an address book. The database has no limit.
+  - **Sending.** After the one database call, each new invitation is emailed through `email.js`'s `sendInvitation()`, one at a time, in order.
+    - The `redirectTo` is `buildInviteUrl(siteUrl, token)`, as ISSUE-022 asked.
+    - Each address gets a line: Sent, Skipped (and why), or Not sent (and `email.js`'s reason), with **Retry**. A summary counts sent, skipped and failed (repeats count as skipped).
+    - "Already has a login" is told plainly, and gets no Retry: the invitation is in place, and they should sign in again.
+    - The box is emptied once the invitations exist. If the database call fails, nothing was created, and the text stays.
+  - **Leaving halfway.** If the admin leaves the panel during a batch, the rest are still sent: the invitations exist and the admin asked for them. The panel that's gone isn't touched (the same rule as ADR-037's late answers).
+  - **Send again** on every pending email invitation in the list emails the same link again. No question first, because sending again loses nothing. Supabase re-sends an invite to an address whose account isn't confirmed yet. This covers a lost email, and a failed send after a reload, without a new column.
+- **Consequences:**
+  - `008_email_invitations.sql` must be applied to each project. Without it, every send says "Couldn't create the invitations" (the console shows the function is missing). The `invite-user` function, the Invite template and the redirect allow list (SETUP_SUPABASE.md Steps 4 and 8) must also be in place, or each address shows Not sent.
+  - The list can't tell a pending invitation that was emailed from one whose send failed. Retry and Send again make that harmless, but the admin may send twice.
+  - A removed guest's address is never invited by email. Bring back (ADR-040) is the way.
+  - Supabase limits how many emails a project sends an hour. Past the limit, sends fail with "Too many emails in a short time", and those invitations stay pending for Send again later.
+  - The panel compares `sendInvitation()`'s message with `INVITE_MESSAGE.ALREADY_REGISTERED` to spot "already has a login". If `email.js` ever returns codes, this should use the code.
+  - **For the Boss to confirm:** skipping removed guests, the 50-address limit, semicolons as separators, and Send again (none is in the issue text).
+
+---
+
 ## [ADR-043] Bulk emails: the Invitations panel's non-responder rule, placeholder-marked templates, and confirm() before the mail app opens
 - **Date:** 2026-12-06
 - **Status:** Accepted
