@@ -1733,7 +1733,7 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 - **Status:** In Progress — PR pending
 - **Branch:** `issue/028-start-new-year`
 - **Spec Reference:** SPEC.md § Yearly Lifecycle (Archive + Reset)
-- **PR:** —
+- **PR:** #43
 
 ### Description
 One admin action that archives the past year and resets the site for the next event.
