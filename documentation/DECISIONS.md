@@ -1166,3 +1166,40 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Locally the site still runs with no CSP. Something the CSP blocks, such as a `style="…"` attribute or a script from a new site, works on `localhost` and breaks only on Cloudflare. test_030 searches `public/` for those cases and loads the landing page under the CSP. No test loads the signed-in pages under it, because they need a session. The prod smoke test should be done with the browser console open.
   - ISSUE-033's proxy would serve Supabase from the site's own `/api`. `connect-src` and `img-src` would become `'self'`, the placeholder would leave the template, and `write-config.sh`'s check that the template has one would have to go.
   - Production sends no `report-uri`, because there's nowhere to receive reports. test_030's server adds one for its own check only.
+
+---
+
+## [ADR-045] Start New Year: one admin function for the new row and every profile, the year typed to confirm, and the sidebar redrawn
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-028: one admin action archives the past year and sets up the next. SPEC § Yearly Lifecycle: last year's messages and claims are kept but not shown; accounts persist; everyone's country, flag and RSVP are cleared; invitations reset; the admin sets the new date and theme.
+  - ADR-008 already made archiving a matter of adding the new year's `event_settings` row. RLS and the `activity_feed` view show only `current_event_year()`, and `claim_membership` accepts only this year's invitations (`005_membership.sql`, steps 3 and 4).
+  - The admin can insert the row and edit profiles through the API (`002_rls.sql`), but only as separate requests that can half-fail, and one profile at a time (ISSUE-003's note).
+  - Years only go forward. Nobody may delete an `event_settings` row or change its year through the API, so a wrong year can't be put right from the site.
+  - ISSUE-025's note said to call `retry()` so the sidebar shows the new year. ADR-038 later replaced `retry()` with redrawing the sidebar, because `retry()` redraws the whole page.
+- **Decision:**
+  - **`start_new_year(new_year, event_date, theme_title, theme_desc)`** (`db/migrations/009_start_new_year.sql`). It's `SECURITY DEFINER` with an empty `search_path`, checks `is_admin()` (42501), and EXECUTE goes to `authenticated` only. In one transaction it:
+    - takes an advisory lock, so two presses run one after the other;
+    - refuses a year that isn't after `current_event_year()`, or none (22023);
+    - inserts the new year's row, with the title and description trimmed. The table's checks apply: a date is required (23502), and the title and description limits hold (23514);
+    - clears `country` and `flag_url` and sets `rsvp` to `no_response` on every profile, removed people and the admin included. Nothing else about a profile changes: name, email, role, active status, sign-in link, invitation and `registered_at` stay;
+    - returns the new row.
+
+    It has no exception handler, so any failure undoes all of it. Running as the owner also means "every profile" can't be narrowed by a future RLS policy: under RLS an UPDATE silently skips rows the caller can't see.
+  - **Left alone:** messages, meeples, claims, invitations and the old settings rows (nothing is deleted or moved), and flag files (a best-effort archive, ADR-018). Last year's invitations keep their status: `claim_membership` already refuses them by year, and revoking them would rewrite their history. So `claim_membership` is unchanged.
+  - **The panel** (`public/js/admin-new-year.js`, ADR-041) has the new year (this year + 1 to start with, editable), the date, title and description, and a box to type the year. **Start** ("Start 2027") is disabled until the typed year matches the year field, and the box's label names the year to type.
+    - The year is four digits, after this year, and at most 5 years ahead (`MAX_YEARS_AHEAD`). That limit is the panel's typo guard only: typing "2207" twice wouldn't catch it, and it couldn't be undone. The date, title and description use the Theme panel's `validateThemeSettings` and limits.
+    - The year boxes are text with a numeric keyboard, not `type="number"`, which a mouse wheel or arrow key can nudge.
+    - The date and theme start empty, not copied from this year.
+    - A 22023 means the year moved on since the panel loaded (another tab, or a press whose answer was lost), so it says to reload. Other failures say to try again, and keep what was typed.
+    - Once it works, the form gives way to "2027 has started", with the new date and theme. Focus moves to that heading. Next steps link to the Emails panel (the RSVP follow-up now goes to every active guest, ADR-043), the Invitations panel and the Theme panel.
+    - **The sidebar is redrawn, not the page,** the same swap as the Theme panel's (ADR-038). Not `retry()`, which would wipe the "started" view. If the profile page remembered a flag in `account.profile.flag_url` this visit, it's set to null.
+  - **Tests.** `tests/db/test_028_new_year.sql` forces a failure in each of the two steps with a temporary trigger. Whichever step comes second then fails mid-transaction, and the test checks that nothing changed. It also checks that last year's pending link and email invitation stop working, and that new ones work.
+- **Consequences:**
+  - Migration 009 must be applied to each project. Without it, Start says "Couldn't start the new year", and the console says `start_new_year` doesn't exist.
+  - There's no undo from the site. Fixing a mistake is SQL in the dashboard (README § Admin: New Year panel).
+  - Running it on dev moves dev to the new year for good. `002_test_data_2025.sql` then refuses to run (ADR-019), and `test_005_seed.sql` fails, because the seeded people's countries and RSVPs are cleared. Getting back to the 2025 test state needs a reset-dev script, which would be its own issue.
+  - Everyone else sees the new year on their next load (A9). A member with the board open keeps seeing last year's list until then, and anything they post goes into the new year (ISSUE-016's note).
+  - Two presses at once (two tabs): the second waits for the first, then gets 22023 and is told to reload.
+  - **For the Boss to confirm:** the 5-year typo guard, and that the date and theme start empty.
