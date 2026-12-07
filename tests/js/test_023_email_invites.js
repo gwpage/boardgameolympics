@@ -16,7 +16,7 @@
  *     at a time, a result per address, failures kept for Retry, the list
  *     updated, and leaving in the middle.
  *  6. Send again on pending email invitations in the list.
- *  7. The layout with the real stylesheet on a phone.
+ *  7. The layout with the real stylesheet, on a phone and a wide screen.
  *
  * Nothing touches the network: the Supabase client (its database calls and
  * functions.invoke) is a fake. What the database itself decides (admin only,
@@ -47,6 +47,7 @@ import { ACCOUNT, PAGE, ROLE } from '../../public/js/router.js';
 const REPO_ROOT = new URL('../../', import.meta.url);
 
 const PHONE_WIDTH_PX = 360;
+const WIDE_WIDTH_PX = 1280;
 const MIN_TOUCH_TARGET_PX = 44;
 
 /** Where the site is served locally (app.js's baseUrl), and in production. */
@@ -912,11 +913,16 @@ describe('email invitations: Send again in the list', () => {
 });
 
 /* ------------------------------------------------------------------------- */
-/* 7. On a phone                                                             */
+/* 7. On a phone, and on a wide screen                                       */
 /* ------------------------------------------------------------------------- */
 
 describe('email invitations: layout', () => {
-  it('on a phone nothing is wider than the screen, the box fills the width, and every button is a 44px touch target', async () => {
+  /**
+   * Renders the panel after a batch (one failed send, so Retry shows) in an
+   * iframe of the given width with styles.css, inside the card admin.js puts
+   * it in, and runs `measure(doc)` while it's there.
+   */
+  async function afterBatchAt(width, measure) {
     const client = createFakeClient({ send: [UNREACHABLE, SENT], create: [databaseAnswer({ 'a-very-long-address-for-a-phone-screen@example.com': EMAIL_OUTCOME.REGISTERED })] });
     const { panel } = await renderLoaded({ client });
     await captureConsole('error', async () => {
@@ -927,7 +933,7 @@ describe('email invitations: layout', () => {
     card.className = 'admin-panel';
     card.append(panel);
     const frame = document.createElement('iframe');
-    frame.style.width = `${PHONE_WIDTH_PX}px`;
+    frame.style.width = `${width}px`;
     try {
       const response = await fetch(new URL('public/css/styles.css', REPO_ROOT));
       assert(response.ok, `fetch styles.css: HTTP ${response.status}`);
@@ -937,20 +943,39 @@ describe('email invitations: layout', () => {
       style.textContent = await response.text();
       doc.head.append(style);
       doc.body.append(doc.adoptNode(card));
+      measure(doc, panel);
+    } finally {
+      frame.remove();
+    }
+  }
 
+  /** Whether the addresses box is as wide as its section. */
+  function boxFillsSection(panel) {
+    const section = panel.querySelector('.invitations-email').getBoundingClientRect();
+    const box = emailForm(panel).input.getBoundingClientRect();
+    return Math.abs(box.width - section.width) < 1;
+  }
+
+  it('on a phone nothing is wider than the screen, the box fills the width, and every button is a 44px touch target', async () => {
+    await afterBatchAt(PHONE_WIDTH_PX, (doc, panel) => {
       assertEqual(doc.documentElement.scrollWidth > PHONE_WIDTH_PX, false, 'nothing is wider than the phone');
-      const section = panel.querySelector('.invitations-email');
-      const { input } = emailForm(panel);
-      assert(Math.abs(input.getBoundingClientRect().width - section.getBoundingClientRect().width) < 1, 'the box fills the section');
-      assert(input.getBoundingClientRect().height >= 3 * MIN_TOUCH_TARGET_PX, 'room for several addresses');
+      assert(boxFillsSection(panel), 'the box fills the section');
+      assert(emailForm(panel).input.getBoundingClientRect().height >= 3 * MIN_TOUCH_TARGET_PX, 'room for several addresses');
       const buttons = [...panel.querySelectorAll('button')].filter((button) => button.offsetParent);
       assert(buttons.some((button) => button.textContent === INVITATIONS_TEXT.RETRY), 'measured Retry');
       assert(buttons.some((button) => button.textContent === INVITATIONS_TEXT.SEND_AGAIN), 'measured Send again');
       for (const button of buttons) {
         assert(button.getBoundingClientRect().height >= MIN_TOUCH_TARGET_PX, `"${button.textContent}" is ${button.getBoundingClientRect().height}px tall`);
       }
-    } finally {
-      frame.remove();
-    }
+    });
+  });
+
+  it('on a wide screen the box still fills the section, though its hint is short, and Send invitations keeps its own width', async () => {
+    await afterBatchAt(WIDE_WIDTH_PX, (doc, panel) => {
+      assertEqual(doc.documentElement.scrollWidth > WIDE_WIDTH_PX, false, 'nothing is wider than the window');
+      assert(boxFillsSection(panel), 'the box fills the section');
+      const send = emailForm(panel).submit.getBoundingClientRect().width;
+      assert(send < panel.querySelector('.invitations-email').getBoundingClientRect().width / 2, `Send invitations is ${send}px wide`);
+    });
   });
 });
