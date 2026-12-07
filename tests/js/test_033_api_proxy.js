@@ -532,9 +532,21 @@ describe('api proxy: flag URLs', () => {
   const proxied = (origin) => `${origin}/api${FLAG_URL_PATH}`;
   const direct = `${PROJECT_URL}${FLAG_URL_PATH}`;
 
+  // ISSUE-037's flag export relies on this: it fetches each flag with
+  // client.storage.from('flags').getPublicUrl(flagPathFromUrl(flag_url, id)),
+  // and flag_url can be in either form.
   it('flagPathFromUrl reads the path from both forms: through /api on any host, and direct', () => {
     for (const url of [proxied(SITE_ORIGIN), proxied(PREVIEW_ORIGIN), direct]) {
       assertEqual(flagPathFromUrl(url, MEMBER_ID), FLAG_PATH, url);
+    }
+  });
+
+  it("so the path rebuilt with the current client's getPublicUrl() points at the same file, whichever form was stored", () => {
+    // What supabase-js's getPublicUrl(path) builds, without asking the server.
+    const getPublicUrl = (clientUrl, path) => `${clientUrl}/storage/v1/object/public/flags/${path}`;
+    for (const stored of [direct, proxied(SITE_ORIGIN), proxied(PREVIEW_ORIGIN)]) {
+      assertEqual(getPublicUrl(`${SITE_ORIGIN}/api`, flagPathFromUrl(stored, MEMBER_ID)), `${SITE_ORIGIN}/api${FLAG_URL_PATH}`, stored);
+      assertEqual(getPublicUrl(PROJECT_URL, flagPathFromUrl(stored, MEMBER_ID)), direct, `${stored} on dev`);
     }
   });
 
