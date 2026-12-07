@@ -1443,7 +1443,7 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
 - **Status:** In Progress — dev acceptance pending: the Boss applies `db/migrations/008_email_invitations.sql` to dev, runs `tests/db/test_023_email_invitations.sql` in the dev SQL Editor (and `test_003_rls.sql` and `test_021_invitations.sql`, which should pass unchanged), then runs `tests/manual/test_023_email_invitations.md` on dev
 - **Branch:** `issue/023-admin-email-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management (Email invitation)
-- **PR:** —
+- **PR:** #36
 
 ### Description
 Invite one or more people by email.
