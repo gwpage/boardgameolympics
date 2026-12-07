@@ -2233,7 +2233,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 ## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
 
 - **Type:** Bugfix
-- **Status:** Open
+- **Status:** In Progress — PR pending
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
 - **PR:** —
@@ -2252,29 +2252,45 @@ No past result was wrong. Every run reported in this tracker shows a `PASS — n
 A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is shown as text by passing `<img src=x onerror=alert(1)>`. If that escaping ever broke, the `alert()` would block headless Chrome, so the run would hang instead of failing. ISSUE-021's tests already use a harmless payload for this reason.
 
 ### Acceptance Criteria
-- [ ] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
-- [ ] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
-- [ ] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
-- [ ] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
-- [ ] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
+- [x] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
+- [x] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
+- [x] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
+- [x] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
+- [x] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
 
 ### Tests
 - **Test file(s):** `tests/test_038_run_sh.sh`, next to `tests/run.sh` and `tests/test_035_test_server.sh`.
-- [ ] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
-- [ ] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
-- [ ] Neither case leaves a `tests/server.py` or Chrome process running.
-- [ ] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
+- [x] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
+- [x] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
+- [x] Neither case leaves a `tests/server.py` or Chrome process running.
+- [x] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
 
 ### Tasks
-- [ ] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
-- [ ] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
-- [ ] Make the `EXIT` trap keep a failing status
-- [ ] Replace `test_020`'s `alert` payload
-- [ ] README's testing section and SPEC § Testing: name the new test
+- [x] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
+- [x] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
+- [x] Make the `EXIT` trap keep a failing status
+- [x] Replace `test_020`'s `alert` payload
+- [x] README's testing section and SPEC § Testing: name the new test
 
 ### Notes
 - Depends on: nothing. It fixes the test tooling on `master`, so like ISSUE-035 it can go ahead of feature work.
 - The fix shouldn't need bash 4 features: macOS ships 3.2, and nothing here should require installing a newer bash.
 - No ADR needed: it's a bug fix to the test runner.
+- **As built (2026-12-06):**
+  - **Messages:** a `MACHINE_ZONE_LABEL` constant, and `run_suite` picks `zone_label` with an `if`. The messages use `$zone_label`, so no apostrophe sits inside `${…}`. A comment says why, so nobody folds it back into `${zone:-…}`.
+  - **Exit status:** bash 3.2 gives up on a script in two ways, and `run.sh` now catches both. On an unbound variable or a bad substitution, it exits and the `EXIT` trap sees `$?` = 0. So `finish()` records the status the script chose, and `cleanup` exits 0 only if `finish()` chose 0; any other 0 becomes 1. On bad arithmetic, bash drops the whole top-level command it was running and carries on with the next line. So the zone loop moved into `run_all_zones`, and the script's last line is `finish "$EXIT_FAILED"`, reached only if that function was abandoned. `cleanup` also reads `$?` first and turns off `set -e`, so a failing cleanup step can't replace the status.
+  - **Found while testing:** the cleanup itself could hang forever. bash 3.2 can lose a SIGTERM sent to a background command it has only just started. When `run.sh` died right after starting Chrome, Chrome never got the signal and `wait` never returned (2 runs out of 3; a scratch script with an `EXIT` trap lost 1 SIGTERM in 8). `stop_process` now polls, and sends SIGKILL after `STOP_TIMEOUT_S` (5 s). Its stderr goes to `/dev/null` as a whole: bash now notices the test server's death while polling, and printed a "Terminated: 15" job notice that `test_038`'s "no shell error" check caught. In a normal run, Chrome exits within the 0.05 s polls, so nothing is slower.
+  - **The description was slightly off:** before the fix, the "Chrome dies" case exited 1, not 0, but printed nothing. The paired apostrophes swallowed the `else` branch, message and Chrome's log included. A shell error such as `TEST_TIMEOUT_S=soon` hung in cleanup (see above) or exited 0.
+  - **How `test_038` finds only its own processes:** other agents run the suite at the same time, so it never matches on "Chrome" or "python". It starts `run.sh` with job control on, so `run.sh` leads a new process group. The server, Chrome, Chrome's helpers and the stubs all stay in that group, even after `run.sh` exits. Case 1 checks that the server and Chrome do show up in the group, so the leftover check can't pass blind. It kills leftovers one pid at a time, never `kill -- -group`. Matching on `run.sh`'s temp dir wasn't possible: macOS's `mktemp -d` ignores `TMPDIR`.
+  - `test_038` runs `run.sh` under the bash that runs the test (`$BASH`), so `/bin/bash tests/test_038_run_sh.sh` checks bash 3.2 even where a newer bash comes first on PATH. Its own `EXIT` trap uses the same `finish()` rule, so a crash of the test can't pass either.
+  - It has four cases: the hang (real Chrome, `TEST_TIMEOUT_S=1`), Chrome dies (a stub `CHROME_BIN` that prints a line and exits 1), and two shell errors (`TEST_TIMEOUT_S=soon` and `1.5`, with a stub that never reports). A non-numeric `TEST_TIMEOUT_S` is the only way to cause a shell error in `run.sh` from outside. If `run.sh` ever validates it, those two cases still pass (exit 2), but no longer reach the trap.
+  - `test_020`'s payload is now `<b data-from-address>sneaky</b>`. If the name were parsed, it would add an element and the text "sneaky", and the last two checks catch both.
+- **Test against today's `run.sh` (2026-12-06, `/bin/bash` 3.2):** FAIL, 9 of 14 checks. The hang exited 0 with "bad substitution" and none of the three messages. "Chrome dies" exited 1 with no message and none of Chrome's log. Both shell errors were still running at the test's 60 s limit, with a `tests/server.py` and a stub left behind; the test killed them.
+- **Deliberate break (not committed):** `admin.js` was changed to append the unknown panel's name with `innerHTML`. With the old `alert` payload, all three zones gave "no test report after 20s" (`run.sh` exited 1, thanks to the fix). With the new payload, the test failed in each zone ("the address's text isn't shown, as text or as markup"), `FAIL — 1 of 723`, 16 s, no hang. `admin.js` was restored straight away (`git diff` empty).
+- **After the fix (2026-12-06):** `tests/test_038_run_sh.sh` PASS 14/14: 3 runs under `/bin/bash`, 2 through its shebang, 10–20 s each. `tests/test_035_test_server.sh` PASS 2/2. `tests/run.sh` PASS 723/723 in each of the three time zones, in 5 runs under `/bin/bash` and through its shebang. A passing run's output is byte-for-byte the same as `master`'s (diffed). No server or Chrome was left running.
+- **Not done here (possible follow-ups):**
+  - `tests/js/test_008_util.js` line 122 has the same hazard: `<img src=x onerror="alert(1)">` set with `innerHTML` on an element of the live document. A broken `escapeHtml` would hang the run instead of failing that test.
+  - `run.sh` doesn't validate `TEST_TIMEOUT_S`.
+  - A SIGTERM to `run.sh` leaves its server and Chrome running. bash doesn't run the `EXIT` trap on a signal it doesn't trap. Ctrl-C reaches the whole process group, so it isn't affected.
 
 ---
