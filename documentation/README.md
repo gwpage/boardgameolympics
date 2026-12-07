@@ -35,7 +35,8 @@ public/          Everything the browser loads. Cloudflare serves only this folde
   js/  css/  assets/
 db/              SQL: migrations/ (the schema, applied in order) and seed/ (the admin everywhere; 2025 test data on dev only).
 tests/           Test harness, test page, and tests: js/, db/, deploy/, and manual/ (checklists for what only a person can check).
-scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); deploy helpers (from ISSUE-030).
+scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); write-config.sh, Cloudflare's build command,
+                 and _headers.template, the security headers it writes (ISSUE-030, ADR-044).
 .github/         workflows/keepalive.yml pings Supabase every 3 days (ADR-004).
 documentation/   You are here.
 wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
@@ -162,7 +163,18 @@ The stub only imitates Supabase, so the Supabase run is what counts. If the two 
 
 ### Deploy tests (shell)
 
-`tests/deploy/test_###_*.sh` need only `bash` and `curl`. `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
+`tests/deploy/test_###_*.sh` need `bash` and `curl`, and some need more, as listed:
+
+- `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
+- `tests/deploy/test_034_workers_site.sh <site URL>` checks that a deployed site serves the page and not the repo-only files. `--self-test` checks the script itself, offline.
+- `tests/deploy/test_030_deploy.sh` checks the deploy (ISSUE-030, ADR-044). Run it with no arguments after changing `scripts/write-config.sh`, `scripts/_headers.template`, `index.html`'s inline script or the Supabase CDN version, or anything in `public/` that a Content-Security-Policy could block. It takes about 15 seconds and:
+  - runs `write-config.sh` under dash, sh and `bash --posix` with good and bad settings, always into a temporary folder, so your `public/config.js` is never touched;
+  - checks the CSP it writes against `index.html`;
+  - loads the page in headless Chrome under that CSP, served by `tests/deploy/headers_server.py`, and fails on any CSP violation;
+  - scans the files and the whole git history for secret keys and other credentials;
+  - tests its own URL mode against local servers.
+
+  It needs `python3`, `git`, Google Chrome, macOS's `osascript` (to run the generated `config.js` as JavaScript) and the network (Chrome fetches supabase-js from jsDelivr). With a site address instead, `tests/deploy/test_030_deploy.sh https://…`, it checks a deployed site from outside: test_034's checks, `/config.js`, and the security headers. See [SETUP_CLOUDFLARE.md](./SETUP_CLOUDFLARE.md#check-a-deploy).
 
 ### Applying migrations
 
@@ -192,7 +204,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **To change a colour:** change [`COLORS.md`](./COLORS.md) first, then the same token in `styles.css`. `tests/js/test_006_theme.js` fails if the two disagree, or if a hex colour appears anywhere outside the two token blocks.
 - **How the theme is chosen:** a saved choice (localStorage key `theme`), otherwise the OS setting, which is followed live until the toggle is first clicked.
 - **To go back to following the OS:** delete the `theme` key in the browser's dev tools (Application → Local Storage) and reload.
-- **The inline script in `index.html`'s `<head>`** repeats `resolveTheme()` from `public/js/theme.js`, because it must run before the first paint. Keep the two in sync; the test runs the inline script and compares. Editing it also changes the hash production's Content-Security-Policy allows (ISSUE-030).
+- **The inline script in `index.html`'s `<head>`** repeats `resolveTheme()` from `public/js/theme.js`, because it must run before the first paint. Keep the two in sync; the test runs the inline script and compares. Editing it, even its whitespace, also changes its hash, which the Content-Security-Policy in `scripts/_headers.template` must list. `tests/deploy/test_030_deploy.sh` fails until it does, and prints the new hash (ADR-044).
 
 ---
 
@@ -531,7 +543,8 @@ The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
      | openssl dgst -sha384 -binary | openssl base64 -A; echo
    ```
 3. In `public/index.html`, update the version in the script `src` and set `integrity="sha384-<hash>"`.
-4. Run `tests/run.sh`, then click through login on dev before deploying.
+4. In `scripts/_headers.template`, put the same new URL in the Content-Security-Policy's `script-src` (ADR-044). Otherwise production blocks the new file and shows "Board Game Olympics can't start".
+5. Run `tests/run.sh` and `tests/deploy/test_030_deploy.sh`, then click through login on dev before deploying.
 
 ---
 
@@ -541,10 +554,15 @@ Pushing to `master` deploys automatically. The site is a Cloudflare Worker that 
 
 - **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
 - **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
-- **Build command** (from ISSUE-030): `sh scripts/write-config.sh`. It writes `public/config.js` from the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Until then the deployed page says "Board Game Olympics can't start", which is expected.
-- **Check a deploy:** `tests/deploy/test_034_workers_site.sh <site URL>` confirms the page is served and the repo-only files aren't. `--self-test` checks the script itself, offline.
+- **Build command:** `sh scripts/write-config.sh` (ISSUE-030). From the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, it writes two gitignored files into `public/` before Wrangler uploads it:
+  - `config.js`, the Supabase settings, in `config.example.js`'s shape;
+  - `_headers`, the security headers Cloudflare adds to every response: `scripts/_headers.template` with the Supabase origin filled in, so the Content-Security-Policy allows exactly that project (ADR-044). Wrangler reads it as settings and doesn't serve it.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003 and ADR-030 for the reasons.
+  The build fails, writing nothing, if a variable is missing or empty, the key isn't a publishable key (a secret key is refused with a reminder to revoke it), or the URL isn't just `https://<ref>.supabase.co`. The build log says which.
+- **Security headers:** edit `scripts/_headers.template`, never `public/_headers`, which every build overwrites. Neither `python3 -m http.server` nor `tests/run.sh` sends them, so locally the site runs without a CSP; `tests/deploy/test_030_deploy.sh` is what checks the page under it.
+- **Check a deploy:** `tests/deploy/test_030_deploy.sh <site URL>` runs test_034's checks (the page is served, the repo-only files aren't), then checks `/config.js` and the security headers. Run it against a preview before merging a change to the build, and against `https://boardgameolympics.net` after.
+
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003, ADR-030 and ADR-044 for the reasons. **Launch day:** [`tests/manual/test_030_launch.md`](../tests/manual/test_030_launch.md) puts every production setup step from both setup guides in order, then smoke-tests the live site.
 
 ## Workflow
 

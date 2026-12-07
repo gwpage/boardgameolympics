@@ -1,6 +1,10 @@
 # Credentials
 config.js
 
+# Security headers, written at deploy by scripts/write-config.sh from
+# scripts/_headers.template with the Supabase origin filled in (ADR-044).
+/public/_headers
+
 # OS files
 .DS_Store
 Thumbs.db

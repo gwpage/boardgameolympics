@@ -1790,10 +1790,10 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
-- **PR:** —
+- **PR:** #38 (part 1)
 
 ### Description
 Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
@@ -1813,22 +1813,22 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [ ] SETUP_CLOUDFLARE.md and SETUP_SUPABASE.md are updated to match reality.
 
 ### Tests
-- **Test file(s):** `tests/deploy/test_030_deploy.sh`
-- [ ] `scripts/write-config.sh` writes a valid `public/config.js` from env vars and correctly escapes quote characters in values. It exits non-zero when either variable is missing, or when the key starts with `sb_secret_`.
-- [ ] `git grep` finds no secret key (`sb_secret_`), legacy `service_role` key, or other secret in the repo.
-- [ ] Against production:
+- **Test file(s):** `tests/deploy/test_030_deploy.sh`, `tests/manual/test_030_launch.md`
+- [x] `scripts/write-config.sh` writes a valid `public/config.js` from env vars and correctly escapes quote characters in values. It exits non-zero when either variable is missing, or when the key starts with `sb_secret_`.
+- [x] `git grep` finds no secret key (`sb_secret_`), legacy `service_role` key, or other secret in the repo.
+- [ ] Against production (written as test_030's URL mode; the Boss runs it on a preview, then on prod):
   - `/` and `/config.js` return 200
   - `/documentation/`, `/db/`, `/tests/`, `/scripts/` return 404
   - security headers are present
-- [ ] Manual smoke checklist on prod:
+- [ ] Manual smoke checklist on prod (written: `tests/manual/test_030_launch.md` Part B, after its Part A setup steps):
   - invite link → register
   - magic link and Google sign-in
   - post and like
   - each admin panel
 
 ### Tasks
-- [ ] Write tests
-- [ ] `scripts/write-config.sh` and `public/_headers`
+- [x] Write tests (test_030's local and URL modes, and `tests/manual/test_030_launch.md`)
+- [x] `scripts/write-config.sh` and `public/_headers` (as built, `_headers` is generated from `scripts/_headers.template` at build time, ADR-044)
 - [ ] Provision prod Supabase
 - [ ] Set the Worker's build command and build variables, and attach the domain. ISSUE-034 made the GitHub connection.
 - [ ] Update setup docs
@@ -1836,6 +1836,13 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 ### Notes
 - Depends on: 001–029, 032.
 - The Boss performs the dashboard and DNS steps. Claude prepares the files, checklists, and doc updates.
+- As built in part 1 (ADR-044, 2026-12-06):
+  - `scripts/write-config.sh` writes `public/config.js` **and** `public/_headers` (both gitignored) from the build variables. `_headers` comes from `scripts/_headers.template`, with the exact Supabase origin filled in, so the CSP always matches the project that build's `config.js` names. It also refuses a legacy JWT key, a URL with anything after the host, whitespace and the example placeholders, and never prints the key. An optional argument sets the output folder; the tests always use a temp folder.
+  - The CSP allows supabase-js by its exact jsDelivr URL. Upgrading supabase-js, or editing the inline theme script in `index.html`, now also means editing the template. test_030 fails and prints the new value until then (README § Upgrading the Supabase JS client).
+  - `tests/deploy/test_030_deploy.sh` local mode (123 checks, needs macOS and Chrome): write-config under dash, sh and `bash --posix`; the generated CSP against `index.html`'s hash and CDN URL; a grep of `public/` for anything the CSP would block; the landing page in headless Chrome under the CSP (via `tests/deploy/headers_server.py`, with 0 violations); and a secret scan of the working tree and all git history. URL mode (`test_030_deploy.sh https://…`) runs test_034, then checks `/config.js`, the headers and that `/_headers` is a 404. Leftover placeholder copy only warns.
+  - Not yet checked: URL mode against real Cloudflare, and signed-in pages under the CSP. For the smoke checklist: keep DevTools' console open on every signed-in page (dashboard, profile with a flag upload and replace, rules, each admin panel) and look for "Content Security Policy" errors.
+  - Decisions to confirm at launch: HSTS (none yet; suggested `max-age=31536000` once HTTPS on the domain is stable), and whether previews use dev's build variables (recommended, so a preview never writes to the production database).
+  - For ISSUE-033: with the `/api` proxy, `connect-src` and `img-src` become `'self'`. Remove `__SUPABASE_ORIGIN__` from the template, `write-config.sh`'s check that it's there, and test_030's expectation of the origin in both directives. Cloudflare doesn't apply `_headers` to responses the Worker script makes.
 - From ISSUE-006 (ADR-020): the CSP must allow the inline theme script in `index.html` by its `sha256-…` hash, not `'unsafe-inline'`. Hash the exact text between `<script>` and `</script>`, whitespace included. Consider a test that recomputes the hash and checks `_headers` contains it, so an edit to the script can't silently break the theme on prod.
 - From ISSUE-007 (ADR-021): the CSP's `connect-src` must allow the Supabase project origin (`https://<ref>.supabase.co`). A bad `config.js` on prod shows "Board Game Olympics can't start", not a blank page. The deploy test that fetches `/config.js` could also check it contains `sb_publishable_` and no `sb_secret_`.
 

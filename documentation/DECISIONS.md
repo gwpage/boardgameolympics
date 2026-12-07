@@ -1024,3 +1024,52 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Panel issues touch only their own file and their own line in `admin.js`, so they can be built in parallel and merged in any order.
   - The file list is longer: anyone looking for a panel's code looks for `admin-<panel>.js`.
   - The existing panel files' headers no longer call their layout a SPEC deviation.
+
+---
+
+## [ADR-044] Security headers: `_headers` generated at build time with the project's exact Supabase origin
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-030 needs `public/_headers` to set a Content-Security-Policy (self, the pinned CDN, the Supabase origin), `X-Content-Type-Options`, `Referrer-Policy` and `frame-ancestors 'none'`. ADR-020 allows the inline theme script only by its hash. ADR-021 and ADR-035 need the Supabase origin in `connect-src` and `img-src`.
+  - The production Supabase project doesn't exist yet, so its `https://<ref>.supabase.co` origin is unknown, and it isn't dev's. Workers Builds can also give preview builds different variables from production (the Builds API keeps them separately), so one committed origin could be wrong for some builds.
+  - The options:
+    - (a) the build command writes `_headers` from a committed template, using `SUPABASE_URL`, the variable `config.js` is written from;
+    - (b) commit `_headers` with `https://*.supabase.co`. Simpler, and visible in `public/`, but an injected script could then send data to any Supabase project, including one an attacker makes for free, and a flag URL could point at one;
+    - (c) commit prod's origin once it exists. The file must then change with the project, and a preview built against another project would have every call blocked.
+  - Checked against Cloudflare's docs and Wrangler's source on 2026-12-06:
+    - Workers Builds gives build variables to the build command as environment variables, and runs it before the deploy command.
+    - Wrangler reads `_headers` at the top of the assets folder as settings and doesn't upload it. Its ignore list is `/_headers`, `/_redirects`, `/.assetsignore` and `.assetsignore`'s patterns. It doesn't read `.gitignore`, so gitignored files in `public/` are uploaded, which `config.js` relies on.
+    - In `_headers`, `#` lines are comments, and there are at most 100 rules. A line over 2,000 characters is skipped with only a warning.
+  - `python3 -m http.server` and `tests/run.sh` ignore `_headers` under every option, so the site had never run under its CSP anywhere.
+- **Decision:**
+  - **(a).** `scripts/write-config.sh` writes `public/_headers` from `scripts/_headers.template`. It puts the origin of `SUPABASE_URL` wherever `__SUPABASE_ORIGIN__` appears on a non-comment line. `public/_headers` is gitignored, like `config.js`. The template sits outside `public/`, so it's never served. The CSP and `config.js` come from one variable in one build, so they can't disagree.
+  - **The CSP:** `default-src 'self'; script-src 'self' 'sha256-<theme script>' <the exact supabase-js URL>; style-src 'self'; img-src 'self' <origin>; connect-src 'self' <origin>; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+    - The CDN is allowed by its full URL. Allowing `https://cdn.jsdelivr.net` would allow every npm package on jsDelivr. SRI (ADR-006) still checks the bytes.
+    - No `'unsafe-inline'` for scripts or styles. A search of `public/` found no inline handlers, `style` attributes or `<style>` elements, and nothing loaded from another site except supabase-js. The theme icons' SVG attributes are presentation attributes, which the CSP allows.
+    - No `blob:` or `data:` (ADR-035).
+  - **Other headers:**
+    - `X-Content-Type-Options: nosniff`;
+    - `Referrer-Policy: strict-origin-when-cross-origin`, so other sites never see a full address, which can hold an invite token;
+    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+
+    No `Strict-Transport-Security` yet. Browsers would remember it for its whole `max-age`, so whether to send it, and for how long, is left to the Boss at launch.
+  - **The build script refuses more than ISSUE-030 asks**, and writes nothing then:
+    - a missing or empty variable, or `sb_secret_` in either one (as asked);
+    - any key not starting with `sb_publishable_`, so a legacy `service_role` JWT, also a secret, can't be published;
+    - a URL that isn't just `https://<host>`. The origin goes into `_headers`, where a line break would add a header;
+    - spaces, control characters, and `config.example.js`'s placeholders;
+    - a `_headers` line over 2,000 characters.
+
+    It never prints the key. An optional argument sets the output folder, so tests never overwrite a developer's `public/config.js`.
+  - **Tests** (`tests/deploy/test_030_deploy.sh`):
+    - It recomputes the inline script's hash and reads the CDN URL from `index.html`, then checks the generated CSP allows exactly those.
+    - It loads the page in headless Chrome from `tests/deploy/headers_server.py`, a small stand-in for Cloudflare that applies `_headers` and collects CSP violation reports.
+    - Its URL mode checks a deployed site's headers against the deployed page and `config.js`.
+- **Consequences:**
+  - The headers aren't a file in `public/` in the repo: they're in the template. SETUP_CLOUDFLARE.md § What Lives Where says so.
+  - If the build command is ever cleared, the site has neither `config.js` nor headers. That shows as "Board Game Olympics can't start", so it can't go unnoticed.
+  - Editing the inline theme script or upgrading supabase-js means editing the template too. test_030 fails until then, and prints the new hash. README § Upgrading the Supabase JS client lists the step.
+  - Locally the site still runs with no CSP. Something the CSP blocks, such as a `style="…"` attribute or a script from a new site, works on `localhost` and breaks only on Cloudflare. test_030 searches `public/` for those cases and loads the landing page under the CSP. No test loads the signed-in pages under it, because they need a session. The prod smoke test should be done with the browser console open.
+  - ISSUE-033's proxy would serve Supabase from the site's own `/api`. `connect-src` and `img-src` would become `'self'`, the placeholder would leave the template, and `write-config.sh`'s check that the template has one would have to go.
+  - Production sends no `report-uri`, because there's nowhere to receive reports. test_030's server adds one for its own check only.

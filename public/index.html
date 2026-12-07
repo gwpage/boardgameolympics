@@ -51,8 +51,10 @@
     tests/js/test_006_theme.js runs this script against fakes and fails if it
     ever chooses differently from theme.js.
 
-    Production's Content-Security-Policy (ISSUE-030) must allow this script
-    by its hash. Any edit here, even whitespace, changes the hash.
+    Production's Content-Security-Policy must allow this script by its hash,
+    which is in scripts/_headers.template (ADR-044). Any edit here, even
+    whitespace, changes the hash: tests/deploy/test_030_deploy.sh then fails
+    and prints the new one.
   -->
   <script>
     (function () {
