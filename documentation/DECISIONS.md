@@ -821,7 +821,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **Checks before anything is sent** (`checkFlagFile`):
     - the type is JPEG or PNG, and the size at most 2,097,152 bytes;
     - the file's first bytes are that format's signature, so a renamed GIF isn't stored labelled as a PNG and the type declared to the bucket is always true;
-    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px.
+    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px. *Amended 2026-12-06 (ISSUE-036): any width and height now; the decode stays as the check that the file really is a picture. See the amendment at the end of this record.*
 
     `createImageBitmap`, not an `<img>` with a `blob:` URL, so a CSP's `img-src` needs no `blob:`.
   - **The order of a change.**
@@ -836,11 +836,21 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **No confirmation before Remove.** Removing deletes the file just as replacing does, which nobody would confirm, and uploading again undoes it. Listed for the Boss to overrule.
 - **Consequences:**
   - Unused files can pile up in the bucket: after a failed delete, after a lost answer that couldn't be read back, or when the flag was changed in another tab meanwhile. Each is at most 2 MB, public only to someone with its URL, and nothing links to it. The admin can delete them in the dashboard (Storage → flags). Nothing finds them automatically.
-  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG.
-  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture".
+  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG. *(Amended 2026-12-06, ISSUE-036: there's no pixel limit any more, so only the real format, and that the file decodes, are browser-only checks.)*
+  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture". *(Amended 2026-12-06, ISSUE-036: kept on purpose with no pixel limit; see the amendment below.)*
   - A browser may keep showing a replaced file from its cache for a while, but only where it's still linked: nothing links to it once `flag_url` changes.
   - `account.profile.flag_url` is undefined until the member changes their flag on the profile page, because `claim_membership` doesn't return it. A view that needs the flag on first load should read `users.flag_url`.
   - ISSUE-024 reuses `renderFlagUpload` with `memberId` set to the edited member's `users.id`. A profile made on someone's behalf needs its id before a flag can be uploaded. ISSUE-028 clears `flag_url` and keeps the files as the archive. This module never deletes them afterwards, because it only deletes the file the current `flag_url` names.
+- **Amendment (2026-12-06, ISSUE-036): no pixel limit, and still a full decode.**
+  - **Context:** while accepting ISSUE-015 on dev, the Boss found that the 1024 × 1024 px limit turned away ordinary phone photos and large flag images. It bought little: 2 MB already caps storage and download size, and flags are always shown small, cropped to a circle (`object-fit: cover`). ISSUE-036 asked whether, without the limit, reading the size from the file's header would be kinder to a phone's memory than decoding the whole picture.
+  - **Decision:**
+    - A flag is JPEG or PNG, at most 2 MB, **of any width and height** (SPEC § Optional Fields, the Boss's decision). `MAX_FLAG_SIZE_PX` and the "too many pixels" message are gone, and the hint says only "JPEG or PNG, up to 2 MB". The other checks stay, in the same order: type and size, first bytes, decode.
+    - **The decode stays, as the check that the file really is a picture.** `validateFlagDimensions` now only requires a decoded size of whole pixels, at least 1 × 1.
+    - **A full decode, not the header.** Decoding briefly takes width × height × 4 bytes (about 48 MB for a 12-megapixel phone photo, 96 MB at 24), handed back at once by `bitmap.close()`. Reading the header (PNG's IHDR, JPEG's SOF marker) would take almost none, but it was turned down. With no limit, the size no longer matters; only whether the file decodes does, and a header can't tell that. A file cut short keeps its header, and Chrome refuses to decode it (the tests check a PNG and a JPEG cut in half). So a header reader would have come on top of the decode, not instead of it: extra code, including a JPEG marker walker, for no gain. Every page that shows the flag decodes the same file anyway.
+  - **Consequences:**
+    - A picture that compresses unusually well, such as a huge flat-colour PNG, can be far more pixels than a photo of the same file size. Decoding it may fail for lack of memory on a small phone. Then it's refused as unreadable, or at worst the phone reloads the tab. Anyone viewing it would have the same trouble.
+    - If a real phone can't manage a real photo under 2 MB, the fix is a new issue that shrinks the picture in the browser before uploading. That would spare every viewer as well. A header reader wouldn't help. The Boss checks a large phone photo on a real phone on dev (`tests/manual/test_015_flag_upload.md`).
+    - No migration: the bucket's limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged. The admin's editor (ISSUE-024) uses the same component, so it changed with no work.
 
 ---
 
@@ -1066,3 +1076,52 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A guest whose address `buildBulkEmail` refuses blocks that email for everyone until the address is corrected in Supabase. The database's own check (one @, no spaces) is looser than the mail-safe rule, but such an address is unlikely to get through sign-in.
   - Delivering the copy is an edit to `admin-emails.js` (and `landing.js` for the location), then a deploy. There's no admin form for email wording.
   - The reminder's subject names the date, not "in 1 week" (CONTENT_CHECKLIST's example). Counting days would depend on the admin's clock and time zone. The admin can edit it.
+
+---
+
+## [ADR-044] Security headers: `_headers` generated at build time with the project's exact Supabase origin
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-030 needs `public/_headers` to set a Content-Security-Policy (self, the pinned CDN, the Supabase origin), `X-Content-Type-Options`, `Referrer-Policy` and `frame-ancestors 'none'`. ADR-020 allows the inline theme script only by its hash. ADR-021 and ADR-035 need the Supabase origin in `connect-src` and `img-src`.
+  - The production Supabase project doesn't exist yet, so its `https://<ref>.supabase.co` origin is unknown, and it isn't dev's. Workers Builds can also give preview builds different variables from production (the Builds API keeps them separately), so one committed origin could be wrong for some builds.
+  - The options:
+    - (a) the build command writes `_headers` from a committed template, using `SUPABASE_URL`, the variable `config.js` is written from;
+    - (b) commit `_headers` with `https://*.supabase.co`. Simpler, and visible in `public/`, but an injected script could then send data to any Supabase project, including one an attacker makes for free, and a flag URL could point at one;
+    - (c) commit prod's origin once it exists. The file must then change with the project, and a preview built against another project would have every call blocked.
+  - Checked against Cloudflare's docs and Wrangler's source on 2026-12-06:
+    - Workers Builds gives build variables to the build command as environment variables, and runs it before the deploy command.
+    - Wrangler reads `_headers` at the top of the assets folder as settings and doesn't upload it. Its ignore list is `/_headers`, `/_redirects`, `/.assetsignore` and `.assetsignore`'s patterns. It doesn't read `.gitignore`, so gitignored files in `public/` are uploaded, which `config.js` relies on.
+    - In `_headers`, `#` lines are comments, and there are at most 100 rules. A line over 2,000 characters is skipped with only a warning.
+  - `python3 -m http.server` and `tests/run.sh` ignore `_headers` under every option, so the site had never run under its CSP anywhere.
+- **Decision:**
+  - **(a).** `scripts/write-config.sh` writes `public/_headers` from `scripts/_headers.template`. It puts the origin of `SUPABASE_URL` wherever `__SUPABASE_ORIGIN__` appears on a non-comment line. `public/_headers` is gitignored, like `config.js`. The template sits outside `public/`, so it's never served. The CSP and `config.js` come from one variable in one build, so they can't disagree.
+  - **The CSP:** `default-src 'self'; script-src 'self' 'sha256-<theme script>' <the exact supabase-js URL>; style-src 'self'; img-src 'self' <origin>; connect-src 'self' <origin>; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+    - The CDN is allowed by its full URL. Allowing `https://cdn.jsdelivr.net` would allow every npm package on jsDelivr. SRI (ADR-006) still checks the bytes.
+    - No `'unsafe-inline'` for scripts or styles. A search of `public/` found no inline handlers, `style` attributes or `<style>` elements, and nothing loaded from another site except supabase-js. The theme icons' SVG attributes are presentation attributes, which the CSP allows.
+    - No `blob:` or `data:` (ADR-035).
+  - **Other headers:**
+    - `X-Content-Type-Options: nosniff`;
+    - `Referrer-Policy: strict-origin-when-cross-origin`, so other sites never see a full address, which can hold an invite token;
+    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+
+    No `Strict-Transport-Security` yet. Browsers would remember it for its whole `max-age`, so whether to send it, and for how long, is left to the Boss at launch.
+  - **The build script refuses more than ISSUE-030 asks**, and writes nothing then:
+    - a missing or empty variable, or `sb_secret_` in either one (as asked);
+    - any key not starting with `sb_publishable_`, so a legacy `service_role` JWT, also a secret, can't be published;
+    - a URL that isn't just `https://<host>`. The origin goes into `_headers`, where a line break would add a header;
+    - spaces, control characters, and `config.example.js`'s placeholders;
+    - a `_headers` line over 2,000 characters.
+
+    It never prints the key. An optional argument sets the output folder, so tests never overwrite a developer's `public/config.js`.
+  - **Tests** (`tests/deploy/test_030_deploy.sh`):
+    - It recomputes the inline script's hash and reads the CDN URL from `index.html`, then checks the generated CSP allows exactly those.
+    - It loads the page in headless Chrome from `tests/deploy/headers_server.py`, a small stand-in for Cloudflare that applies `_headers` and collects CSP violation reports.
+    - Its URL mode checks a deployed site's headers against the deployed page and `config.js`.
+- **Consequences:**
+  - The headers aren't a file in `public/` in the repo: they're in the template. SETUP_CLOUDFLARE.md § What Lives Where says so.
+  - If the build command is ever cleared, the site has neither `config.js` nor headers. That shows as "Board Game Olympics can't start", so it can't go unnoticed.
+  - Editing the inline theme script or upgrading supabase-js means editing the template too. test_030 fails until then, and prints the new hash. README § Upgrading the Supabase JS client lists the step.
+  - Locally the site still runs with no CSP. Something the CSP blocks, such as a `style="…"` attribute or a script from a new site, works on `localhost` and breaks only on Cloudflare. test_030 searches `public/` for those cases and loads the landing page under the CSP. No test loads the signed-in pages under it, because they need a session. The prod smoke test should be done with the browser console open.
+  - ISSUE-033's proxy would serve Supabase from the site's own `/api`. `connect-src` and `img-src` would become `'self'`, the placeholder would leave the template, and `write-config.sh`'s check that the template has one would have to go.
+  - Production sends no `report-uri`, because there's nowhere to receive reports. test_030's server adds one for its own check only.

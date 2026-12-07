@@ -7,9 +7,12 @@
  *
  * Covers:
  *  1. validateFlagFile: JPEG or PNG, at most 2,097,152 bytes.
- *  2. validateFlagDimensions: at most 1024 × 1024 pixels.
+ *  2. validateFlagDimensions: any width and height, as long as the picture
+ *     decoded to at least 1 × 1. There's no pixel limit (ISSUE-036, the
+ *     Boss's decision of 2026-12-06; it was 1024 × 1024 until then).
  *  3. readImageSize and checkFlagFile: the real browser decodes the file, and
- *     its first bytes must really be a JPEG or a PNG.
+ *     its first bytes must really be a JPEG or a PNG. Big pictures pass; a
+ *     file whose header is fine but whose pixels can't be decoded doesn't.
  *  4. buildFlagPath and flagPathFromUrl: {member_id}/{epoch-ms}.{ext}, and
  *     back from a public URL.
  *  5. uploadFlag and removeFlag with a fake client: upload, then save
@@ -30,7 +33,6 @@ import {
   FLAG_PROBLEM,
   FLAG_TEXT,
   MAX_FLAG_BYTES,
-  MAX_FLAG_SIZE_PX,
   buildFlagPath,
   checkFlagFile,
   flagPathFromUrl,
@@ -73,6 +75,26 @@ const OLD_URL = publicUrlFor(OLD_PATH);
 /** A 1×1 GIF: a real picture, but not one the bucket takes. */
 const GIF_1X1_BASE64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
+/**
+ * Sizes in pixels the old 1024 × 1024 limit refused, all allowed since
+ * ISSUE-036: one pixel over on either side, a big 3:2 flag image, and a
+ * phone photo's 12 megapixels. imageFile() draws them in one colour, so
+ * they compress to far under 2 MB, and only their pixels could get them refused.
+ */
+const OVER_OLD_LIMIT = Object.freeze([Object.freeze({ width: 1025, height: 10 }), Object.freeze({ width: 10, height: 1025 })]);
+const LARGE_FLAG = Object.freeze({ width: 3000, height: 2000 });
+const PHONE_PHOTO = Object.freeze({ width: 4000, height: 3000 });
+
+/**
+ * Where a PNG keeps its width and height: in the IHDR chunk, which always
+ * comes first. The 8-byte signature, then the chunk's length (4 bytes) and
+ * type (4), then the width (4) and height (4), big-endian. The chunk ends
+ * after 13 bytes of data and a 4-byte CRC, 33 bytes into the file.
+ */
+const PNG_WIDTH_OFFSET = 16;
+const PNG_HEIGHT_OFFSET = 20;
+const PNG_HEADER_BYTES = 33;
+
 /* ------------------------------------------------------------------------- */
 /* Fakes and helpers                                                         */
 /* ------------------------------------------------------------------------- */
@@ -95,6 +117,17 @@ function bytesFile(size, type, name = 'flag') {
   return new File([new Uint8Array(size)], name, { type });
 }
 
+/**
+ * The first half of a real picture: a corrupt file, as a download cut off
+ * part way leaves. Its header (and so, for a PNG, its width and height) is
+ * all there, but most of its pixels aren't. Reading only the header would
+ * take it for a good picture; decoding it shouldn't.
+ */
+async function cutShort(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return new File([bytes.slice(0, Math.floor(bytes.length / 2))], file.name, { type: file.type });
+}
+
 /** A real 1×1 GIF, labelled as the given type. */
 function gifFile(type = 'image/gif', name = 'flag.gif') {
   const bytes = Uint8Array.from(atob(GIF_1X1_BASE64), (character) => character.charCodeAt(0));
@@ -104,6 +137,14 @@ function gifFile(type = 'image/gif', name = 'flag.gif') {
 /** Text with its non-breaking spaces (kept between a number and its unit) read as spaces. */
 function plain(text) {
   return text.replace(/\u00a0/g, ' ');
+}
+
+/**
+ * Whether wording states a limit in pixels: the old "1024", or any
+ * "width × height". Saying a flag may be any size in pixels is fine.
+ */
+function mentionsPixelLimit(text) {
+  return /1024/.test(text) || /\d\s*×\s*\d/.test(plain(text));
 }
 
 /** A promise you settle by hand, to hold an upload open. */
@@ -336,21 +377,40 @@ describe('flags: validateFlagFile', () => {
 /* ------------------------------------------------------------------------- */
 
 describe('flags: validateFlagDimensions', () => {
-  it('1024×1024 passes; 1025×10 and 10×1025 are refused, saying the size and the limit', () => {
-    assertEqual(MAX_FLAG_SIZE_PX, 1024);
-    assertEqual(validateFlagDimensions({ width: 1024, height: 1024 }), { ok: true });
-    for (const size of [{ width: 1025, height: 10 }, { width: 10, height: 1025 }]) {
-      const result = validateFlagDimensions(size);
-      assertEqual(result.ok, false, `${size.width}×${size.height} is refused`);
-      assertEqual(result.error, FLAG_MESSAGE.TOO_MANY_PIXELS(size.width, size.height));
-      assert(plain(result.error).includes(`${size.width} × ${size.height} pixels`), `says its size: ${result.error}`);
-      assert(plain(result.error).includes('at most 1024 × 1024'), 'says the limit');
+  it('any width and height passes: 1025×10, 10×1025, 3000×2000 and bigger (no pixel limit, ISSUE-036)', () => {
+    const sizes = [
+      ...OVER_OLD_LIMIT,
+      LARGE_FLAG,
+      PHONE_PHOTO,
+      { width: 1024, height: 1024 },
+      { width: 8064, height: 6048 }, // a 48-megapixel phone photo
+      { width: 20000, height: 1 }, // absurdly wide, still a picture
+    ];
+    for (const size of sizes) {
+      assertEqual(validateFlagDimensions(size), { ok: true }, `${size.width}×${size.height}`);
     }
   });
 
   it('smaller pictures, and flag-shaped ones, pass', () => {
     for (const size of [{ width: 1, height: 1 }, { width: 600, height: 400 }, { width: 1024, height: 512 }]) {
       assertEqual(validateFlagDimensions(size), { ok: true }, `${size.width}×${size.height}`);
+    }
+  });
+
+  it('anything that is not the size of a decoded picture (at least 1×1, whole pixels) is refused as unreadable', () => {
+    const notPictures = [
+      { width: 0, height: 0 },
+      { width: 0, height: 10 },
+      { width: 10, height: 0 },
+      { width: -1, height: 10 },
+      { width: 1.5, height: 10 },
+      { width: Number.NaN, height: 10 },
+      { width: '600', height: '400' },
+      {},
+      undefined,
+    ];
+    for (const size of notPictures) {
+      assertEqual(validateFlagDimensions(size), { ok: false, error: FLAG_MESSAGE.NOT_READABLE }, JSON.stringify(size) ?? 'undefined');
     }
   });
 });
@@ -379,13 +439,36 @@ describe('flags: reading the picture', () => {
     assert(rejected, 'readImageSize rejects');
   });
 
-  it('checkFlagFile: a real 1024×1024 PNG passes, and a real 1025×10 PNG is refused for its size in pixels', async () => {
-    assertEqual(await checkFlagFile(await imageFile(1024, 1024)), { ok: true, contentType: 'image/png' });
-    assertEqual(await checkFlagFile(await imageFile(1025, 10)), { ok: false, error: FLAG_MESSAGE.TOO_MANY_PIXELS(1025, 10) });
+  it('checkFlagFile: real PNGs of any size pass: 1024×1024, 1025×10, 10×1025 and 3000×2000 (ISSUE-036)', async () => {
+    for (const { width, height } of [{ width: 1024, height: 1024 }, ...OVER_OLD_LIMIT, LARGE_FLAG]) {
+      const file = await imageFile(width, height);
+      assert(file.size <= TWO_MB, `the ${width}×${height} test picture is under 2 MB (${file.size} bytes), so only its pixels are on trial`);
+      assertEqual(await checkFlagFile(file), { ok: true, contentType: 'image/png' }, `${width}×${height}`);
+    }
   });
 
   it('checkFlagFile: a real JPEG passes as image/jpeg', async () => {
     assertEqual(await checkFlagFile(await imageFile(300, 200, { type: 'image/jpeg' })), { ok: true, contentType: 'image/jpeg' });
+  });
+
+  it('checkFlagFile: a phone-photo-sized JPEG (4000×3000, 12 megapixels) passes (ISSUE-036)', async () => {
+    const file = await imageFile(PHONE_PHOTO.width, PHONE_PHOTO.height, { type: 'image/jpeg' });
+    assert(file.size <= TWO_MB, `the test photo is under 2 MB (${file.size} bytes)`);
+    assertEqual(await readImageSize(file), { width: PHONE_PHOTO.width, height: PHONE_PHOTO.height }, 'decoded at full size');
+    assertEqual(await checkFlagFile(file), { ok: true, contentType: 'image/jpeg' });
+  });
+
+  it('checkFlagFile: a PNG cut short is refused as unreadable, though its header still gives its size', async () => {
+    const cut = await cutShort(await imageFile(600, 400));
+    assert(cut.size > PNG_HEADER_BYTES, `the whole header is kept (${cut.size} bytes)`);
+    const view = new DataView(await cut.arrayBuffer());
+    assertEqual([view.getUint32(PNG_WIDTH_OFFSET), view.getUint32(PNG_HEIGHT_OFFSET)], [600, 400], 'reading only the header would see a 600×400 picture');
+    assertEqual(await checkFlagFile(cut), { ok: false, error: FLAG_MESSAGE.NOT_READABLE });
+  });
+
+  it('checkFlagFile: a JPEG cut short is refused as unreadable', async () => {
+    const cut = await cutShort(await imageFile(600, 400, { type: 'image/jpeg' }));
+    assertEqual(await checkFlagFile(cut), { ok: false, error: FLAG_MESSAGE.NOT_READABLE });
   });
 
   it('checkFlagFile: a GIF renamed to .png is refused: the bytes must really be a PNG or JPEG', async () => {
@@ -505,11 +588,20 @@ describe('flags: uploadFlag', () => {
     assertEqual(client.ops(), ['upload', 'update']);
   });
 
+  it('a picture over the old 1024 × 1024 limit uploads like any other (ISSUE-036)', async () => {
+    const client = createFakeClient();
+    const file = await imageFile(LARGE_FLAG.width, LARGE_FLAG.height);
+    const result = await uploadFlag(client, { memberId: MEMBER_ID, file, currentFlagUrl: OLD_URL, now: () => NOW });
+    assertEqual(result, { ok: true, flagUrl: newUrl });
+    assertEqual(client.ops(), ['upload', 'update', 'remove']);
+    assert(client.calls[0].body === file, 'the picture is sent as chosen, not shrunk');
+  });
+
   it('a refused file sends nothing at all, and says why', async () => {
     for (const [file, error] of [
       [gifFile(), FLAG_MESSAGE.WRONG_TYPE],
       [bytesFile(TWO_MB + 1, 'image/png'), FLAG_MESSAGE.TOO_BIG(TWO_MB + 1)],
-      [await imageFile(1025, 10), FLAG_MESSAGE.TOO_MANY_PIXELS(1025, 10)],
+      [await cutShort(await imageFile(600, 400)), FLAG_MESSAGE.NOT_READABLE],
     ]) {
       const client = createFakeClient();
       const result = await uploadFlag(client, { memberId: MEMBER_ID, file, currentFlagUrl: OLD_URL, now: () => NOW });
@@ -686,7 +778,8 @@ describe('flags: the upload component', () => {
     assertEqual(remove.hidden, true, 'nothing to remove');
     assert(input.hidden, 'the file input is hidden; the button stands in for it');
     assert(hint.textContent.includes('JPEG') && hint.textContent.includes('PNG'), 'the hint names the types');
-    assert(plain(hint.textContent).includes('2 MB') && plain(hint.textContent).includes('1024 × 1024'), 'and the limits');
+    assert(plain(hint.textContent).includes('up to 2 MB'), 'and the size limit');
+    assert(!mentionsPixelLimit(hint.textContent), `and no pixel limit, since ISSUE-036: ${hint.textContent}`);
     assert(!/\d [M×]|× \d/.test(hint.textContent), 'numbers stay with their units on a narrow screen (no-break spaces)');
     assert((choose.getAttribute('aria-describedby') ?? '').split(' ').includes(hint.id), 'the hint describes the button');
     assertEqual(root.getAttribute('role'), 'group', 'one labelled group');
@@ -755,13 +848,34 @@ describe('flags: the upload component', () => {
     const client = createFakeClient();
     const changes = [];
     const { root, image, input, feedback } = renderWith({ client, onChange: (url) => changes.push(url) });
-    chooseFile(input, await imageFile(1025, 10));
+    chooseFile(input, await cutShort(await imageFile(600, 400)));
     await waitForResult(root);
-    assertEqual(feedback.textContent, FLAG_MESSAGE.TOO_MANY_PIXELS(1025, 10));
+    assertEqual(feedback.textContent, FLAG_MESSAGE.NOT_READABLE);
     assertEqual(feedback.dataset.tone, 'error');
     assertEqual(client.calls, [], 'nothing sent');
     assertEqual(image.getAttribute('src'), OLD_URL);
     assertEqual(changes, []);
+  });
+
+  it('a picture over the old 1024 × 1024 limit is saved like any other (ISSUE-036)', async () => {
+    const client = createFakeClient();
+    const changes = [];
+    const { root, input, feedback } = renderWith({ client, onChange: (url) => changes.push(url) });
+    chooseFile(input, await imageFile(OVER_OLD_LIMIT[0].width, OVER_OLD_LIMIT[0].height));
+    await waitForResult(root);
+    assertEqual(feedback.textContent, FLAG_TEXT.UPLOADED);
+    assertEqual(client.ops(), ['upload', 'update', 'remove']);
+    assertEqual(changes.length, 1, 'the page is told');
+  });
+
+  it('none of the wording mentions a pixel limit any more (ISSUE-036)', () => {
+    const wording = [
+      ...Object.values(FLAG_TEXT),
+      ...Object.values(FLAG_MESSAGE).map((message) => (typeof message === 'function' ? message(TWO_MB + 1) : message)),
+    ];
+    for (const text of wording) {
+      assert(!mentionsPixelLimit(text), text);
+    }
   });
 
   it("a failed upload says so and keeps the flag; onChange isn't called", async () => {

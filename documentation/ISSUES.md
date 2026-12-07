@@ -328,7 +328,7 @@ Create the `flags` bucket in SQL instead of dashboard clicks, so it's reproducib
 
 ### Notes
 - Depends on: 002.
-- The bucket can't enforce the 1024×1024 limit; that's checked client-side in ISSUE-015.
+- The bucket can't enforce the 1024×1024 limit; that's checked client-side in ISSUE-015. (Superseded 2026-12-06: ISSUE-036 dropped the pixel limit. Flags can be any width and height, still at most 2 MB, and the bucket is unchanged.)
 - To run `test_004` locally, extend `tests/db/supabase_stub.sql` with a minimal `storage` schema (`buckets`, `objects`, `storage.foldername()`). The stub mimics only what migrations use (ADR-013).
 - As built (ADR-018):
   - "Anyone can read" is met by the bucket's **public URLs**, which need no policy. Nobody gets a bucket-wide SELECT policy, so the bucket can't be listed. Members can list their own folder, which the Storage API needs in order to remove or overwrite; the admin can list every folder.
@@ -1045,6 +1045,7 @@ Upload, replace, or remove your flag. It becomes your avatar throughout the site
   - `tests/run.sh`: PASS 510/510 (61 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/test_035_test_server.sh`: PASS. No SQL changed, so `tests/db/run_local.sh` wasn't needed.
   - 22 deliberate breaks to `flags.js`, `profile.js` and `styles.css`, one at a time, all caught: the size limit off by one; the pixel limit needing both sides over; no first-bytes check; width and height swapped; the path in seconds; `upsert` on; no `contentType`; carrying on after a failed upload; deleting the old file before saving; deleting the new file when the save can't be checked; no read-back; a no-row update counted as saved; `flagPathFromUrl` ignoring the folder; the deleted-file list not checked; `removeFlag` deleting before clearing; the input not emptied; no busy guard; focus not restored after Remove; sizes rounded to nearest; `account.profile.flag_url` not kept; the auth user id passed instead of the member id; the picture stacked above the text.
   - Checked by eye in light and dark themes at 360 px (in a 360 px frame) and 1280 px, against a fake client: the profile card after "Flag saved.", no flag with a refused file, uploading (buttons disabled), and removed. That's where the long sizes got no-break spaces, so "1024 × 1024" never splits across lines.
+- From ISSUE-036 (2026-12-06): the 1024 × 1024 pixel limit described above is gone, by the Boss's decision. A flag is JPEG or PNG, at most 2 MB, of any width and height. The decode check stays, to catch corrupt files (ADR-035's amendment). This section is left as it was built.
 
 ---
 
@@ -1820,10 +1821,10 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
-- **PR:** —
+- **PR:** #38 (part 1)
 
 ### Description
 Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
@@ -1843,22 +1844,22 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [ ] SETUP_CLOUDFLARE.md and SETUP_SUPABASE.md are updated to match reality.
 
 ### Tests
-- **Test file(s):** `tests/deploy/test_030_deploy.sh`
-- [ ] `scripts/write-config.sh` writes a valid `public/config.js` from env vars and correctly escapes quote characters in values. It exits non-zero when either variable is missing, or when the key starts with `sb_secret_`.
-- [ ] `git grep` finds no secret key (`sb_secret_`), legacy `service_role` key, or other secret in the repo.
-- [ ] Against production:
+- **Test file(s):** `tests/deploy/test_030_deploy.sh`, `tests/manual/test_030_launch.md`
+- [x] `scripts/write-config.sh` writes a valid `public/config.js` from env vars and correctly escapes quote characters in values. It exits non-zero when either variable is missing, or when the key starts with `sb_secret_`.
+- [x] `git grep` finds no secret key (`sb_secret_`), legacy `service_role` key, or other secret in the repo.
+- [ ] Against production (written as test_030's URL mode; the Boss runs it on a preview, then on prod):
   - `/` and `/config.js` return 200
   - `/documentation/`, `/db/`, `/tests/`, `/scripts/` return 404
   - security headers are present
-- [ ] Manual smoke checklist on prod:
+- [ ] Manual smoke checklist on prod (written: `tests/manual/test_030_launch.md` Part B, after its Part A setup steps):
   - invite link → register
   - magic link and Google sign-in
   - post and like
   - each admin panel
 
 ### Tasks
-- [ ] Write tests
-- [ ] `scripts/write-config.sh` and `public/_headers`
+- [x] Write tests (test_030's local and URL modes, and `tests/manual/test_030_launch.md`)
+- [x] `scripts/write-config.sh` and `public/_headers` (as built, `_headers` is generated from `scripts/_headers.template` at build time, ADR-044)
 - [ ] Provision prod Supabase
 - [ ] Set the Worker's build command and build variables, and attach the domain. ISSUE-034 made the GitHub connection.
 - [ ] Update setup docs
@@ -1866,6 +1867,13 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 ### Notes
 - Depends on: 001–029, 032.
 - The Boss performs the dashboard and DNS steps. Claude prepares the files, checklists, and doc updates.
+- As built in part 1 (ADR-044, 2026-12-06):
+  - `scripts/write-config.sh` writes `public/config.js` **and** `public/_headers` (both gitignored) from the build variables. `_headers` comes from `scripts/_headers.template`, with the exact Supabase origin filled in, so the CSP always matches the project that build's `config.js` names. It also refuses a legacy JWT key, a URL with anything after the host, whitespace and the example placeholders, and never prints the key. An optional argument sets the output folder; the tests always use a temp folder.
+  - The CSP allows supabase-js by its exact jsDelivr URL. Upgrading supabase-js, or editing the inline theme script in `index.html`, now also means editing the template. test_030 fails and prints the new value until then (README § Upgrading the Supabase JS client).
+  - `tests/deploy/test_030_deploy.sh` local mode (123 checks, needs macOS and Chrome): write-config under dash, sh and `bash --posix`; the generated CSP against `index.html`'s hash and CDN URL; a grep of `public/` for anything the CSP would block; the landing page in headless Chrome under the CSP (via `tests/deploy/headers_server.py`, with 0 violations); and a secret scan of the working tree and all git history. URL mode (`test_030_deploy.sh https://…`) runs test_034, then checks `/config.js`, the headers and that `/_headers` is a 404. Leftover placeholder copy only warns.
+  - Not yet checked: URL mode against real Cloudflare, and signed-in pages under the CSP. For the smoke checklist: keep DevTools' console open on every signed-in page (dashboard, profile with a flag upload and replace, rules, each admin panel) and look for "Content Security Policy" errors.
+  - Decisions to confirm at launch: HSTS (none yet; suggested `max-age=31536000` once HTTPS on the domain is stable), and whether previews use dev's build variables (recommended, so a preview never writes to the production database).
+  - For ISSUE-033: with the `/api` proxy, `connect-src` and `img-src` become `'self'`. Remove `__SUPABASE_ORIGIN__` from the template, `write-config.sh`'s check that it's there, and test_030's expectation of the origin in both directives. Cloudflare doesn't apply `_headers` to responses the Worker script makes.
 - From ISSUE-006 (ADR-020): the CSP must allow the inline theme script in `index.html` by its `sha256-…` hash, not `'unsafe-inline'`. Hash the exact text between `<script>` and `</script>`, whitespace included. Consider a test that recomputes the hash and checks `_headers` contains it, so an edit to the script can't silently break the theme on prod.
 - From ISSUE-007 (ADR-021): the CSP's `connect-src` must allow the Supabase project origin (`https://<ref>.supabase.co`). A bad `config.js` on prod shows "Board Game Olympics can't start", not a blank page. The deploy test that fetches `/config.js` could also check it contains `sb_publishable_` and no `sb_secret_`.
 
@@ -1970,7 +1978,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Blocked (waiting on ISSUE-012's PR: both change how `app.js` loads the membership)
+- **Status:** Open. ISSUE-012's PR #24 has merged, so no code blocks it. Its first task, the SPEC § Design Principles amendment and ADR-026, needs the Boss's approval before any code. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** —
@@ -2166,38 +2174,43 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 ## [ISSUE-036] Flags: any pixel size (keep the 2 MB limit)
 
 - **Type:** Enhancement
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-07: the Boss ran `tests/manual/test_015_flag_upload.md` on dev; all passed, step 16 in the browser's phone mode rather than on a real phone. No migration.)
 - **Branch:** `issue/036-flag-any-pixel-size`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image)
-- **PR:** —
+- **PR:** #34
 
 ### Description
 The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag can be **any pixel size**. Only the **2 MB** file-size limit stays, along with JPEG or PNG. The 1024 × 1024 px limit turned away ordinary phone photos and large flag images, and it bought little: 2 MB already caps storage and download size, and the site always shows flags small, cropped to a circle by CSS.
 
 ### Acceptance Criteria
-- [ ] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
-- [ ] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today).
-- [ ] Still refused before anything is sent:
+- [x] SPEC § Optional Fields says a flag image is JPEG or PNG, at most 2 MB, with no pixel limit. It notes the Boss's decision and its date.
+- [x] A JPEG or PNG of any width and height up to 2 MB uploads, for example 4000 × 3000 px or 1025 × 10 px (refused today). (Automated, against a fake client; through the real Storage API in manual steps 14–16.)
+- [x] Still refused before anything is sent:
   - the wrong type;
   - contents that don't match the type;
   - more than 2,097,152 bytes;
   - a file the browser can't decode as a picture.
-- [ ] The hint and messages no longer mention 1024 × 1024.
-- [ ] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
+- [x] The hint and messages no longer mention 1024 × 1024.
+- [x] Nothing about uploading, replacing or removing changes otherwise (ADR-035's order and safety rules stay).
 
 ### Tests
 - **Test file(s):** `tests/js/test_015_flag_upload.js` (updated), `tests/manual/test_015_flag_upload.md` (updated)
-- [ ] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
-- [ ] 2,097,152 bytes still passes; one byte more still fails with the size message.
-- [ ] A file with a PNG signature that won't decode is still refused as unreadable.
-- [ ] The hint says 2 MB and doesn't mention 1024.
-- [ ] Manual: on dev, a large phone photo (under 2 MB) uploads and shows as the avatar.
+- [x] A 1025 × 10 image and a large one (e.g. 3000 × 2000) pass `checkFlagFile`.
+- [x] 2,097,152 bytes still passes; one byte more still fails with the size message.
+- [x] A file with a PNG signature that won't decode is still refused as unreadable.
+- [x] The hint says 2 MB and doesn't mention 1024.
+- [x] Added:
+  - `validateFlagDimensions`: 10 × 1025, 4000 × 3000, 8064 × 6048 and 20000 × 1 pass; a size that isn't a decoded picture's (0, negative, fractional, NaN, strings, missing) is refused as unreadable, which nothing tested before;
+  - `checkFlagFile`: real PNGs of 1024 × 1024, 1025 × 10, 10 × 1025 and 3000 × 2000, and a real 4000 × 3000 JPEG (decoded at full size), pass; each test picture is checked to be under 2 MB, so only its pixels are on trial; a real PNG and a real JPEG cut in half are refused as unreadable, the PNG with its header (and so its 600 × 400 size) still intact;
+  - the flow and the component: a 3000 × 2000 picture uploads and is sent as chosen, not shrunk; a 1025 × 10 picture is saved through the component; a refused file is now shown with a cut-short PNG; no text in `FLAG_TEXT` or `FLAG_MESSAGE` states a pixel limit ("1024" or any "width × height").
+- [x] Manual (Boss, on dev, passed 2026-12-07): on dev, a large phone photo (under 2 MB) uploads and shows as the avatar. `tests/manual/test_015_flag_upload.md`, steps 15 (on the Mac) and 16 (on a real phone). Step 16 ran in the browser's phone mode: no real phone was to hand. The Boss accepted that, and the real-phone check moves to the full acceptance test before production. A problem found then gets a new bug issue.
 
 ### Tasks
-- [ ] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
-- [ ] Update the tests first: the pixel-limit tests become "any size passes"
-- [ ] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
-- [ ] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+- [x] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
+- [x] Update the tests first: the pixel-limit tests become "any size passes"
+- [x] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
+- [x] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
+- [x] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015.
@@ -2206,6 +2219,16 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 - The bucket's own limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged, so **no migration**.
 - ISSUE-024's admin editor reuses the upload component, so it picks this up with no extra work.
 - Avatars use `object-fit: cover`, so a wide flag (most are 3:2) shows its middle in the circle, as it does today.
+- **Memory on phones, decided:** keep decoding the whole picture with `createImageBitmap`; don't read the size from the header. With no pixel limit the size no longer matters, only whether the file decodes, and a header can't tell that: a file cut short keeps its header and decodes to nothing (Chrome rejects a PNG or JPEG cut in half, and a PNG missing only its last 12-byte IEND chunk). So a header reader would come on top of the decode, not instead of it. Decoding takes width × height × 4 bytes for a moment (about 48 MB for 12 megapixels, 96 MB for 24), freed at once by `bitmap.close()`, and every page that shows the flag decodes the same file anyway. If a real phone can't cope, the fix is a new issue that shrinks pictures in the browser before upload, which would spare every viewer too. Recorded in ADR-035's amendment and in `readImageSize`'s comment. Step 16 of the manual checklist is the real-phone check.
+- As built (ADR-035, amended 2026-12-06):
+  - `documentation/SPEC.md` § Optional Fields: JPEG or PNG, at most 2 MB, no pixel limit, with the Boss's decision and its date.
+  - `public/js/flags.js`: `MAX_FLAG_SIZE_PX`, `FLAG_MESSAGE.TOO_MANY_PIXELS`, `formatPixels` and the pixel text are gone. `validateFlagDimensions` only requires a decoded size of whole pixels, at least 1 × 1. The hint is now "… JPEG or PNG, up to 2 MB." The header comment, `readImageSize`'s comment (the memory decision) and the other comments say why. Exports otherwise unchanged; nothing else imported the removed ones.
+  - `public/js/admin-users.js`: comment only. Its hint is flags.js's with the opening swapped, so it followed with no code change.
+  - `db/migrations/003_storage.sql`: comment only (it said the form checks 1024 × 1024). The SQL is unchanged, so nothing to apply. Production doesn't exist yet (ISSUE-030), so this edits no migration production has run.
+  - Docs: ADR-035 amended in place (two inline notes and a dated amendment at the end); README § Flag upload (limits, and a Memory note); SETUP_SUPABASE.md § Step 5; `tests/manual/test_015_flag_upload.md` (new pictures `wide.png`, `cut-short.png` and `phone-photo.jpg`; steps 1 and 8 changed; steps 14–16 new).
+- Results:
+  - `tests/run.sh`: PASS 730/730 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12 (the updated tests failed for the right reason first: 7 of 730, each the 1024 px cap). `tests/db/run_local.sh`: PASS 10/10 (only a comment changed in SQL; run to be sure it still applies twice).
+  - 7 deliberate breaks to `flags.js`, one at a time, all caught: a 1024 px cap brought back; a 10-megapixel cap; the decode check removed; the 1 × 1 guard removed; the size limit one byte looser; the PNG size read from its header instead of decoding; a pixel limit put back in the hint.
 
 ---
 
@@ -2251,7 +2274,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
 - **"This year's flags"** are the `flag_url`s on profiles now. Start New Year (ISSUE-028) clears `flag_url`, so after a reset the export is empty until guests upload again. Past years' files stay in the bucket, but nothing points at them. Exporting past years would be a different feature. If the Boss wants it, ISSUE-028 would need to record each year's `flag_url`s before clearing them.
 - **Fetching the files:** the bucket is public. Check on dev that Supabase Storage's public URLs allow a cross-origin `fetch()` (`Access-Control-Allow-Origin`). With ISSUE-033's same-origin proxy they'd be same-origin anyway.
-- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less.
+- **Size:** each flag is at most 2 MB (ISSUE-036 keeps that), so even 50 guests is at most about 100 MB held in memory while the ZIP is built. In practice it will be far less. Since ISSUE-036, a flag can be any size in pixels (4000 × 3000 or more) while staying under 2 MB, so this estimate still holds. A printable sheet, if the Boss picks one, would have to scale big pictures down.
 - **Open questions for the Boss when this starts** (each with a suggested default):
   - Where it lives: its own **Flags** admin panel (suggested), or a section of the Users panel (ISSUE-024, not built yet).
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
@@ -2263,10 +2286,10 @@ The admin needs to download every guest's flag for the current year in one go. T
 ## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
 
 - **Type:** Bugfix
-- **Status:** Open
+- **Status:** In Progress — PR pending
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
-- **PR:** —
+- **PR:** #37
 
 ### Description
 `tests/run.sh` promises "Exits non-zero if anything failed in any zone", with exit 1 for "failures / crash / timeout". In two cases it exits 0 instead:
@@ -2282,29 +2305,89 @@ No past result was wrong. Every run reported in this tracker shows a `PASS — n
 A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is shown as text by passing `<img src=x onerror=alert(1)>`. If that escaping ever broke, the `alert()` would block headless Chrome, so the run would hang instead of failing. ISSUE-021's tests already use a harmless payload for this reason.
 
 ### Acceptance Criteria
-- [ ] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
-- [ ] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
-- [ ] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
-- [ ] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
-- [ ] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
+- [x] When no report arrives within `TEST_TIMEOUT_S`, `run.sh` prints its "no test report" message and exits 1, under macOS's `/bin/bash` 3.2.
+- [x] When headless Chrome exits before reporting, `run.sh` prints its "exited before reporting" message and the end of Chrome's log, and exits 1.
+- [x] If the script dies for any other reason, it still exits non-zero: cleanup in the `EXIT` trap keeps the script's own failing status instead of replacing it.
+- [x] `test_020_admin_shell.js`'s escaping test uses markup that can't block the page, and still fails if the panel name is ever parsed as HTML.
+- [x] Still only `bash`, `python3` and Chrome (ADR-001). No change to a passing run's output.
 
 ### Tests
 - **Test file(s):** `tests/test_038_run_sh.sh`, next to `tests/run.sh` and `tests/test_035_test_server.sh`.
-- [ ] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
-- [ ] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
-- [ ] Neither case leaves a `tests/server.py` or Chrome process running.
-- [ ] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
+- [x] Hang: `TEST_TIMEOUT_S=1 tests/run.sh` exits 1 and prints "no test report". Run it before the fix to see it fail (today: exit 0, "bad substitution").
+- [x] Chrome dies: `CHROME_BIN` pointing at a stub script that exits at once makes `run.sh` exit 1 and print "exited before reporting".
+- [x] Neither case leaves a `tests/server.py` or Chrome process running.
+- [x] Deliberate break: with `test_020`'s new payload, removing the escaping in `admin.js` makes the test fail rather than hang.
 
 ### Tasks
-- [ ] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
-- [ ] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
-- [ ] Make the `EXIT` trap keep a failing status
-- [ ] Replace `test_020`'s `alert` payload
-- [ ] README's testing section and SPEC § Testing: name the new test
+- [x] Write `tests/test_038_run_sh.sh` and watch it fail against today's `run.sh`
+- [x] Fix the two messages, e.g. build the zone's label in a variable first, so no apostrophe sits inside `${…}`
+- [x] Make the `EXIT` trap keep a failing status
+- [x] Replace `test_020`'s `alert` payload
+- [x] README's testing section and SPEC § Testing: name the new test
 
 ### Notes
 - Depends on: nothing. It fixes the test tooling on `master`, so like ISSUE-035 it can go ahead of feature work.
 - The fix shouldn't need bash 4 features: macOS ships 3.2, and nothing here should require installing a newer bash.
 - No ADR needed: it's a bug fix to the test runner.
+- **As built (2026-12-06):**
+  - **Messages:** a `MACHINE_ZONE_LABEL` constant, and `run_suite` picks `zone_label` with an `if`. The messages use `$zone_label`, so no apostrophe sits inside `${…}`. A comment says why, so nobody folds it back into `${zone:-…}`.
+  - **Exit status:** bash 3.2 gives up on a script in two ways, and `run.sh` now catches both. On an unbound variable or a bad substitution, it exits and the `EXIT` trap sees `$?` = 0. So `finish()` records the status the script chose, and `cleanup` exits 0 only if `finish()` chose 0; any other 0 becomes 1. On bad arithmetic, bash drops the whole top-level command it was running and carries on with the next line. So the zone loop moved into `run_all_zones`, and the script's last line is `finish "$EXIT_FAILED"`, reached only if that function was abandoned. `cleanup` also reads `$?` first and turns off `set -e`, so a failing cleanup step can't replace the status.
+  - **Found while testing:** the cleanup itself could hang forever. bash 3.2 can lose a SIGTERM sent to a background command it has only just started. When `run.sh` died right after starting Chrome, Chrome never got the signal and `wait` never returned (2 runs out of 3; a scratch script with an `EXIT` trap lost 1 SIGTERM in 8). `stop_process` now polls, and sends SIGKILL after `STOP_TIMEOUT_S` (5 s). Its stderr goes to `/dev/null` as a whole: bash now notices the test server's death while polling, and printed a "Terminated: 15" job notice that `test_038`'s "no shell error" check caught. In a normal run, Chrome exits within the 0.05 s polls, so nothing is slower.
+  - **The description was slightly off:** before the fix, the "Chrome dies" case exited 1, not 0, but printed nothing. The paired apostrophes swallowed the `else` branch, message and Chrome's log included. A shell error such as `TEST_TIMEOUT_S=soon` hung in cleanup (see above) or exited 0.
+  - **How `test_038` finds only its own processes:** other agents run the suite at the same time, so it never matches on "Chrome" or "python". It starts `run.sh` with job control on, so `run.sh` leads a new process group. The server, Chrome, Chrome's helpers and the stubs all stay in that group, even after `run.sh` exits. Case 1 checks that the server and Chrome do show up in the group, so the leftover check can't pass blind. It kills leftovers one pid at a time, never `kill -- -group`. Matching on `run.sh`'s temp dir wasn't possible: macOS's `mktemp -d` ignores `TMPDIR`.
+  - `test_038` runs `run.sh` under the bash that runs the test (`$BASH`), so `/bin/bash tests/test_038_run_sh.sh` checks bash 3.2 even where a newer bash comes first on PATH. Its own `EXIT` trap uses the same `finish()` rule, so a crash of the test can't pass either.
+  - It has four cases: the hang (real Chrome, `TEST_TIMEOUT_S=1`), Chrome dies (a stub `CHROME_BIN` that prints a line and exits 1), and two shell errors (`TEST_TIMEOUT_S=soon` and `1.5`, with a stub that never reports). A non-numeric `TEST_TIMEOUT_S` is the only way to cause a shell error in `run.sh` from outside. If `run.sh` ever validates it, those two cases still pass (exit 2), but no longer reach the trap.
+  - `test_020`'s payload is now `<b data-from-address>sneaky</b>`. If the name were parsed, it would add an element and the text "sneaky", and the last two checks catch both.
+- **Test against today's `run.sh` (2026-12-06, `/bin/bash` 3.2):** FAIL, 9 of 14 checks. The hang exited 0 with "bad substitution" and none of the three messages. "Chrome dies" exited 1 with no message and none of Chrome's log. Both shell errors were still running at the test's 60 s limit, with a `tests/server.py` and a stub left behind; the test killed them.
+- **Deliberate break (not committed):** `admin.js` was changed to append the unknown panel's name with `innerHTML`. With the old `alert` payload, all three zones gave "no test report after 20s" (`run.sh` exited 1, thanks to the fix). With the new payload, the test failed in each zone ("the address's text isn't shown, as text or as markup"), `FAIL — 1 of 723`, 16 s, no hang. `admin.js` was restored straight away (`git diff` empty).
+- **After the fix (2026-12-06):** `tests/test_038_run_sh.sh` PASS 14/14: 3 runs under `/bin/bash`, 2 through its shebang, 10–20 s each. `tests/test_035_test_server.sh` PASS 2/2. `tests/run.sh` PASS 723/723 in each of the three time zones, in 5 runs under `/bin/bash` and through its shebang. A passing run's output is byte-for-byte the same as `master`'s (diffed). No server or Chrome was left running.
+- **Not done here (possible follow-ups):**
+  - `tests/js/test_008_util.js` line 122 has the same hazard: `<img src=x onerror="alert(1)">` set with `innerHTML` on an element of the live document. A broken `escapeHtml` would hang the run instead of failing that test.
+  - `run.sh` doesn't validate `TEST_TIMEOUT_S`.
+  - A SIGTERM to `run.sh` leaves its server and Chrome running. bash doesn't run the `EXIT` trap on a signal it doesn't trap. Ctrl-C reaches the whole process group, so it isn't affected.
+
+---
+
+## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
+
+- **Type:** Bugfix
+- **Status:** In Progress (PR #39 awaits merge; no dev check needed)
+- **Branch:** `issue/039-test-008-alert-payload`
+- **Spec Reference:** SPEC.md § Testing
+- **PR:** #39
+
+### Description
+`tests/js/test_008_util.js` checks `escapeHtml` with hostile text that contains `<img src=x onerror="alert(1)">`. If `escapeHtml` ever stopped escaping, setting that text with `innerHTML` would make a real image. Its load would fail, `alert(1)` would open a dialog, and the dialog blocks headless Chrome. The run would then sit until `TEST_TIMEOUT_S` and report "no test report", instead of failing at this test with a clear message. On `master`, where ISSUE-038's fix isn't merged yet, it would even exit 0. ISSUE-038 fixed the same trap in `test_020` and noted this one. The Boss approved this issue on 2026-12-06.
+
+### Acceptance Criteria
+- [x] The hostile text can't open a dialog, even if `escapeHtml` breaks.
+- [x] It keeps what the test is about: the `<`, `>`, `&`, `"` and `'` characters, and an `<img onerror>` and a `<script>`. The test still fails if `escapeHtml` stops escaping.
+- [x] No other test in `tests/js/` puts a dialog call where broken code would run it.
+
+### Tests
+- **Test file(s):** `tests/js/test_008_util.js`
+- [x] Before the fix, with the escaping removed from this one test, the run hangs (shows the bug).
+- [x] After the fix, with the same break, the test fails and the run reports it. No hang and no dialog.
+- [x] The full suite passes in all three time zones.
+
+### Tasks
+- [x] Show the hang with today's payload
+- [x] Replace the payload
+- [x] Check the other dialog strings in the tests
+
+### Notes
+- Depends on: nothing. Found by ISSUE-038's subagent.
+- No ADR needed: it's a fix to one test.
+- As built (2026-12-06):
+  - The payload is now `<img src=x onerror="this.dataset.ran='yes'">Tom & Jerry's "best" <script>void 'not run'</script>`. It has the same characters and shapes, and a handler that only marks its own image.
+  - **Before the fix:** with this one test's escaping removed (the `innerHTML` line set to `<span>${hostile}</span>`), `TEST_TIMEOUT_S=45 /bin/bash tests/run.sh` sat for 45 s, died with "bad substitution" (ISSUE-038's bug), and exited 0.
+  - **After the fix, same break:** the run finished in 16 s, exit 1, with `FAIL — 1 of 723` in each time zone, and the failing test named this one.
+  - **Without the break:** `PASS — 723/723` in America/Chicago, Pacific/Kiritimati and Etc/GMT+12.
+  - **The other dialog strings in the tests stay.** They are inputs the tests check get refused, and none can run if the code breaks:
+    - test_008's and test_022's `javascript:alert(1)` go to validators or into a request body;
+    - test_015's goes into an `<img src>`, where Chrome never runs `javascript:` URLs;
+    - test_002's is SQL.
+    - test_020's is fixed by ISSUE-038 (PR #37).
+  - **A related, smaller risk, not fixed here:** the panels' `confirm` options default to the browser's `confirm()`. A future test that forgets to pass a fake would hang the same way. Once ISSUE-038 is merged, that shows as a failed run ("no test report"), not a pass.
 
 ---

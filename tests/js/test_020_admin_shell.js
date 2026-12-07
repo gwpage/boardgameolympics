@@ -213,7 +213,12 @@ describe('admin: the page', () => {
   });
 
   it("an unknown panel says so, marks no link, and doesn't repeat what was in the address", () => {
-    const view = renderAdmin(adminContext(['<img src=x onerror=alert(1)>']));
+    // Harmless markup on purpose. A script payload (<img onerror=alert…>)
+    // would block the test page if the name were ever parsed as HTML, so the
+    // run would hang instead of this test failing (ISSUE-038). Parsed, this
+    // markup still makes an element and adds its text, which the last two
+    // checks catch.
+    const view = renderAdmin(adminContext(['<b data-from-address>sneaky</b>']));
     const panels = view.querySelectorAll('.admin-panel');
     assertEqual(panels.length, 1);
     assertEqual(panels[0].dataset.adminPanel, undefined);
@@ -221,8 +226,8 @@ describe('admin: the page', () => {
     assert(panels[0].textContent.includes(ADMIN_MESSAGE.UNKNOWN_PANEL), 'explains, and points to the links');
     assertEqual(currentPanelLinks(view), []);
     assertEqual(navLinksOf(view).length, ADMIN_PANELS.length);
-    assert(!view.textContent.includes('onerror'), "the address's text isn't shown");
-    assertEqual(view.querySelector('img'), null);
+    assert(!view.textContent.includes('sneaky'), "the address's text isn't shown, as text or as markup");
+    assertEqual(view.querySelector('[data-from-address]'), null, 'no element was made from the address');
   });
 
   it('draws only the open panel, giving it the view context and the rest of the address', () => {

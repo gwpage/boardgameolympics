@@ -1,0 +1,83 @@
+# scripts/_headers.template: the site's security headers (ISSUE-030, ADR-044).
+#
+# WHAT THIS IS
+#   Cloudflare adds the headers below to every response, if they're in a file
+#   named _headers at the top of the folder it serves (public/). Wrangler reads
+#   that file as settings at deploy time and never serves it.
+#
+#   This is the template for that file. scripts/write-config.sh, the Worker's
+#   build command, copies it to public/_headers on every deploy and puts the
+#   Supabase project's origin (https://<ref>.supabase.co, taken from the
+#   SUPABASE_URL build variable) wherever __SUPABASE_ORIGIN__ appears on a
+#   line that isn't a comment. The production project doesn't exist yet, and
+#   previews may use another one, so the origin can't be written here.
+#   public/_headers is gitignored, like config.js. Edit THIS file, never that one.
+#
+# FORMAT (Cloudflare's, checked against Wrangler's parser on 2026-12-06)
+#   - A line starting with "/" is a path; "/*" is every path.
+#   - The indented "Name: value" lines below it are that path's headers.
+#   - Lines starting with "#" are comments. Blank lines are ignored.
+#   - At most 100 rules, and at most 2,000 characters per line. Cloudflare
+#     skips a longer line WITHOUT failing the build, so a long CSP would vanish
+#     silently. write-config.sh refuses to write one instead.
+#   - A header value must stay on one line: the CSP below is one long line.
+#
+# TESTS
+#   tests/deploy/test_030_deploy.sh checks every rule below, and loads the page
+#   under this CSP in headless Chrome. Run it after any change here, to
+#   index.html's inline script, or to the Supabase CDN version.
+#
+# LOCAL DEVELOPMENT doesn't use this file: `python3 -m http.server` and
+# tests/run.sh send no security headers. Only test_030's own server does.
+
+/*
+  # CONTENT-SECURITY-POLICY: where the page may load code, styles, pictures
+  # and data from. Anything else is blocked, so a cross-site scripting bug
+  # can't load or run code from elsewhere, or send data to another server.
+  #
+  #   default-src 'self'    Anything not listed below: this site only.
+  #   script-src            This site's own files, plus exactly two others:
+  #     'sha256-…'            the inline theme script in index.html, by the hash
+  #                           of its exact text (ADR-020). ANY edit to that
+  #                           script, even whitespace, changes the hash. Then
+  #                           test_030 fails and prints the new one to put here.
+  #     https://cdn.jsdelivr.net/npm/@supabase/supabase-js@…
+  #                           the pinned Supabase client, by its exact URL, not
+  #                           all of jsDelivr, which would allow any npm package.
+  #                           index.html also checks it with SRI (ADR-006). When
+  #                           upgrading it, change the version here too
+  #                           (README § Upgrading the Supabase JS client).
+  #                         No 'unsafe-inline' and no 'unsafe-eval'.
+  #   style-src 'self'      css/styles.css only. So no style="…" attributes in
+  #                           HTML or in strings set with innerHTML, and no
+  #                           <style> elements; element.style.x = … still works.
+  #   img-src               This site, and Supabase Storage for flag pictures
+  #                           (ADR-035). A flag URL that points anywhere else
+  #                           is blocked. No blob: or data: is needed.
+  #   connect-src           This site, and the Supabase project: the database,
+  #                           sign-in, Storage uploads and the invite-user Edge
+  #                           Function all live on that one origin. ISSUE-033's
+  #                           proxy would make this (and img-src) 'self' only.
+  #   object-src 'none'     No plugins.
+  #   base-uri 'none'       No <base> element, so relative links can't be
+  #                           redirected. The page has none.
+  #   form-action 'self'    Forms may only submit to this site. The app's forms
+  #                           never submit (JavaScript handles them).
+  #   frame-ancestors 'none'  No other site may show this one in a frame
+  #                           (clickjacking).
+  # Sign-in redirects (Google, Facebook, magic links) are page navigations,
+  # which a CSP doesn't restrict, so they need nothing here.
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-JV/RjzUtVdvAs9EJW1PfcOPDnXSmGmKzNNQF72NZBzE=' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js; style-src 'self'; img-src 'self' __SUPABASE_ORIGIN__; connect-src 'self' __SUPABASE_ORIGIN__; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+
+  # Browsers must use the Content-Type the server sends, never guess one, so
+  # an uploaded file can't be run as a script.
+  X-Content-Type-Options: nosniff
+
+  # Other sites see only "https://boardgameolympics.net/", never the full
+  # address, which can hold an invite token (?invite=…). This site's own pages
+  # see the full address. It's also what modern browsers do by default.
+  Referrer-Policy: strict-origin-when-cross-origin
+
+  # The site never uses the camera, microphone or location, so no script on
+  # it may ask for them.
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
