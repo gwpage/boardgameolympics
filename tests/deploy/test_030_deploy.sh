@@ -419,6 +419,15 @@ run_write_config() {
   WC_STATUS=$?
 }
 
+# True if the run printed exactly one line, write-config's own message. Any
+# other line is the shell complaining: under dash, a bash-only feature such as
+# [[ … ]] prints "not found" and carries on, so a later check might still
+# refuse the bad value and hide it.
+# Usage: printed_only_its_message <how the message starts>
+printed_only_its_message() {
+  [[ "$WC_OUTPUT" == "write-config: $1"* && "$WC_OUTPUT" != *$'\n'* ]]
+}
+
 # A new, empty folder under the work dir. Prints its path.
 new_dir() {
   local dir
@@ -439,10 +448,10 @@ eval_config_js() {
 check_written() {
   local label="$1" out="$2" url="$3" key="$4" result expected
 
-  if [[ "$WC_STATUS" -eq 0 && -f "$out/config.js" && -f "$out/_headers" ]]; then
-    pass "$label: writes config.js and _headers"
+  if [[ "$WC_STATUS" -eq 0 && -f "$out/config.js" && -f "$out/_headers" ]] && printed_only_its_message "wrote "; then
+    pass "$label: writes config.js and _headers, and prints only its one-line summary"
   else
-    fail "$label: writes config.js and _headers" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
+    fail "$label: writes config.js and _headers, and prints only its one-line summary" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
     return
   fi
 
@@ -490,6 +499,7 @@ expect_refusal() {
   if [[ -n "$(ls -A "$out")" ]]; then problems+="wrote $(ls -A "$out" | tr '\n' ' '); "; fi
   if [[ "$WC_OUTPUT" != *"$word"* ]]; then problems+="message doesn't mention \"$word\"; "; fi
   if [[ -n "$key" && "$WC_OUTPUT" == *"$key"* ]]; then problems+="printed the key; "; fi
+  if ! printed_only_its_message ""; then problems+="printed more than its one-line message; "; fi
   if [[ -z "$problems" ]]; then
     pass "[$shell] refuses: $label"
   else
@@ -551,7 +561,7 @@ test_write_config_in() {
 
   local missing_dir="$WORK_DIR/does-not-exist-$RANDOM"
   run_write_config "$shell" SUPABASE_URL="$TEST_ORIGIN" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY" -- "$missing_dir"
-  if [[ "$WC_STATUS" -ne 0 && ! -e "$missing_dir" && "$WC_OUTPUT" == *"doesn't exist"* ]]; then
+  if [[ "$WC_STATUS" -ne 0 && ! -e "$missing_dir" && "$WC_OUTPUT" == *"doesn't exist"* ]] && printed_only_its_message ""; then
     pass "[$shell] refuses: the output folder doesn't exist"
   else
     fail "[$shell] refuses: the output folder doesn't exist" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
@@ -562,7 +572,7 @@ test_write_config_in() {
   second="$(new_dir)"
   run_write_config "$shell" SUPABASE_URL="$TEST_ORIGIN" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY" -- "$first" "$second"
   # One ls per folder: given two, ls prints their names even when both are empty.
-  if [[ "$WC_STATUS" -ne 0 && -z "$(ls -A "$first")" && -z "$(ls -A "$second")" && "$WC_OUTPUT" == *"sage"* ]]; then
+  if [[ "$WC_STATUS" -ne 0 && -z "$(ls -A "$first")" && -z "$(ls -A "$second")" && "$WC_OUTPUT" == *"sage"* ]] && printed_only_its_message ""; then
     pass "[$shell] refuses: more than one argument, with its usage"
   else
     fail "[$shell] refuses: more than one argument, with its usage" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
