@@ -1651,7 +1651,7 @@ The admin can delete any message, from the board or from the admin panel.
 ## [ISSUE-027] Admin — bulk emails (RSVP follow-up, event reminder)
 
 - **Type:** Feature
-- **Status:** In Progress — dev acceptance pending: the Boss runs `tests/manual/test_027_bulk_email.md` on dev (no migration, no SQL test)
+- **Status:** Complete (dev acceptance passed 2026-12-07: the Boss ran `tests/manual/test_027_bulk_email.md` on dev, on the branch with master merged in; all passed. No migration, no SQL test.)
 - **Branch:** `issue/027-admin-bulk-email`
 - **Spec Reference:** SPEC.md § Email Actions
 - **PR:** #35
@@ -1673,13 +1673,13 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 - [x] Templates fill in the event date and site URL.
 - [x] Send is disabled with zero recipients and requires confirmation.
 - [x] Added (JS): the follow-up is exactly `selectNonResponders()`; the reminder is sorted by name as people sort names (ties by id); `is_active` must be exactly `true`; not-coming guests get neither; the input is left alone; an unknown kind throws. Templates: the date with its weekday, the site address as given (local or live), the year in each subject, the date in the reminder's subject, the location (by default the landing page's, still marked); a missing date leaves a marked gap naming the Theme panel, never "null"; "[Placeholder: …]" present exactly while `placeholder: true`; plain text with `\n`. `loadEmailData` reads the Theme panel's columns for this year and `admin_list_users()` with `GUEST_COLUMNS`, gives a null date when there's no row, and rejects with the error as it came. The panel: loading; the intro; regions named by their headings; the count and list (the Invitations panel's wording and "hasn't sent the form" mark); prefilled, labelled, editable fields; the button names the count; the question names the email and count and mentions BCC; Cancel opens nothing; OK opens a `mailto:` with exactly the recipients in BCC and the subject and message as shown, trimmed and as edited; the link again and copy and paste afterwards; copy mode for a long list (no link opened, three read-only labelled fields, Copy uses the clipboard, Ctrl+C selection where it refuses); `buildBulkEmail`'s `RangeError` shown, with nothing asked or opened; blank subject or message pointed out by field, with focus; the placeholder warning, which follows typing and is repeated in the question; editing clears the result; a browser that refuses to open the link; the no-date notice with a link to the Theme panel; database text shown as text; a failed load with Try again; late answers after leaving ignored; this page's address without `baseUrl`; in `admin.js` instead of the placeholder; on a 360 px phone with the real stylesheet nothing overflows, every button is 44 px, the fields fill the form and Send keeps its own width, and the message box is tall enough to read.
-- [ ] Manual (Boss, on dev): `tests/manual/test_027_bulk_email.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-07): `tests/manual/test_027_bulk_email.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] Recipient selection and templates
 - [x] Emails panel UI
-- [ ] Run `tests/manual/test_027_bulk_email.md` on dev (Boss)
+- [x] Run `tests/manual/test_027_bulk_email.md` on dev (Boss)
 
 ### Notes
 - Depends on: 020, 022.
