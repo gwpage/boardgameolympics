@@ -2282,10 +2282,10 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
 
 - **Type:** Bugfix
-- **Status:** In Progress
+- **Status:** In Progress (PR #39 awaits merge; no dev check needed)
 - **Branch:** `issue/039-test-008-alert-payload`
 - **Spec Reference:** SPEC.md § Testing
-- **PR:** —
+- **PR:** #39
 
 ### Description
 `tests/js/test_008_util.js` checks `escapeHtml` with hostile text that contains `<img src=x onerror="alert(1)">`. If `escapeHtml` ever stopped escaping, setting that text with `innerHTML` would make a real image. Its load would fail, `alert(1)` would open a dialog, and the dialog blocks headless Chrome. The run would then sit until `TEST_TIMEOUT_S` and report "no test report", instead of failing at this test with a clear message. On `master`, where ISSUE-038's fix isn't merged yet, it would even exit 0. ISSUE-038 fixed the same trap in `test_020` and noted this one. The Boss approved this issue on 2026-12-06.
