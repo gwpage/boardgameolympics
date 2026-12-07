@@ -12,7 +12,9 @@
 #     of a quoted string, so a hang died with "bad substitution" and exited 0,
 #     and the "Chrome exited" message never printed at all.
 #   - When bash 3.2 stops a script part-way for a shell error, the EXIT trap
-#     sees status 0, and the script exits 0 once the trap is done.
+#     sees status 0, so the script exited 0 once the trap was done, if the
+#     trap finished at all: stopping a Chrome started a moment earlier could
+#     hang it for good.
 #
 # What it checks. Each case runs tests/run.sh once, under the same bash as this
 # script, so `/bin/bash tests/test_038_run_sh.sh` tests macOS's bash 3.2 even
@@ -51,7 +53,8 @@
 #   CHROME_BIN="/path/to/chrome" tests/test_038_run_sh.sh
 #
 # Needs bash, python3 and Google Chrome, like run.sh (ADR-001). Everything
-# stays on 127.0.0.1. Takes about 15 seconds.
+# stays on 127.0.0.1. Takes 10 to 20 seconds: run.sh sometimes needs 5 s to
+# force a just-started stub to stop in cases 3 and 4 (see its stop_process).
 # Exit codes: 0 = all passed, 1 = failures, 2 = setup problem.
 
 set -uo pipefail
