@@ -392,7 +392,8 @@ h1[tabindex="-1"]:focus {
 
 /*
  * A single centred card: the landing placeholder, registration, "not on the
- * guest list" and "can't reach" views. Same shape as .setup-error.
+ * guest list", "can't reach" and "something on this device is blocking"
+ * (ISSUE-033) views. Same shape as .setup-error.
  */
 .app-message {
   box-sizing: border-box;

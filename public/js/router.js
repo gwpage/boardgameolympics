@@ -16,8 +16,9 @@
  *     a failed one, for the login screen to explain (ISSUE-011).
  *   - resolveView(route, account) picks the view: the landing page when
  *     logged out, registration or "not invited" when signed in without a
- *     membership, otherwise the page asked for. It also says when the address
- *     bar should be corrected to #/.
+ *     membership, "something is blocking" when the sign-in token never
+ *     reached the database (ISSUE-033), otherwise the page asked for. It also
+ *     says when the address bar should be corrected to #/.
  *   - navLinks(route, account) lists the header links, with the current one marked.
  *
  * WHY HASH ROUTES (ADR-023)
@@ -50,6 +51,7 @@ export const VIEW = Object.freeze({
   REGISTRATION: 'registration',
   NOT_INVITED: 'not_invited',
   UNAVAILABLE: 'unavailable',
+  TOKEN_BLOCKED: 'token_blocked',
   HOME: PAGE.HOME,
   RULES: PAGE.RULES,
   PROFILE: PAGE.PROFILE,
@@ -63,11 +65,15 @@ export const VIEW = Object.freeze({
  *   NEEDS_REGISTRATION  invited and signed in, but hasn't filled in the form yet (ISSUE-012).
  *   NOT_INVITED         signed in, but no invitation and no profile.
  *   DEACTIVATED         signed in, but the admin removed them.
+ *   TOKEN_BLOCKED       signed in, but the sign-in token never reached the
+ *                       database: something on the device, probably an ad
+ *                       blocker, stripped it (ISSUE-033, ADR-026).
  *   MEMBER              an active member: the dashboard and member pages.
  */
 export const ACCOUNT = Object.freeze({
   SIGNED_OUT: 'signed_out',
   UNAVAILABLE: 'unavailable',
+  TOKEN_BLOCKED: 'token_blocked',
   NEEDS_REGISTRATION: 'needs_registration',
   NOT_INVITED: 'not_invited',
   DEACTIVATED: 'deactivated',
@@ -116,6 +122,7 @@ const UNKNOWN_ROUTE = Object.freeze({ page: PAGE.HOME, subpath: Object.freeze([]
 const VIEW_FOR_ACCOUNT_STATE = Object.freeze({
   [ACCOUNT.SIGNED_OUT]: VIEW.LANDING,
   [ACCOUNT.UNAVAILABLE]: VIEW.UNAVAILABLE,
+  [ACCOUNT.TOKEN_BLOCKED]: VIEW.TOKEN_BLOCKED,
   [ACCOUNT.NEEDS_REGISTRATION]: VIEW.REGISTRATION,
   [ACCOUNT.NOT_INVITED]: VIEW.NOT_INVITED,
   [ACCOUNT.DEACTIVATED]: VIEW.NOT_INVITED,
