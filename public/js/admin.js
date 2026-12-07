@@ -27,8 +27,8 @@
  *   app.js and router.js own it.
  *
  * TAKING OVER A PANEL (ISSUE-021 to ISSUE-028)
- *   Write the panel's render function and put it in ADMIN_PANELS, in place of
- *   that panel's placeholderPanel(…). It gets app.js's view context ({ doc,
+ *   Write the panel's render function, in admin-<panel>.js (ADR-041), and
+ *   put it in its ADMIN_PANELS entry. It gets app.js's view context ({ doc,
  *   client, account, route, retry, onLeave, logOut }) plus `subpath`: what
  *   follows the panel's key in the address, so #/admin/users/42 gives
  *   ['42']. It returns one element: the panel's content. The shell supplies
@@ -60,6 +60,7 @@ import { renderEmailsPanel } from './admin-emails.js';
 import { renderInvitationsPanel } from './admin-invitations.js';
 import { renderModerationPanel } from './admin-messages.js';
 import { renderUsersPanel } from './admin-users.js';
+import { renderNewYearPanel } from './admin-new-year.js';
 
 /** The admin page's address; a panel's is this plus "/<key>". Matches router.js's ROUTES. */
 const ADMIN_HASH = '#/admin';
@@ -76,14 +77,6 @@ export const ADMIN_MESSAGE = Object.freeze({
   UNKNOWN_PANEL: "That admin section doesn't exist. Choose one from the list above.",
   PANEL_FAILED: "Something went wrong and this section couldn't be shown. Reload the page to try again; if it keeps happening, the browser console says what failed.",
 });
-
-/**
- * A panel's content until its issue lands: "[Placeholder: …, built in
- * ISSUE-…]", like app.js's placeholder views.
- */
-function placeholderPanel(what, issue) {
-  return ({ doc }) => create(doc, 'p', { class: 'placeholder' }, `[Placeholder: ${what}, built in ${issue}]`);
-}
 
 /**
  * The panels, in the order their links appear. The first is the one #/admin
@@ -123,7 +116,7 @@ export const ADMIN_PANELS = Object.freeze(
     {
       key: 'new-year',
       label: 'New Year',
-      render: placeholderPanel('archiving this year and starting the next', 'ISSUE-028'),
+      render: renderNewYearPanel,
     },
   ].map((panel) => Object.freeze(panel))
 );
