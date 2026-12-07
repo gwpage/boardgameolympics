@@ -7,6 +7,7 @@ The automated tests (`tests/js/test_011_auth.js`) check everything up to the mom
 1. Dev's **Authentication → URL Configuration** matches SETUP_SUPABASE.md § Configure Redirect URLs: Site URL `http://localhost:8000/public/`, Redirect URLs `http://localhost:8000/**` and `http://127.0.0.1:8000/**`.
 2. `public/config.js` points at dev. From the repo root: `python3 -m http.server 8000`.
 3. Use a private (incognito) window, so no old session gets in the way. Keep DevTools open: **Application → Cookies → http://localhost:8000**, and the **Console**.
+   - If your computer runs an ad blocker that filters every app's traffic (AdGuard's apps), allowlist `*.supabase.co` in it first. Dev talks to Supabase directly, and such a blocker can strip the sign-in token, so every step after signing in would show "Something on this device is blocking Board Game Olympics" (ISSUE-033).
 4. An invite token to test with. For sign-in itself, any 64 lowercase hex characters will do. (A real invitation's token is only needed to join: [`test_012_registration.md`](./test_012_registration.md).)
    ```
    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
