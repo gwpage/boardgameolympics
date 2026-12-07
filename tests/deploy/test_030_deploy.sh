@@ -561,7 +561,8 @@ test_write_config_in() {
   first="$(new_dir)"
   second="$(new_dir)"
   run_write_config "$shell" SUPABASE_URL="$TEST_ORIGIN" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY" -- "$first" "$second"
-  if [[ "$WC_STATUS" -ne 0 && -z "$(ls -A "$first" "$second")" && "$WC_OUTPUT" == *"sage"* ]]; then
+  # One ls per folder: given two, ls prints their names even when both are empty.
+  if [[ "$WC_STATUS" -ne 0 && -z "$(ls -A "$first")" && -z "$(ls -A "$second")" && "$WC_OUTPUT" == *"sage"* ]]; then
     pass "[$shell] refuses: more than one argument, with its usage"
   else
     fail "[$shell] refuses: more than one argument, with its usage" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
