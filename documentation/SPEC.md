@@ -166,7 +166,7 @@ The admin can download every guest's flag for the current year in one go. It has
 - Each file is named `<Country> - <Name>.<ext>`, e.g. `Genovia - Casey Jones.png`, so the admin can tell whose it is.
   - A guest can have a flag and no country yet, because both are optional and set separately (§ Profile Rules). Their file is `No country - <Name>.<ext>`.
   - The extension is the file's real type, read from its first bytes: `.jpg` for JPEG, `.png` for PNG.
-  - Names are made safe for Windows and macOS. `/ \ : * ? " < > |` and control characters become `_`, leading and trailing dots and spaces are dropped, and the country and the name are each cut to 50 characters.
+  - Names are made safe for Windows and macOS. `/ \ : * ? " < > |` and control characters become `_`, leading and trailing dots and spaces are dropped, and the country and the name are each cut to 50 characters. If a name in Chinese, Japanese or emoji would still be too long for macOS (255 bytes), the longer of the two is cut further, so Finder can still extract the file.
   - Accented and other non-English letters are kept. The ZIP marks its file names as UTF-8.
   - Names that differ only in upper and lower case count as the same name, as they do on Windows and macOS. The second file with a name gets " (2)", the third " (3)", and so on: `Genovia - Casey Jones (2).png`.
 - When the panel opens, it lists the active guests who have no flag, with their RSVP, so the admin knows who to chase. The ZIP holds the same list in `missing-flags.txt` (if no one is missing, it says so).

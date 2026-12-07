@@ -59,9 +59,10 @@
  *   in how an accent is encoded) count as the same, as on Windows and
  *   macOS: the second gets " (2)", the third " (3)". Windows' reserved
  *   names (CON, NUL…) can't occur: every name has " - " in it.
- *   Beyond SPEC: if a name would still be too long for macOS (255 bytes in
- *   UTF-8, reachable only with long names in Chinese, Japanese or emoji),
- *   the longer part is cut further. Listed for the Boss in ISSUE-037.
+ *   If a name would still be too long for macOS (255 bytes in UTF-8,
+ *   reachable only with long names in Chinese, Japanese or emoji), the
+ *   longer part is cut further. The Boss chose this, and SPEC says so
+ *   (2026-12-07).
  *
  * MISSING-FLAGS.TXT (buildMissingFlagsText)
  *   The ZIP's last file: who has no flag (with country and RSVP), then whose
@@ -343,7 +344,7 @@ export function flagFileName({ country, name } = {}, extension) {
   let countryPart = hasText(country) ? safeFileNamePart(country) : NO_COUNTRY_PART;
   let namePart = safeFileNamePart(name);
   const suffix = `.${extension}`;
-  // Beyond SPEC (see FILE NAMES): only long names in 3- and 4-byte letters get here.
+  // macOS's 255-byte limit (see FILE NAMES): only long names in 3- and 4-byte letters get here.
   const budget = MAX_FILE_NAME_BYTES - DUPLICATE_NUMBER_ROOM - utf8Length(suffix);
   while (utf8Length(`${countryPart}${NAME_SEPARATOR}${namePart}`) > budget) {
     if (utf8Length(countryPart) >= utf8Length(namePart)) {

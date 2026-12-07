@@ -2322,9 +2322,9 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Tests written first: `test_037` failed to load (no `zip.js` or `admin-flags.js`) and `test_020` failed on the missing Flags link, in all three zones.
   - `tests/run.sh`: PASS 893/893 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12 (60 new tests in `test_037`). `tests/db/run_local.sh`: PASS 11/11 (no SQL changed). `tests/deploy/test_030_deploy.sh` (local mode): PASS 123/123, including section 3, which greps `public/` for anything the CSP would block.
   - 19 deliberate breaks, one at a time, all caught: in `zip.js`, the CRC polynomial one bit off, no UTF-8 flag, "made by" Unix, the directory pointing at offset 0, seconds not halved, the end record one entry short; in `admin-flags.js`, case-sensitive duplicates, fetching the stored `flag_url`, removed guests included, the own-storage check skipped, a ZIP saved with no flags, leaving without aborting, no byte order mark, parts cut to 60, progress lagging by one, credentials sent, the extension taken from the path, no 255-byte guard, and control characters kept.
-- **Open questions for the Boss** (each built the conservative way; say if you want it changed):
-  - **Names too long for macOS (beyond SPEC).** SPEC cuts each part to 50 characters. In Chinese, Japanese or emoji that can still pass macOS's limit of 255 bytes per file name, and Finder couldn't extract that file. So the longer part is cut further, only in that case. Keep it, or follow SPEC to the letter?
-  - **The list is as it was when the panel opened.** A flag uploaded meanwhile isn't included until the panel is opened again. Reloading the list on every press is possible, if you'd rather.
+- **The Boss's answers (2026-12-07):**
+  - **Names too long for macOS:** keep the extra cut. SPEC § Flag Export now says so.
+  - **The guest list:** keep it as built. The list is loaded when the panel opens, so the count and the missing list on screen match what gets downloaded. Reopening the panel picks up new flags.
 
 ---
 
