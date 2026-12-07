@@ -32,9 +32,8 @@
 --       column defaults.
 --   The one other thing a new year needs is a fresh start for every
 --   profile: no country, no flag, and RSVP back to "no response" (SPEC).
---   That's an UPDATE of every profile, which no API role may make (the
---   admin may edit name, country, flag and RSVP one person at a time, and
---   nobody may write event_settings and users in one request).
+--   The admin's grants (002_rls.sql) would allow the row and the profile
+--   update as two separate requests, but two requests can half-fail.
 --
 -- WHY THIS IS ONE FUNCTION
 --   The two steps must happen together or not at all (ISSUE-003's note). A
