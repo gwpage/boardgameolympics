@@ -3,11 +3,12 @@
  * Panel). This file is the shell; ISSUE-021 to ISSUE-028 fill in the panels.
  *
  * WHAT IT SHOWS
- *   The heading "Admin", a row of links to the six panels, and the one panel
+ *   The heading "Admin", a row of links to the seven panels, and the one panel
  *   the address names, as a card headed with the panel's name:
  *     #/admin/invitations  invite links, email invitations, the list, and
  *                          non-responders (ISSUE-021, ISSUE-023)
  *     #/admin/users        list, edit, register on someone's behalf, remove (ISSUE-024)
+ *     #/admin/flags        download every guest's flag as one ZIP file (ISSUE-037)
  *     #/admin/theme        event date, theme title and description (ISSUE-025)
  *     #/admin/emails       RSVP follow-up and event reminder (ISSUE-027)
  *     #/admin/messages     delete any message (ISSUE-026)
@@ -56,6 +57,7 @@
 import { createElement as create } from './util.js';
 import { VIEW } from './router.js';
 import { renderThemePanel } from './admin-theme.js';
+import { renderFlagsPanel } from './admin-flags.js';
 import { renderEmailsPanel } from './admin-emails.js';
 import { renderInvitationsPanel } from './admin-invitations.js';
 import { renderModerationPanel } from './admin-messages.js';
@@ -103,6 +105,12 @@ export const ADMIN_PANELS = Object.freeze(
       key: 'users',
       label: 'Users',
       render: renderUsersPanel,
+    },
+    {
+      key: 'flags',
+      label: 'Flags',
+      // admin-flags.js (ISSUE-037): every guest's flag in one ZIP file.
+      render: renderFlagsPanel,
     },
     {
       key: 'theme',
