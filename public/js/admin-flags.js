@@ -10,7 +10,7 @@
  *
  * WHAT IT SHOWS
  *   When it opens: a line naming the year and saying to download before
- *   Start New Year, how many guests have a flag, the **Download all flags**
+ *   Start New Year, how many guests have a flag, the Download all flags
  *   button, and the active guests who have no flag yet, with their RSVP,
  *   each linked to their page on the Users panel (where the admin can add
  *   one for them). Pressing the button fetches each flag, showing "12 of 30"
@@ -195,7 +195,8 @@ export const FLAGS_TEXT = Object.freeze({
   DOWNLOAD: 'Download all flags',
   NOTHING_TO_DOWNLOAD: 'No flags to download',
   DOWNLOADING: 'Downloading…',
-  PROGRESS: (done, total) => `Downloading flags: ${done} of ${total}`,
+  // Reads right while it works and once it's done, when it stays on the page.
+  PROGRESS: (done, total) => `Flags downloaded: ${done} of ${total}`,
   SAVED: (fileName, count) => `Saved ${fileName}, with ${count} ${plural(count, 'flag', 'flags')}.`,
   SAVE_AGAIN: 'Save it again',
   SAVE_AGAIN_HINT: "If your browser didn't save it, or you want another copy.",
