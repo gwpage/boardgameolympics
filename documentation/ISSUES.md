@@ -2291,23 +2291,34 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 `tests/js/test_008_util.js` checks `escapeHtml` with hostile text that contains `<img src=x onerror="alert(1)">`. If `escapeHtml` ever stopped escaping, setting that text with `innerHTML` would make a real image. Its load would fail, `alert(1)` would open a dialog, and the dialog blocks headless Chrome. The run would then sit until `TEST_TIMEOUT_S` and report "no test report", instead of failing at this test with a clear message. On `master`, where ISSUE-038's fix isn't merged yet, it would even exit 0. ISSUE-038 fixed the same trap in `test_020` and noted this one. The Boss approved this issue on 2026-12-06.
 
 ### Acceptance Criteria
-- [ ] The hostile text can't open a dialog, even if `escapeHtml` breaks.
-- [ ] It keeps what the test is about: the `<`, `>`, `&`, `"` and `'` characters, and an `<img onerror>` and a `<script>`. The test still fails if `escapeHtml` stops escaping.
-- [ ] No other test in `tests/js/` puts a dialog call where broken code would run it.
+- [x] The hostile text can't open a dialog, even if `escapeHtml` breaks.
+- [x] It keeps what the test is about: the `<`, `>`, `&`, `"` and `'` characters, and an `<img onerror>` and a `<script>`. The test still fails if `escapeHtml` stops escaping.
+- [x] No other test in `tests/js/` puts a dialog call where broken code would run it.
 
 ### Tests
 - **Test file(s):** `tests/js/test_008_util.js`
-- [ ] Before the fix, with the escaping removed from this one test, the run hangs (shows the bug).
-- [ ] After the fix, with the same break, the test fails and the run reports it. No hang and no dialog.
-- [ ] The full suite passes in all three time zones.
+- [x] Before the fix, with the escaping removed from this one test, the run hangs (shows the bug).
+- [x] After the fix, with the same break, the test fails and the run reports it. No hang and no dialog.
+- [x] The full suite passes in all three time zones.
 
 ### Tasks
-- [ ] Show the hang with today's payload
-- [ ] Replace the payload
-- [ ] Check the other dialog strings in the tests
+- [x] Show the hang with today's payload
+- [x] Replace the payload
+- [x] Check the other dialog strings in the tests
 
 ### Notes
 - Depends on: nothing. Found by ISSUE-038's subagent.
 - No ADR needed: it's a fix to one test.
+- As built (2026-12-06):
+  - The payload is now `<img src=x onerror="this.dataset.ran='yes'">Tom & Jerry's "best" <script>void 'not run'</script>`. It has the same characters and shapes, and a handler that only marks its own image.
+  - **Before the fix:** with this one test's escaping removed (the `innerHTML` line set to `<span>${hostile}</span>`), `TEST_TIMEOUT_S=45 /bin/bash tests/run.sh` sat for 45 s, died with "bad substitution" (ISSUE-038's bug), and exited 0.
+  - **After the fix, same break:** the run finished in 16 s, exit 1, with `FAIL — 1 of 723` in each time zone, and the failing test named this one.
+  - **Without the break:** `PASS — 723/723` in America/Chicago, Pacific/Kiritimati and Etc/GMT+12.
+  - **The other dialog strings in the tests stay.** They are inputs the tests check get refused, and none can run if the code breaks:
+    - test_008's and test_022's `javascript:alert(1)` go to validators or into a request body;
+    - test_015's goes into an `<img src>`, where Chrome never runs `javascript:` URLs;
+    - test_002's is SQL.
+    - test_020's is fixed by ISSUE-038 (PR #37).
+  - **A related, smaller risk, not fixed here:** the panels' `confirm` options default to the browser's `confirm()`. A future test that forgets to pass a fake would hang the same way. Once ISSUE-038 is merged, that shows as a failed run ("no test report"), not a pass.
 
 ---
