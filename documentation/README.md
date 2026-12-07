@@ -1,6 +1,6 @@
 # Board Game Olympics — Developer Guide
 
-An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS hosted on Cloudflare (Workers static assets), with Supabase for the database, auth, storage and email.
+An invitation-only event site for an annual board game gathering: registration, country claims, and a message board. Static HTML/CSS/vanilla JS hosted on Cloudflare (Workers static assets, plus one small script that forwards `/api/*` to Supabase), with Supabase for the database, auth, storage and email.
 
 This project sits untouched for up to a year at a time. Start here, then read:
 
@@ -37,12 +37,14 @@ db/              SQL: migrations/ (the schema, applied in order) and seed/ (the 
 tests/           Test harness, test page, and tests: js/, db/, deploy/, and manual/ (checklists for what only a person can check).
 scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); write-config.sh, Cloudflare's build command,
                  and _headers.template, the security headers it writes (ISSUE-030, ADR-044).
+worker/          api-proxy.js, the Worker script that forwards /api/* to Supabase on Cloudflare (ISSUE-033, ADR-026). Never served.
 .github/         workflows/keepalive.yml pings Supabase every 3 days (ADR-004).
 documentation/   You are here.
-wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
+wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files; run worker/api-proxy.js for /api/*
+                 (ADR-030, ADR-026).
 ```
 
-Site code uses **relative paths only** (no leading `/`), so the site works at `/` in production and at `/public/` locally. A test enforces this.
+Site code uses **relative paths only** (no leading `/`), so the site works at `/` in production and at `/public/` locally. A test enforces this. The one exception is production's generated `config.js`, whose `SUPABASE_URL` is `/api` (ADR-026).
 
 ---
 
@@ -60,6 +62,8 @@ Site code uses **relative paths only** (no leading `/`), so the site works at `/
    ```
 
 3. Open the site at **http://localhost:8000/public/**.
+
+Locally the site talks to the dev project directly, at `https://<ref>.supabase.co`: `python3 -m http.server` can't run the `/api` proxy, which only runs on Cloudflare. **If your computer runs an ad blocker that filters every app's traffic** (AdGuard's Mac, Windows or Android apps), allowlist `*.supabase.co` in it, or switch off its **Block third-party Authorization header** option. Otherwise signing in works but every page after it says "Something on this device is blocking Board Game Olympics" (see [App shell and routing](#app-shell-and-routing)).
 
 Logged out, it shows the landing page, with the event date from the dev database. Text in square brackets is a placeholder: copy still to come, or a part a later issue builds. If it shows **"Board Game Olympics can't start"** instead, `config.js` is missing or wrong; the box says what to fix (see [Supabase client and sessions](#supabase-client-and-sessions)). Signing in on dev needs dev's redirect URLs set up once (see [Signing in](#signing-in)). Signing in with an address that has a profile on dev (the seeded admin's, say) links it and shows the dashboard; any other address needs an invitation (see [Joining](#joining-invitations-and-registration)).
 
@@ -167,8 +171,9 @@ The stub only imitates Supabase, so the Supabase run is what counts. If the two 
 
 - `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
 - `tests/deploy/test_034_workers_site.sh <site URL>` checks that a deployed site serves the page and not the repo-only files. `--self-test` checks the script itself, offline.
-- `tests/deploy/test_030_deploy.sh` checks the deploy (ISSUE-030, ADR-044). Run it with no arguments after changing `scripts/write-config.sh`, `scripts/_headers.template`, `index.html`'s inline script or the Supabase CDN version, or anything in `public/` that a Content-Security-Policy could block. It takes about 15 seconds and:
-  - runs `write-config.sh` under dash, sh and `bash --posix` with good and bad settings, always into a temporary folder, so your `public/config.js` is never touched;
+- `tests/deploy/test_033_api_proxy.sh <site URL>` checks a deployed site's `/api` proxy (ISSUE-033): each Supabase path gets through, OAuth's redirect comes back untouched, anything else gets the proxy's 404, and no response sets a cookie. It talks to the Supabase project behind the site, reading only what any visitor's browser reads. `--self-test` checks the script itself, offline.
+- `tests/deploy/test_030_deploy.sh` checks the deploy (ISSUE-030, ADR-044). Run it with no arguments after changing `scripts/write-config.sh`, `scripts/_headers.template`, `wrangler.jsonc`'s `vars`, `index.html`'s inline script or the Supabase CDN version, or anything in `public/` that a Content-Security-Policy could block. It takes about 15 seconds and:
+  - runs `write-config.sh` under dash, sh and `bash --posix` with good and bad settings, from a copy of `scripts/` beside a copy of `wrangler.jsonc`, always into a temporary folder, so your `public/config.js` is never touched;
   - checks the CSP it writes against `index.html`;
   - loads the page in headless Chrome under that CSP, served by `tests/deploy/headers_server.py`, and fails on any CSP violation;
   - scans the files and the whole git history for secret keys and other credentials;
@@ -212,7 +217,8 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 `public/js/supabase.js` creates the app's one Supabase client (ADR-021). Get it with `getSupabase()`; never call `supabase.createClient()` anywhere else.
 
-- **Where the session lives:** in cookies, not localStorage, so it survives browser restarts. They're named `sb-<project-ref>-auth-token`, or `…-auth-token.0`, `.1`, … when the session is too big for one cookie. To inspect them or sign out by hand, open DevTools → Application → Cookies.
+- **Where requests go:** `config.js`'s `SUPABASE_URL`. On dev it's the project's own `https://<ref>.supabase.co`. In production it's `/api`, which `supabase.js` turns into the site's own `https://<host>/api`, and the Worker script `worker/api-proxy.js` forwards those requests to Supabase (ADR-026). `configuredSupabaseUrl()` says which, for code that needs to know.
+- **Where the session lives:** in cookies, not localStorage, so it survives browser restarts. They're named after the first part of the client URL's host: `sb-<project-ref>-auth-token` on dev, `sb-boardgameolympics-auth-token` on the live site. A session too big for one cookie is split into `…-auth-token.0`, `.1`, …. To inspect them or sign out by hand, open DevTools → Application → Cookies.
 - **How long it lasts:** the cookies are set for a year, and every visit renews them. Safari cuts cookies set from JavaScript to 7 days, so a Safari user who stays away longer than that signs in again.
 - **If cookies are blocked:** signing in still works, but only until the page is closed or reloaded. The console shows a "Session storage" warning.
 - **Auth flow:** implicit, not PKCE, so a magic link works even when opened in a different browser or a mail app's built-in browser.
@@ -225,7 +231,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 | `placeholder` | `config.js` was copied but not filled in. Use the values from the dashboard's **Connect** button. |
 | `SECRET key` | A `sb_secret_…` key is in `config.js`. Replace it with the publishable key, and if it was ever deployed, revoke it in the dashboard (Project Settings → API Keys). |
 | `legacy anon or service_role key` / `not a publishable key` | Use the `sb_publishable_…` key (ADR-014). |
-| `https://` | `SUPABASE_URL` must be the `https://…supabase.co` project URL. |
+| `https://` | `SUPABASE_URL` must be the `https://…supabase.co` project URL, or exactly `/api` on Cloudflare (write-config.sh writes that). |
 | `cdn.jsdelivr.net` | The Supabase library didn't load: offline, blocked by a content blocker, or `index.html`'s version and integrity hash don't match (see below). |
 
 ---
@@ -243,11 +249,12 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 
 - **"Loading…"** shows until supabase-js has loaded the saved session, so a member never sees the landing page flash up.
 - **"Can't reach Board Game Olympics"** means Supabase couldn't be asked who's signed in. Try again reloads; the console says what failed.
+- **"Something on this device is blocking Board Game Olympics"** (ISSUE-033, ADR-026) means the visitor is signed in, but the membership check reached the database without the sign-in token: PostgREST answered HTTP 401 with code `42501`. Something on the device removed the `Authorization` header, almost always an ad blocker such as AdGuard with **Block third-party Authorization header** on. The message names the address to allow (the site's own in production, `<ref>.supabase.co` on dev) and offers Try again. The `/api` proxy keeps this from happening on the live site, so it's mostly seen on dev. A 403 or a network failure still shows "Can't reach…". [`tests/manual/test_033_ad_blocker.md`](../tests/manual/test_033_ad_blocker.md) checks both with a real AdGuard.
 - **Sign-in returns** (`#access_token=…`, `#error=…`) are never routes. supabase-js reads them first; the app then removes whatever is left from the address bar. A failed sign-in logs `Sign-in: …` in the console, and the landing page explains it once (see [Signing in](#signing-in)).
 - **Log out** signs out of this browser only, not the person's other devices.
 - **Hiding a page is not security.** Row Level Security decides what anyone can read or change (ADR-017).
 
-**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave, logOut }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. `logOut()` does what the header's Log out button does. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
+**Filling in a page.** Each view in `app.js`'s `VIEWS` table starts as a placeholder naming the issue that builds it. Replace its `render` with your module's function. It gets `{ doc, client, account, route, retry, onLeave, logOut, apiHost }`, plus `{ callbackError, inviteToken, baseUrl }` for signing in, and returns one element with a `data-view` attribute. `logOut()` does what the header's Log out button does. Pass `onLeave` a callback to stop anything that would outlive the page, such as an infinite scroll. Build elements with `createElement` from `util.js`, which adds strings as text, never HTML. `account.profile` holds the member's `id`, `name` and `role`. Member pages appear inside the shared layout, beside the sidebar (whose placeholder is in `showInMemberLayout()`).
 
 **Filling in an admin panel.** `public/js/admin.js` (ISSUE-020, ADR-034) draws `#/admin`: links to six panels, then the open one. The panels are Invitations, Users, Theme, Emails, Messages and New Year, at `#/admin/invitations`, `/users`, `/theme`, `/emails`, `/messages` and `/new-year`; `#/admin` alone opens Invitations. Each panel is an entry in `ADMIN_PANELS` whose `render` starts as a placeholder naming its issue (021 to 028). To take one over, put the panel in its own `public/js/admin-<panel>.js` that exports a `render…Panel()` function, import it in `admin.js`, and make it that entry's `render` (SPEC § Project Structure, ADR-041). Code the rest of the site also uses, such as the flag picker in `flags.js`, stays in its feature's file.
 - It gets the view context above, plus `subpath`: what follows the panel's key, so `#/admin/users/42` gives `['42']`.
@@ -351,7 +358,7 @@ The whole round trip, through Google, Facebook or a magic link, is in [`tests/ma
 
 - **Limits.** JPEG or PNG, at most 2 MB (2,097,152 bytes), of any width and height. There was a 1024 × 1024 pixel limit until ISSUE-036 dropped it (the Boss's decision, 2026-12-06). The browser checks all of this before anything is sent: type and size, then the file's first bytes (a GIF renamed to `.png` is refused), then it decodes the picture, which catches a corrupt file such as one cut short. The bucket checks type and size again; only the browser checks the bytes and the decode.
 - **Memory.** The decode briefly needs width × height × 4 bytes, about 48 MB for a 12-megapixel phone photo, freed straight away. Reading the size from the file's header would use less, but it can't tell a corrupt file from a good one, so the decode stays (ADR-035's amendment). If a phone ever struggles, shrink pictures in the browser before upload (a new issue). Don't swap the decode for a header reader.
-- **Where files go.** Bucket `flags`, at `{users.id}/{epoch-ms}.jpg` or `.png`. The folder is the profile id, not the auth user id; the bucket's policies refuse any other folder (ADR-018). `users.flag_url` holds the file's public URL.
+- **Where files go.** Bucket `flags`, at `{users.id}/{epoch-ms}.jpg` or `.png`. The folder is the profile id, not the auth user id; the bucket's policies refuse any other folder (ADR-018). `users.flag_url` holds the file's public URL, which keeps the host it was saved on: `<ref>.supabase.co` on dev, the site's own `/api/storage/v1/…` in production. Every picture is shown through `util.js`'s `avatarUrl`, which rebuilds a flag URL on the current client's address, so flags load from the page's own origin whatever host they were saved on (ADR-026). To find a flag's file from its URL, use `flags.js`'s `flagPathFromUrl(flagUrl, memberId)`, which reads both forms.
 - **The order.** Upload, then save `flag_url`, then delete the old file. Removing clears `flag_url`, then deletes the file. A failed upload or save leaves the flag as it was. If the save's answer is lost, the row is read back to decide whether the new file can be deleted. Only files in that member's folder with names `flags.js` makes are ever deleted.
 - **Reusing it** (ISSUE-024):
 
@@ -583,17 +590,19 @@ The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
 
 ## Deploying
 
-Pushing to `master` deploys automatically. The site is a Cloudflare Worker that serves static files and runs no code (ADR-030). Cloudflare Pages was the original plan, but new Pages projects can no longer be created.
+Pushing to `master` deploys automatically. The site is a Cloudflare Worker that serves static files and runs one small script, the API proxy, for `/api/*` only (ADR-030, ADR-026). Cloudflare Pages was the original plan, but new Pages projects can no longer be created.
 
 - **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
+- **The API proxy:** `worker/api-proxy.js` (`main` in `wrangler.jsonc`, with `assets.run_worker_first: ["/api/*"]`). Some ad blockers strip the sign-in token from requests to another site, so in production the browser sends every Supabase request to the site's own `/api/`, and the script forwards it to the project in `wrangler.jsonc`'s `vars.SUPABASE_URL`. It forwards `auth/v1/`, `rest/v1/`, `storage/v1/` and `functions/v1/` and nothing else, drops cookies, caches nothing and logs nothing that matters. Its header comment explains the rest. Workers Logs is off (`observability`). Script requests count toward the Free plan's 100,000 a day (SETUP_CLOUDFLARE.md, The API proxy's limits and logs).
 - **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
 - **Build command:** `sh scripts/write-config.sh` (ISSUE-030). From the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, it writes two gitignored files into `public/` before Wrangler uploads it:
-  - `config.js`, the Supabase settings, in `config.example.js`'s shape;
-  - `_headers`, the security headers Cloudflare adds to every response: `scripts/_headers.template` with the Supabase origin filled in, so the Content-Security-Policy allows exactly that project (ADR-044). Wrangler reads it as settings and doesn't serve it.
+  - `config.js`, in `config.example.js`'s shape, with `SUPABASE_URL: '/api'` and the publishable key;
+  - `_headers`, the security headers Cloudflare adds to every static file: a copy of `scripts/_headers.template` (ADR-044). Its Content-Security-Policy allows requests and pictures from the site itself only. Wrangler reads it as settings and doesn't serve it.
 
-  The build fails, writing nothing, if a variable is missing or empty, the key isn't a publishable key (a secret key is refused with a reminder to revoke it), or the URL isn't just `https://<ref>.supabase.co`. The build log says which.
+  The build fails, writing nothing, if a variable is missing or empty, the key isn't a publishable key (a secret key is refused with a reminder to revoke it), the URL isn't just `https://<ref>.supabase.co`, or `wrangler.jsonc`'s `vars.SUPABASE_URL` is still the placeholder or names a different project. The build log says which.
+- **Changing the Supabase project** means changing three settings: the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, and `vars.SUPABASE_URL` in `wrangler.jsonc`. Every deploy of a commit, previews included, uses the project its `wrangler.jsonc` names.
 - **Security headers:** edit `scripts/_headers.template`, never `public/_headers`, which every build overwrites. Neither `python3 -m http.server` nor `tests/run.sh` sends them, so locally the site runs without a CSP; `tests/deploy/test_030_deploy.sh` is what checks the page under it.
-- **Check a deploy:** `tests/deploy/test_030_deploy.sh <site URL>` runs test_034's checks (the page is served, the repo-only files aren't), then checks `/config.js` and the security headers. Run it against a preview before merging a change to the build, and against `https://boardgameolympics.net` after.
+- **Check a deploy:** `tests/deploy/test_030_deploy.sh <site URL>` runs test_034's checks (the page is served, the repo-only files aren't), then checks `/config.js` and the security headers. `tests/deploy/test_033_api_proxy.sh <site URL>` checks `/api`. Run both against a preview before merging a change to the build or the proxy, and against `https://boardgameolympics.net` after.
 
 Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003, ADR-030 and ADR-044 for the reasons. **Launch day:** [`tests/manual/test_030_launch.md`](../tests/manual/test_030_launch.md) puts every production setup step from both setup guides in order, then smoke-tests the live site.
 
