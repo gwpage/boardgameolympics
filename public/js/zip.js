@@ -41,7 +41,8 @@
  *   macOS is the caller's job (admin-flags.js does it for flags).
  *
  * HOW IT FITS
- *   Pure functions with nothing on import, so tests/js/test_037_flag_export.js
+ *   Pure functions: importing it only works out the CRC table, and the same
+ *   files and date always give the same bytes. tests/js/test_037_flag_export.js
  *   reads the output back with its own small ZIP reader. The Blob is built
  *   from the pieces without copying the files into one big array first, so a
  *   ZIP of flags takes little more memory than the flags themselves.
