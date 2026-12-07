@@ -1755,6 +1755,10 @@ One admin action that archives the past year and resets the site for the next ev
 - From ISSUE-004: old flag files stay in each member's folder after the reset. The folder policies still let that member, or the admin, delete them, so the archive of flag files is best-effort, not protected. ISSUE-015's "delete the previous file" step won't touch them, because `flag_url` is null after the reset.
 - From ISSUE-005: after Start New Year runs on dev, there's a 2026 event, so `db/seed/002_test_data_2025.sql` refuses to run again (ADR-019). Getting dev back to the 2025 test state would need a reset script, which hasn't been built.
 - From ISSUE-025 (ADR-038): the new year's date, title and description follow the Theme panel's rules. Reuse `validateThemeSettings` and `MAX_THEME_TITLE_LENGTH`/`MAX_THEME_DESC_LENGTH` from `admin-theme.js` for them. After the reset, the Theme panel edits the new year's row, because it asks `current_event_year()` each time it opens; call `retry()` so the sidebar shows the new year too.
+- From ISSUE-027 (ADR-043):
+  - After the reset, everyone's RSVP is `no_response`, so the Emails panel's RSVP follow-up goes to every active guest. It's how returning guests hear about the new year, and the panel's hint says so. Consider pointing to it in the New Year panel's success message.
+  - In `admin.js`, put this panel's import directly after the `admin-users.js` import, not next to `admin-emails.js`'s. Then the two lines can't collide.
+  - `CLAUDE.md`'s list of admin panel files now names `admin-emails.js`. Add `admin-new-year.js` to the same line.
 
 ---
 
