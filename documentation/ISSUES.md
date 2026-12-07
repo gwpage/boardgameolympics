@@ -1790,10 +1790,10 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in a PR. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
-- **PR:** —
+- **PR:** #38 (part 1)
 
 ### Description
 Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
