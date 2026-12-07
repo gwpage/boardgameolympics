@@ -600,7 +600,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ## [ADR-026] Same-origin API proxy: a Worker script that only forwards Supabase's API paths, and a message when the sign-in token goes missing
 - **Date:** 2026-12-06
-- **Status:** Proposed
+- **Status:** Accepted (the Boss approved it as written on 2026-12-07)
 - **Context:**
   - **The finding (2026-11-17, ISSUE-011's manual test).** Some ad blockers filter traffic for the whole device. AdGuard for Windows, Mac and Android has a Stealth Mode option, **Block third-party Authorization header**. With it on, the browser's requests to `<ref>.supabase.co` lose their `Authorization` header, because that's a different site from the page. Sign-in still works, but every request after it reaches the database as signed out (`anon`). The guest sees "Can't reach Board Game Olympics", and Try again can't help. ISSUE-033's Notes have the investigation.
   - **The cost of doing nothing.** Guests are likely to run blockers like this. Those who do can't use the site until they find and change that setting, and nothing tells them to.

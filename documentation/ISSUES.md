@@ -1998,7 +1998,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Open. ISSUE-012's PR #24 has merged, so no code blocks it. Its first task, the SPEC § Design Principles amendment and ADR-026, needs the Boss's approval before any code. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
+- **Status:** In Progress. The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** —
@@ -2042,7 +2042,7 @@ Two parts:
 - [ ] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears.
 
 ### Tasks
-- [ ] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code
+- [x] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code (approved as written, 2026-12-07)
 - [ ] Write tests
 - [ ] Blocked-token state and message (`app.js`)
 - [ ] Worker script for `/api/*`: `main` in `wrangler.jsonc`, with `assets.run_worker_first` covering `/api/*`
