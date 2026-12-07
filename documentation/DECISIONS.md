@@ -1024,3 +1024,45 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Panel issues touch only their own file and their own line in `admin.js`, so they can be built in parallel and merged in any order.
   - The file list is longer: anyone looking for a panel's code looks for `admin-<panel>.js`.
   - The existing panel files' headers no longer call their layout a SPEC deviation.
+
+---
+
+## [ADR-043] Bulk emails: the Invitations panel's non-responder rule, placeholder-marked templates, and confirm() before the mail app opens
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-027 builds SPEC § Email Actions: an RSVP follow-up to everyone who hasn't answered, and an event reminder to everyone coming. Both are sent by hand. The recipients and a count are shown first, sending needs a confirmation, and the subject and message are prefilled from templates and can be edited.
+  - ADR-002 and ADR-029 settled how: email.js's `buildBulkEmail()` returns a `mailto:` link with everyone in BCC, or, past 2,000 characters, the parts to copy. It throws a `RangeError` for no recipients or an address a mail app could misread.
+  - ADR-037 made `selectNonResponders()` (admin-invitations.js) the rule for "who hasn't answered": active, with an RSVP still exactly `no_response`. That includes people who signed in but never sent the registration form (`registered_at` null), and it said the Boss may narrow that.
+  - The templates need the event date, the site's address and the location. The data model has no location: it's landing-page copy (CONTENT_CHECKLIST § Copy — Landing Page, `LANDING_COPY.location`), still a placeholder. The emails' own wording hasn't been delivered either (CONTENT_CHECKLIST § RSVP Follow-Up, § Event Reminder), and the tone of voice isn't decided.
+  - Everything under `public/` is served to anyone, the admin panel's code included.
+- **Decision:**
+  - **Its own module**, `public/js/admin-emails.js` (ADR-041). `admin.js` changed only by its import and the `emails` entry's render. No migration: the panel writes nothing.
+  - **Who gets which email** is `selectRecipients(kind, users)`:
+    - `rsvp_followup` returns `selectNonResponders(users)` as it is, so the Invitations panel and the follow-up can never disagree. Someone who hasn't sent the registration form is included, and marked in the list with the Invitations panel's words. *Assumption for the Boss to confirm (ADR-037):* if they should get no follow-up, narrowing `selectNonResponders` narrows both panels.
+    - `event_reminder` returns active guests whose RSVP is `attending`, sorted by name the same way.
+    - Only `is_active === true` counts, so removed guests get neither. Any other kind throws, because a guess could email the wrong people.
+    - The admin is a guest too, and gets an email when their own RSVP matches.
+  - **Data:** the Theme panel's `loadThemeSettings()` (the year and its `event_date`) and the Invitations panel's `loadGuests()` (`admin_list_users()` with `GUEST_COLUMNS`, which includes the address), sent together. One failure shows "Couldn't load…" with Try again.
+  - **The templates** are `EMAIL_TEMPLATES`: a subject and body function per email, filled in by `buildEmailDraft(kind, { year, eventDate, siteUrl, location })`.
+    - The date is written by `formatEventDate`, as the sidebar writes it ("Saturday, February 13, 2027"), the same in every time zone.
+    - The site's address is app.js's `baseUrl`, so drafts on dev point at dev.
+    - **The location is the landing page's** (`EVENT_LOCATION`, from `LANDING_COPY.location`), marked while that's a placeholder, so delivering it once fills both. The reminder says "Where: …".
+    - **Undelivered copy follows README § Placeholder content:** each template has `placeholder: true`, and the parts still to write read "[Placeholder: …]". A test requires the mark to be present exactly while the flag is true, so delivering the copy means rewriting the functions and setting the flag to false, with nothing left in brackets.
+    - **No event date set:** its place reads "[Placeholder: the event date, which isn't set yet: set it in Admin → Theme]", and the panel says the same with a link to the Theme panel.
+    - **No private details in the templates:** this file is public, like `rules.js`. An exact address goes into the message before sending.
+  - **Sending**, in this order:
+    1. A blank subject or message is pointed out by its field.
+    2. `buildBulkEmail()` runs before anything is asked. Its `RangeError` is shown as it is, with a line saying nothing was opened and the address must be corrected in Supabase. The panel can't change addresses (ADR-040).
+    3. **The browser's `confirm()`**, as Revoke and Delete use, names the email and the count ("Email the event reminder to 18 guests?"), says everyone is in BCC and nothing is sent until Send in the mail app, and adds "It still has "[Placeholder: …]" text in it." when that's true.
+    4. **Link mode** opens the link with `location.assign` (the mail app starts, the page stays). The panel then says to check the email and press Send, and offers the link again plus **Copy and paste instead**: a `mailto:` link opens whatever mail app the system has, which isn't Gmail in the browser unless the browser has been set to.
+    5. **Copy mode** says the list is too long for a link and shows the addresses (for BCC), the subject and the message, each read-only with its own Copy button. It reuses the Invitations panel's `copyText()`, so where the clipboard refuses, the text is selected for Ctrl+C.
+  - **Send is disabled with nobody to send to**, labelled "Nobody to email", and the section says why. A submit some other way does nothing. With recipients the button names the count ("Email 3 guests").
+  - **While the subject or message has "[Placeholder: …]" text**, a gold-barred warning under the message says so. It's a warning, not a block: the mail app shows the whole email before Send, and the Boss may want to try it on dev unchanged.
+  - **Editing after a press clears what it showed**, which no longer matches the form.
+- **Consequences:**
+  - The panel can't send by itself, and can't tell whether the admin pressed Send. "Shows the result" means it says what it did: opened the mail app (or failed to), or showed text to copy.
+  - With ordinary addresses about 50 to 70 guests fit in a link (ADR-029). Beyond that the admin copies three fields into a new email.
+  - A guest whose address `buildBulkEmail` refuses blocks that email for everyone until the address is corrected in Supabase. The database's own check (one @, no spaces) is looser than the mail-safe rule, but such an address is unlikely to get through sign-in.
+  - Delivering the copy is an edit to `admin-emails.js` (and `landing.js` for the location), then a deploy. There's no admin form for email wording.
+  - The reminder's subject names the date, not "in 1 week" (CONTENT_CHECKLIST's example). Counting days would depend on the admin's clock and time zone. The admin can edit it.

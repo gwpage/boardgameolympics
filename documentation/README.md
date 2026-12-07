@@ -497,6 +497,29 @@ The round trip, making a link and joining with it in a private window, is [`test
 
 ---
 
+## Admin: Emails panel
+
+`#/admin/emails` (`public/js/admin-emails.js`, ISSUE-027, ADR-043) has the two bulk emails, each sent by hand: the **RSVP follow-up** and the **event reminder**. Nothing here sends email itself. The panel opens the email in your own mail app, and you press Send there.
+
+- **Who gets it:** `selectRecipients(kind, users)`. The follow-up goes to the Invitations panel's non-responders (`selectNonResponders`: active guests whose RSVP is still `no_response`, including anyone who signed in but hasn't sent the registration form, marked in the list). The reminder goes to active guests who are coming. Removed guests get neither. Each section shows the count and every name and address before anything is sent. With nobody to send to, the button reads "Nobody to email" and is disabled.
+- **The subject and message** are prefilled by `buildEmailDraft()` from `EMAIL_TEMPLATES`, and can be edited. They're filled in with the year and event date (the Theme panel's row for `current_event_year()`), the site's address (`baseUrl`), and the location, which is the landing page's (`LANDING_COPY.location` in `landing.js`). There's no location in the database.
+- **Sending:** the button checks the subject and message aren't blank, then builds the email with `buildBulkEmail()` (email.js). An address it can't use is shown by name and nothing more happens. Then it asks first ("Email the event reminder to 18 guests?").
+  - **The usual case:** it opens a `mailto:` link with everyone in BCC. The link stays on the page, with **Copy and paste instead** for when no mail app opens or the wrong one does (Gmail in the browser, unless the browser has been set to handle `mailto:`).
+  - **A list too long for a link** (over 2,000 characters, roughly 50 to 70 guests): it shows the addresses, subject and message to copy into a new email, each with its own Copy button. Put the addresses in **BCC**, not To.
+- **Placeholder copy:** both templates are `placeholder: true` until CONTENT_CHECKLIST § RSVP Follow-Up and § Event Reminder are delivered, and the parts still to write read "[Placeholder: …]". A gold bar under the message says so while any is left. To deliver, rewrite the template's `subject` and `body` and set `placeholder: false`. `test_027` fails if any "[Placeholder: …]" is left once it's false. The location is delivered in `landing.js`. Keep private details (a home address, a phone number) out of the templates, because `public/` is served to anyone. Type them into the message before sending.
+- **No event date yet:** the panel says so with a link to the Theme panel, and the date's place in the message reads "[Placeholder: …]".
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load the guest list and the event date" | The console has Supabase's error. 42501 from `admin_list_users`: the session isn't an active admin's, or something is stripping the sign-in header (an ad blocker, see ISSUE-033). |
+| "This isn't an email address that can be used: …" | That guest's address has a comma, semicolon, space or similar, which a mail app could read as two people. Correct it in Supabase (the `users` table). The panel can't change addresses (ADR-040). |
+| Pressing the button does nothing visible, but the panel says the mail app should be open | No mail app is set up for `mailto:` links. Use **Copy and paste instead**, or set your browser or system to open `mailto:` links in your mail app. |
+| Someone you expected isn't in the list | Check their RSVP and whether they were removed on the Users panel. The follow-up is only for "no response"; the reminder is only for "coming". |
+
+The round trip on dev is [`tests/manual/test_027_bulk_email.md`](../tests/manual/test_027_bulk_email.md).
+
+---
+
 ## Email
 
 The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
@@ -554,7 +577,7 @@ Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./C
 
 **Placeholder copy is marked** so none reaches production by accident (ADR-024):
 - On the page it reads "[Placeholder: …]".
-- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`).
+- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`; `EMAIL_TEMPLATES` in `public/js/admin-emails.js`, the bulk emails' wording).
 - To deliver a piece, replace the text and remove the mark.
 - To list what's left:
   ```sh
