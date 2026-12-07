@@ -2154,3 +2154,210 @@ h1[tabindex="-1"]:focus {
   color: var(--btn-secondary-hover);
   border-color: var(--btn-secondary-hover);
 }
+
+/* === Admin: Emails panel (ISSUE-027) ===
+ *
+ * js/admin-emails.js renders the Emails panel's content inside the admin
+ * card: a line on how sending works, a notice when the event date isn't set,
+ * then one section per email (RSVP follow-up, event reminder). Each section
+ * has who it goes to (a count and a list of names and addresses), a form
+ * with the subject and message, the button, and what happened after a press:
+ * the link again with copy and paste on offer, or the email to copy and
+ * paste when it's too long for a link. Fields, hints, errors and buttons
+ * reuse the login panel's styles (Login & registration, above).
+ */
+
+.admin-emails,
+.admin-emails-content {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.admin-emails-intro,
+.admin-emails-status {
+  margin: 0;
+}
+
+.admin-emails-status {
+  color: var(--text-secondary);
+}
+
+.admin-emails-load-error p {
+  margin-top: 0;
+}
+
+/* "The event date isn't set yet": information, not an error, so a neutral bar, as on the Theme panel. */
+.admin-emails-notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--text-muted);
+  border-radius: 0.25rem;
+}
+
+.admin-emails-section + .admin-emails-section {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.admin-emails-section h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.admin-emails-section > .login-hint {
+  margin-bottom: 1rem;
+}
+
+/* Who it goes to. */
+.admin-emails-recipients {
+  margin-bottom: 1.25rem;
+}
+
+.admin-emails-count {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+/*
+ * As many columns of people as fit (one on a phone), so a long guest list
+ * doesn't push the form far down the page. min(100%, …) keeps a column from
+ * being wider than a narrow card.
+ */
+.admin-emails-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* start: a person beside a taller one keeps their address right under their name. */
+.admin-emails-person {
+  display: grid;
+  align-content: start;
+}
+
+.admin-emails-person-name {
+  font-weight: 600;
+}
+
+.admin-emails-person-email,
+.admin-emails-person-note {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.admin-emails-person-note {
+  font-style: italic;
+}
+
+/* The form: readable width on a big screen, and the button at its own width rather than the column's. */
+.admin-emails-form {
+  max-width: 40rem;
+  justify-items: start;
+}
+
+.admin-emails-form > :not(button) {
+  justify-self: stretch;
+}
+
+/* .login-input is sized for one line; a message is many, with room to drag it taller. */
+.admin-emails-message,
+.admin-emails-copy-text {
+  padding: 0.5rem 0.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.admin-emails-message {
+  min-height: 12rem;
+}
+
+/*
+ * "Still has [Placeholder: …] text": a caution, neither an error nor a
+ * confirmation, so the theme's gold bar. The text stays the primary colour,
+ * so colour is never the only signal.
+ */
+.admin-emails-warning {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--color-gold);
+  border-radius: 0.25rem;
+}
+
+/* Nobody to send to: plainly unavailable, like the board's Post with nothing typed. */
+.admin-emails-send:disabled {
+  color: var(--text-muted);
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+/* "Too many guests for a link": what to do next, not a failure, so a neutral bar. */
+.admin-emails-form .login-feedback[data-tone="info"] {
+  border-left-color: var(--text-muted);
+}
+
+/* What happened after a press: the link again and copy and paste, or the email to copy. */
+.admin-emails-result {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-emails-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.admin-emails-fallback p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* The link is the way to try again, so it's as easy to hit as a button: 44px tall. */
+.admin-emails-open-again {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text-link);
+}
+
+.admin-emails-copy-instead,
+.admin-emails-copy-button {
+  margin-top: 0;
+}
+
+.admin-emails-copy {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-emails-copy > .login-hint {
+  margin: 0;
+}
+
+/* Each part: its label, the text, then Copy at its own width. */
+.admin-emails-copy-part {
+  justify-items: start;
+}
+
+.admin-emails-copy-part .login-label,
+.admin-emails-copy-field {
+  justify-self: stretch;
+}
+
+.admin-emails-copy-status {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.admin-emails-copy-status:empty {
+  display: none;
+}

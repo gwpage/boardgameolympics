@@ -821,7 +821,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **Checks before anything is sent** (`checkFlagFile`):
     - the type is JPEG or PNG, and the size at most 2,097,152 bytes;
     - the file's first bytes are that format's signature, so a renamed GIF isn't stored labelled as a PNG and the type declared to the bucket is always true;
-    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px.
+    - the browser decodes it with `createImageBitmap`, and neither side is over 1024 px. *Amended 2026-12-06 (ISSUE-036): any width and height now; the decode stays as the check that the file really is a picture. See the amendment at the end of this record.*
 
     `createImageBitmap`, not an `<img>` with a `blob:` URL, so a CSP's `img-src` needs no `blob:`.
   - **The order of a change.**
@@ -836,11 +836,21 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - **No confirmation before Remove.** Removing deletes the file just as replacing does, which nobody would confirm, and uploading again undoes it. Listed for the Boss to overrule.
 - **Consequences:**
   - Unused files can pile up in the bucket: after a failed delete, after a lost answer that couldn't be read back, or when the flag was changed in another tab meanwhile. Each is at most 2 MB, public only to someone with its URL, and nothing links to it. The admin can delete them in the dashboard (Storage → flags). Nothing finds them automatically.
-  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG.
-  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture".
+  - The pixel limit and the real format are checked only in the browser. Someone calling the Storage API directly can store an oversize or mislabelled picture, but only in their own folder, at most 2 MB, and declared as JPEG or PNG. *(Amended 2026-12-06, ISSUE-036: there's no pixel limit any more, so only the real format, and that the file decodes, are browser-only checks.)*
+  - `createImageBitmap` decodes the whole picture. A 2 MB JPEG can be many megapixels, so a phone may need some memory for a moment. A picture the browser can't decode is refused with "Couldn't read that file as a picture". *(Amended 2026-12-06, ISSUE-036: kept on purpose with no pixel limit; see the amendment below.)*
   - A browser may keep showing a replaced file from its cache for a while, but only where it's still linked: nothing links to it once `flag_url` changes.
   - `account.profile.flag_url` is undefined until the member changes their flag on the profile page, because `claim_membership` doesn't return it. A view that needs the flag on first load should read `users.flag_url`.
   - ISSUE-024 reuses `renderFlagUpload` with `memberId` set to the edited member's `users.id`. A profile made on someone's behalf needs its id before a flag can be uploaded. ISSUE-028 clears `flag_url` and keeps the files as the archive. This module never deletes them afterwards, because it only deletes the file the current `flag_url` names.
+- **Amendment (2026-12-06, ISSUE-036): no pixel limit, and still a full decode.**
+  - **Context:** while accepting ISSUE-015 on dev, the Boss found that the 1024 × 1024 px limit turned away ordinary phone photos and large flag images. It bought little: 2 MB already caps storage and download size, and flags are always shown small, cropped to a circle (`object-fit: cover`). ISSUE-036 asked whether, without the limit, reading the size from the file's header would be kinder to a phone's memory than decoding the whole picture.
+  - **Decision:**
+    - A flag is JPEG or PNG, at most 2 MB, **of any width and height** (SPEC § Optional Fields, the Boss's decision). `MAX_FLAG_SIZE_PX` and the "too many pixels" message are gone, and the hint says only "JPEG or PNG, up to 2 MB". The other checks stay, in the same order: type and size, first bytes, decode.
+    - **The decode stays, as the check that the file really is a picture.** `validateFlagDimensions` now only requires a decoded size of whole pixels, at least 1 × 1.
+    - **A full decode, not the header.** Decoding briefly takes width × height × 4 bytes (about 48 MB for a 12-megapixel phone photo, 96 MB at 24), handed back at once by `bitmap.close()`. Reading the header (PNG's IHDR, JPEG's SOF marker) would take almost none, but it was turned down. With no limit, the size no longer matters; only whether the file decodes does, and a header can't tell that. A file cut short keeps its header, and Chrome refuses to decode it (the tests check a PNG and a JPEG cut in half). So a header reader would have come on top of the decode, not instead of it: extra code, including a JPEG marker walker, for no gain. Every page that shows the flag decodes the same file anyway.
+  - **Consequences:**
+    - A picture that compresses unusually well, such as a huge flat-colour PNG, can be far more pixels than a photo of the same file size. Decoding it may fail for lack of memory on a small phone. Then it's refused as unreadable, or at worst the phone reloads the tab. Anyone viewing it would have the same trouble.
+    - If a real phone can't manage a real photo under 2 MB, the fix is a new issue that shrinks the picture in the browser before uploading. That would spare every viewer as well. A header reader wouldn't help. The Boss checks a large phone photo on a real phone on dev (`tests/manual/test_015_flag_upload.md`).
+    - No migration: the bucket's limits (2 MB, JPEG or PNG; `003_storage.sql`) are unchanged. The admin's editor (ISSUE-024) uses the same component, so it changed with no work.
 
 ---
 
@@ -1065,3 +1075,94 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Supabase limits how many emails a project sends an hour. Past the limit, sends fail with "Too many emails in a short time", and those invitations stay pending for Send again later.
   - The panel compares `sendInvitation()`'s message with `INVITE_MESSAGE.ALREADY_REGISTERED` to spot "already has a login". If `email.js` ever returns codes, this should use the code.
   - **For the Boss to confirm:** skipping removed guests, the 50-address limit, semicolons as separators, and Send again (none is in the issue text).
+
+---
+
+## [ADR-043] Bulk emails: the Invitations panel's non-responder rule, placeholder-marked templates, and confirm() before the mail app opens
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-027 builds SPEC § Email Actions: an RSVP follow-up to everyone who hasn't answered, and an event reminder to everyone coming. Both are sent by hand. The recipients and a count are shown first, sending needs a confirmation, and the subject and message are prefilled from templates and can be edited.
+  - ADR-002 and ADR-029 settled how: email.js's `buildBulkEmail()` returns a `mailto:` link with everyone in BCC, or, past 2,000 characters, the parts to copy. It throws a `RangeError` for no recipients or an address a mail app could misread.
+  - ADR-037 made `selectNonResponders()` (admin-invitations.js) the rule for "who hasn't answered": active, with an RSVP still exactly `no_response`. That includes people who signed in but never sent the registration form (`registered_at` null), and it said the Boss may narrow that.
+  - The templates need the event date, the site's address and the location. The data model has no location: it's landing-page copy (CONTENT_CHECKLIST § Copy — Landing Page, `LANDING_COPY.location`), still a placeholder. The emails' own wording hasn't been delivered either (CONTENT_CHECKLIST § RSVP Follow-Up, § Event Reminder), and the tone of voice isn't decided.
+  - Everything under `public/` is served to anyone, the admin panel's code included.
+- **Decision:**
+  - **Its own module**, `public/js/admin-emails.js` (ADR-041). `admin.js` changed only by its import and the `emails` entry's render. No migration: the panel writes nothing.
+  - **Who gets which email** is `selectRecipients(kind, users)`:
+    - `rsvp_followup` returns `selectNonResponders(users)` as it is, so the Invitations panel and the follow-up can never disagree. Someone who hasn't sent the registration form is included, and marked in the list with the Invitations panel's words. *Assumption for the Boss to confirm (ADR-037):* if they should get no follow-up, narrowing `selectNonResponders` narrows both panels.
+    - `event_reminder` returns active guests whose RSVP is `attending`, sorted by name the same way.
+    - Only `is_active === true` counts, so removed guests get neither. Any other kind throws, because a guess could email the wrong people.
+    - The admin is a guest too, and gets an email when their own RSVP matches.
+  - **Data:** the Theme panel's `loadThemeSettings()` (the year and its `event_date`) and the Invitations panel's `loadGuests()` (`admin_list_users()` with `GUEST_COLUMNS`, which includes the address), sent together. One failure shows "Couldn't load…" with Try again.
+  - **The templates** are `EMAIL_TEMPLATES`: a subject and body function per email, filled in by `buildEmailDraft(kind, { year, eventDate, siteUrl, location })`.
+    - The date is written by `formatEventDate`, as the sidebar writes it ("Saturday, February 13, 2027"), the same in every time zone.
+    - The site's address is app.js's `baseUrl`, so drafts on dev point at dev.
+    - **The location is the landing page's** (`EVENT_LOCATION`, from `LANDING_COPY.location`), marked while that's a placeholder, so delivering it once fills both. The reminder says "Where: …".
+    - **Undelivered copy follows README § Placeholder content:** each template has `placeholder: true`, and the parts still to write read "[Placeholder: …]". A test requires the mark to be present exactly while the flag is true, so delivering the copy means rewriting the functions and setting the flag to false, with nothing left in brackets.
+    - **No event date set:** its place reads "[Placeholder: the event date, which isn't set yet: set it in Admin → Theme]", and the panel says the same with a link to the Theme panel.
+    - **No private details in the templates:** this file is public, like `rules.js`. An exact address goes into the message before sending.
+  - **Sending**, in this order:
+    1. A blank subject or message is pointed out by its field.
+    2. `buildBulkEmail()` runs before anything is asked. Its `RangeError` is shown as it is, with a line saying nothing was opened and the address must be corrected in Supabase. The panel can't change addresses (ADR-040).
+    3. **The browser's `confirm()`**, as Revoke and Delete use, names the email and the count ("Email the event reminder to 18 guests?"), says everyone is in BCC and nothing is sent until Send in the mail app, and adds "It still has "[Placeholder: …]" text in it." when that's true.
+    4. **Link mode** opens the link with `location.assign` (the mail app starts, the page stays). The panel then says to check the email and press Send, and offers the link again plus **Copy and paste instead**: a `mailto:` link opens whatever mail app the system has, which isn't Gmail in the browser unless the browser has been set to.
+    5. **Copy mode** says the list is too long for a link and shows the addresses (for BCC), the subject and the message, each read-only with its own Copy button. It reuses the Invitations panel's `copyText()`, so where the clipboard refuses, the text is selected for Ctrl+C.
+  - **Send is disabled with nobody to send to**, labelled "Nobody to email", and the section says why. A submit some other way does nothing. With recipients the button names the count ("Email 3 guests").
+  - **While the subject or message has "[Placeholder: …]" text**, a gold-barred warning under the message says so. It's a warning, not a block: the mail app shows the whole email before Send, and the Boss may want to try it on dev unchanged.
+  - **Editing after a press clears what it showed**, which no longer matches the form.
+- **Consequences:**
+  - The panel can't send by itself, and can't tell whether the admin pressed Send. "Shows the result" means it says what it did: opened the mail app (or failed to), or showed text to copy.
+  - With ordinary addresses about 50 to 70 guests fit in a link (ADR-029). Beyond that the admin copies three fields into a new email.
+  - A guest whose address `buildBulkEmail` refuses blocks that email for everyone until the address is corrected in Supabase. The database's own check (one @, no spaces) is looser than the mail-safe rule, but such an address is unlikely to get through sign-in.
+  - Delivering the copy is an edit to `admin-emails.js` (and `landing.js` for the location), then a deploy. There's no admin form for email wording.
+  - The reminder's subject names the date, not "in 1 week" (CONTENT_CHECKLIST's example). Counting days would depend on the admin's clock and time zone. The admin can edit it.
+
+---
+
+## [ADR-044] Security headers: `_headers` generated at build time with the project's exact Supabase origin
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-030 needs `public/_headers` to set a Content-Security-Policy (self, the pinned CDN, the Supabase origin), `X-Content-Type-Options`, `Referrer-Policy` and `frame-ancestors 'none'`. ADR-020 allows the inline theme script only by its hash. ADR-021 and ADR-035 need the Supabase origin in `connect-src` and `img-src`.
+  - The production Supabase project doesn't exist yet, so its `https://<ref>.supabase.co` origin is unknown, and it isn't dev's. Workers Builds can also give preview builds different variables from production (the Builds API keeps them separately), so one committed origin could be wrong for some builds.
+  - The options:
+    - (a) the build command writes `_headers` from a committed template, using `SUPABASE_URL`, the variable `config.js` is written from;
+    - (b) commit `_headers` with `https://*.supabase.co`. Simpler, and visible in `public/`, but an injected script could then send data to any Supabase project, including one an attacker makes for free, and a flag URL could point at one;
+    - (c) commit prod's origin once it exists. The file must then change with the project, and a preview built against another project would have every call blocked.
+  - Checked against Cloudflare's docs and Wrangler's source on 2026-12-06:
+    - Workers Builds gives build variables to the build command as environment variables, and runs it before the deploy command.
+    - Wrangler reads `_headers` at the top of the assets folder as settings and doesn't upload it. Its ignore list is `/_headers`, `/_redirects`, `/.assetsignore` and `.assetsignore`'s patterns. It doesn't read `.gitignore`, so gitignored files in `public/` are uploaded, which `config.js` relies on.
+    - In `_headers`, `#` lines are comments, and there are at most 100 rules. A line over 2,000 characters is skipped with only a warning.
+  - `python3 -m http.server` and `tests/run.sh` ignore `_headers` under every option, so the site had never run under its CSP anywhere.
+- **Decision:**
+  - **(a).** `scripts/write-config.sh` writes `public/_headers` from `scripts/_headers.template`. It puts the origin of `SUPABASE_URL` wherever `__SUPABASE_ORIGIN__` appears on a non-comment line. `public/_headers` is gitignored, like `config.js`. The template sits outside `public/`, so it's never served. The CSP and `config.js` come from one variable in one build, so they can't disagree.
+  - **The CSP:** `default-src 'self'; script-src 'self' 'sha256-<theme script>' <the exact supabase-js URL>; style-src 'self'; img-src 'self' <origin>; connect-src 'self' <origin>; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+    - The CDN is allowed by its full URL. Allowing `https://cdn.jsdelivr.net` would allow every npm package on jsDelivr. SRI (ADR-006) still checks the bytes.
+    - No `'unsafe-inline'` for scripts or styles. A search of `public/` found no inline handlers, `style` attributes or `<style>` elements, and nothing loaded from another site except supabase-js. The theme icons' SVG attributes are presentation attributes, which the CSP allows.
+    - No `blob:` or `data:` (ADR-035).
+  - **Other headers:**
+    - `X-Content-Type-Options: nosniff`;
+    - `Referrer-Policy: strict-origin-when-cross-origin`, so other sites never see a full address, which can hold an invite token;
+    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+
+    No `Strict-Transport-Security` yet. Browsers would remember it for its whole `max-age`, so whether to send it, and for how long, is left to the Boss at launch.
+  - **The build script refuses more than ISSUE-030 asks**, and writes nothing then:
+    - a missing or empty variable, or `sb_secret_` in either one (as asked);
+    - any key not starting with `sb_publishable_`, so a legacy `service_role` JWT, also a secret, can't be published;
+    - a URL that isn't just `https://<host>`. The origin goes into `_headers`, where a line break would add a header;
+    - spaces, control characters, and `config.example.js`'s placeholders;
+    - a `_headers` line over 2,000 characters.
+
+    It never prints the key. An optional argument sets the output folder, so tests never overwrite a developer's `public/config.js`.
+  - **Tests** (`tests/deploy/test_030_deploy.sh`):
+    - It recomputes the inline script's hash and reads the CDN URL from `index.html`, then checks the generated CSP allows exactly those.
+    - It loads the page in headless Chrome from `tests/deploy/headers_server.py`, a small stand-in for Cloudflare that applies `_headers` and collects CSP violation reports.
+    - Its URL mode checks a deployed site's headers against the deployed page and `config.js`.
+- **Consequences:**
+  - The headers aren't a file in `public/` in the repo: they're in the template. SETUP_CLOUDFLARE.md § What Lives Where says so.
+  - If the build command is ever cleared, the site has neither `config.js` nor headers. That shows as "Board Game Olympics can't start", so it can't go unnoticed.
+  - Editing the inline theme script or upgrading supabase-js means editing the template too. test_030 fails until then, and prints the new hash. README § Upgrading the Supabase JS client lists the step.
+  - Locally the site still runs with no CSP. Something the CSP blocks, such as a `style="…"` attribute or a script from a new site, works on `localhost` and breaks only on Cloudflare. test_030 searches `public/` for those cases and loads the landing page under the CSP. No test loads the signed-in pages under it, because they need a session. The prod smoke test should be done with the browser console open.
+  - ISSUE-033's proxy would serve Supabase from the site's own `/api`. `connect-src` and `img-src` would become `'self'`, the placeholder would leave the template, and `write-config.sh`'s check that the template has one would have to go.
+  - Production sends no `report-uri`, because there's nowhere to receive reports. test_030's server adds one for its own check only.

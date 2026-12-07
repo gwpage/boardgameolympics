@@ -35,7 +35,8 @@ public/          Everything the browser loads. Cloudflare serves only this folde
   js/  css/  assets/
 db/              SQL: migrations/ (the schema, applied in order) and seed/ (the admin everywhere; 2025 test data on dev only).
 tests/           Test harness, test page, and tests: js/, db/, deploy/, and manual/ (checklists for what only a person can check).
-scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); deploy helpers (from ISSUE-030).
+scripts/         keepalive.sh, which the keepalive workflow runs (ISSUE-031); write-config.sh, Cloudflare's build command,
+                 and _headers.template, the security headers it writes (ISSUE-030, ADR-044).
 .github/         workflows/keepalive.yml pings Supabase every 3 days (ADR-004).
 documentation/   You are here.
 wrangler.jsonc   Cloudflare hosting config: serve public/, and nothing else, as static files (ADR-030).
@@ -97,6 +98,15 @@ tests/test_035_test_server.sh
 
 It starts `tests/server.py`, sends it 64 requests at once, and passes only if every one gets HTTP 200. It needs `bash`, `curl` and `python3`, and stays on 127.0.0.1. Run it after any change to `tests/server.py`. The server lets 128 connections wait to be accepted; with Python's default of 5, about half of the 64 are reset (ISSUE-035).
 
+**After any change to `tests/run.sh`**, check that it still fails when it should:
+
+```sh
+tests/test_038_run_sh.sh
+/bin/bash tests/test_038_run_sh.sh    # under macOS's bash 3.2, even if a newer bash comes first on PATH
+```
+
+It runs `run.sh` four ways that must fail: a hang (`TEST_TIMEOUT_S=1`, too short for the suite to report), a Chrome that exits at once (a stub `CHROME_BIN`), and two shell errors inside the script. Each time it checks that `run.sh` exits non-zero with the right message and leaves no test server or Chrome running. It needs `bash`, `python3` and Chrome, and takes 10 to 20 seconds. `run.sh` has to keep working under macOS's `/bin/bash` 3.2: no bash 4 features, and no apostrophe inside `${…}`, which bash 3.2 misreads (ISSUE-038).
+
 **Adding a test file:**
 
 1. Create `tests/js/test_###_description.js`. Use the issue number, and see the header of `tests/harness.js` for the API (`describe`, `it`, `assert`, `assertEqual`, `assertThrows`, `assertRejects`).
@@ -153,7 +163,18 @@ The stub only imitates Supabase, so the Supabase run is what counts. If the two 
 
 ### Deploy tests (shell)
 
-`tests/deploy/test_###_*.sh` need only `bash` and `curl`. `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
+`tests/deploy/test_###_*.sh` need `bash` and `curl`, and some need more, as listed:
+
+- `tests/deploy/test_031_keepalive.sh` checks the keep-alive ping: offline with a fake `curl`, then against the dev project in your `public/config.js`. Add `--offline` to skip the dev part.
+- `tests/deploy/test_034_workers_site.sh <site URL>` checks that a deployed site serves the page and not the repo-only files. `--self-test` checks the script itself, offline.
+- `tests/deploy/test_030_deploy.sh` checks the deploy (ISSUE-030, ADR-044). Run it with no arguments after changing `scripts/write-config.sh`, `scripts/_headers.template`, `index.html`'s inline script or the Supabase CDN version, or anything in `public/` that a Content-Security-Policy could block. It takes about 15 seconds and:
+  - runs `write-config.sh` under dash, sh and `bash --posix` with good and bad settings, always into a temporary folder, so your `public/config.js` is never touched;
+  - checks the CSP it writes against `index.html`;
+  - loads the page in headless Chrome under that CSP, served by `tests/deploy/headers_server.py`, and fails on any CSP violation;
+  - scans the files and the whole git history for secret keys and other credentials;
+  - tests its own URL mode against local servers.
+
+  It needs `python3`, `git`, Google Chrome, macOS's `osascript` (to run the generated `config.js` as JavaScript) and the network (Chrome fetches supabase-js from jsDelivr). With a site address instead, `tests/deploy/test_030_deploy.sh https://…`, it checks a deployed site from outside: test_034's checks, `/config.js`, and the security headers. See [SETUP_CLOUDFLARE.md](./SETUP_CLOUDFLARE.md#check-a-deploy).
 
 ### Applying migrations
 
@@ -183,7 +204,7 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **To change a colour:** change [`COLORS.md`](./COLORS.md) first, then the same token in `styles.css`. `tests/js/test_006_theme.js` fails if the two disagree, or if a hex colour appears anywhere outside the two token blocks.
 - **How the theme is chosen:** a saved choice (localStorage key `theme`), otherwise the OS setting, which is followed live until the toggle is first clicked.
 - **To go back to following the OS:** delete the `theme` key in the browser's dev tools (Application → Local Storage) and reload.
-- **The inline script in `index.html`'s `<head>`** repeats `resolveTheme()` from `public/js/theme.js`, because it must run before the first paint. Keep the two in sync; the test runs the inline script and compares. Editing it also changes the hash production's Content-Security-Policy allows (ISSUE-030).
+- **The inline script in `index.html`'s `<head>`** repeats `resolveTheme()` from `public/js/theme.js`, because it must run before the first paint. Keep the two in sync; the test runs the inline script and compares. Editing it, even its whitespace, also changes its hash, which the Content-Security-Policy in `scripts/_headers.template` must list. `tests/deploy/test_030_deploy.sh` fails until it does, and prints the new hash (ADR-044).
 
 ---
 
@@ -328,7 +349,8 @@ The whole round trip, through Google, Facebook or a magic link, is in [`tests/ma
 
 `public/js/flags.js` (ISSUE-015, ADR-035) uploads, replaces and removes a member's flag, their picture everywhere on the site. The profile page shows it in its flag slot; the admin's user editor (ISSUE-024) will reuse it.
 
-- **Limits.** JPEG or PNG, at most 2 MB (2,097,152 bytes) and 1024 × 1024 pixels. The browser checks all of this before anything is sent: type and size, then the file's first bytes (a GIF renamed to `.png` is refused), then it decodes the picture to measure it. The bucket checks type and size again; only the browser checks pixels.
+- **Limits.** JPEG or PNG, at most 2 MB (2,097,152 bytes), of any width and height. There was a 1024 × 1024 pixel limit until ISSUE-036 dropped it (the Boss's decision, 2026-12-06). The browser checks all of this before anything is sent: type and size, then the file's first bytes (a GIF renamed to `.png` is refused), then it decodes the picture, which catches a corrupt file such as one cut short. The bucket checks type and size again; only the browser checks the bytes and the decode.
+- **Memory.** The decode briefly needs width × height × 4 bytes, about 48 MB for a 12-megapixel phone photo, freed straight away. Reading the size from the file's header would use less, but it can't tell a corrupt file from a good one, so the decode stays (ADR-035's amendment). If a phone ever struggles, shrink pictures in the browser before upload (a new issue). Don't swap the decode for a header reader.
 - **Where files go.** Bucket `flags`, at `{users.id}/{epoch-ms}.jpg` or `.png`. The folder is the profile id, not the auth user id; the bucket's policies refuse any other folder (ADR-018). `users.flag_url` holds the file's public URL.
 - **The order.** Upload, then save `flag_url`, then delete the old file. Removing clears `flag_url`, then deletes the file. A failed upload or save leaves the flag as it was. If the save's answer is lost, the row is read back to decide whether the new file can be deleted. Only files in that member's folder with names `flags.js` makes are ever deleted.
 - **Reusing it** (ISSUE-024):
@@ -506,6 +528,29 @@ The round trip, making a link and joining with it in a private window, is [`test
 
 ---
 
+## Admin: Emails panel
+
+`#/admin/emails` (`public/js/admin-emails.js`, ISSUE-027, ADR-043) has the two bulk emails, each sent by hand: the **RSVP follow-up** and the **event reminder**. Nothing here sends email itself. The panel opens the email in your own mail app, and you press Send there.
+
+- **Who gets it:** `selectRecipients(kind, users)`. The follow-up goes to the Invitations panel's non-responders (`selectNonResponders`: active guests whose RSVP is still `no_response`, including anyone who signed in but hasn't sent the registration form, marked in the list). The reminder goes to active guests who are coming. Removed guests get neither. Each section shows the count and every name and address before anything is sent. With nobody to send to, the button reads "Nobody to email" and is disabled.
+- **The subject and message** are prefilled by `buildEmailDraft()` from `EMAIL_TEMPLATES`, and can be edited. They're filled in with the year and event date (the Theme panel's row for `current_event_year()`), the site's address (`baseUrl`), and the location, which is the landing page's (`LANDING_COPY.location` in `landing.js`). There's no location in the database.
+- **Sending:** the button checks the subject and message aren't blank, then builds the email with `buildBulkEmail()` (email.js). An address it can't use is shown by name and nothing more happens. Then it asks first ("Email the event reminder to 18 guests?").
+  - **The usual case:** it opens a `mailto:` link with everyone in BCC. The link stays on the page, with **Copy and paste instead** for when no mail app opens or the wrong one does (Gmail in the browser, unless the browser has been set to handle `mailto:`).
+  - **A list too long for a link** (over 2,000 characters, roughly 50 to 70 guests): it shows the addresses, subject and message to copy into a new email, each with its own Copy button. Put the addresses in **BCC**, not To.
+- **Placeholder copy:** both templates are `placeholder: true` until CONTENT_CHECKLIST § RSVP Follow-Up and § Event Reminder are delivered, and the parts still to write read "[Placeholder: …]". A gold bar under the message says so while any is left. To deliver, rewrite the template's `subject` and `body` and set `placeholder: false`. `test_027` fails if any "[Placeholder: …]" is left once it's false. The location is delivered in `landing.js`. Keep private details (a home address, a phone number) out of the templates, because `public/` is served to anyone. Type them into the message before sending.
+- **No event date yet:** the panel says so with a link to the Theme panel, and the date's place in the message reads "[Placeholder: …]".
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load the guest list and the event date" | The console has Supabase's error. 42501 from `admin_list_users`: the session isn't an active admin's, or something is stripping the sign-in header (an ad blocker, see ISSUE-033). |
+| "This isn't an email address that can be used: …" | That guest's address has a comma, semicolon, space or similar, which a mail app could read as two people. Correct it in Supabase (the `users` table). The panel can't change addresses (ADR-040). |
+| Pressing the button does nothing visible, but the panel says the mail app should be open | No mail app is set up for `mailto:` links. Use **Copy and paste instead**, or set your browser or system to open `mailto:` links in your mail app. |
+| Someone you expected isn't in the list | Check their RSVP and whether they were removed on the Users panel. The follow-up is only for "no response"; the reminder is only for "coming". |
+
+The round trip on dev is [`tests/manual/test_027_bulk_email.md`](../tests/manual/test_027_bulk_email.md).
+
+---
+
 ## Email
 
 The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
@@ -531,7 +576,8 @@ The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):
      | openssl dgst -sha384 -binary | openssl base64 -A; echo
    ```
 3. In `public/index.html`, update the version in the script `src` and set `integrity="sha384-<hash>"`.
-4. Run `tests/run.sh`, then click through login on dev before deploying.
+4. In `scripts/_headers.template`, put the same new URL in the Content-Security-Policy's `script-src` (ADR-044). Otherwise production blocks the new file and shows "Board Game Olympics can't start".
+5. Run `tests/run.sh` and `tests/deploy/test_030_deploy.sh`, then click through login on dev before deploying.
 
 ---
 
@@ -541,10 +587,15 @@ Pushing to `master` deploys automatically. The site is a Cloudflare Worker that 
 
 - **What gets served:** `public/` only. That's set by `assets.directory` in [`wrangler.jsonc`](../wrangler.jsonc), at the repo root.
 - **Deploy command:** `npx wrangler deploy`, Cloudflare's default. Cloudflare's own tool runs it on Cloudflare's machine, so the repo still has no `package.json` and nothing to install.
-- **Build command** (from ISSUE-030): `sh scripts/write-config.sh`. It writes `public/config.js` from the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Until then the deployed page says "Board Game Olympics can't start", which is expected.
-- **Check a deploy:** `tests/deploy/test_034_workers_site.sh <site URL>` confirms the page is served and the repo-only files aren't. `--self-test` checks the script itself, offline.
+- **Build command:** `sh scripts/write-config.sh` (ISSUE-030). From the Worker's build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, it writes two gitignored files into `public/` before Wrangler uploads it:
+  - `config.js`, the Supabase settings, in `config.example.js`'s shape;
+  - `_headers`, the security headers Cloudflare adds to every response: `scripts/_headers.template` with the Supabase origin filled in, so the Content-Security-Policy allows exactly that project (ADR-044). Wrangler reads it as settings and doesn't serve it.
 
-Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003 and ADR-030 for the reasons.
+  The build fails, writing nothing, if a variable is missing or empty, the key isn't a publishable key (a secret key is refused with a reminder to revoke it), or the URL isn't just `https://<ref>.supabase.co`. The build log says which.
+- **Security headers:** edit `scripts/_headers.template`, never `public/_headers`, which every build overwrites. Neither `python3 -m http.server` nor `tests/run.sh` sends them, so locally the site runs without a CSP; `tests/deploy/test_030_deploy.sh` is what checks the page under it.
+- **Check a deploy:** `tests/deploy/test_030_deploy.sh <site URL>` runs test_034's checks (the page is served, the repo-only files aren't), then checks `/config.js` and the security headers. Run it against a preview before merging a change to the build, and against `https://boardgameolympics.net` after.
+
+Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003, ADR-030 and ADR-044 for the reasons. **Launch day:** [`tests/manual/test_030_launch.md`](../tests/manual/test_030_launch.md) puts every production setup step from both setup guides in order, then smoke-tests the live site.
 
 ## Workflow
 
@@ -563,7 +614,7 @@ Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./C
 
 **Placeholder copy is marked** so none reaches production by accident (ADR-024):
 - On the page it reads "[Placeholder: …]".
-- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`).
+- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`; `EMAIL_TEMPLATES` in `public/js/admin-emails.js`, the bulk emails' wording).
 - To deliver a piece, replace the text and remove the mark.
 - To list what's left:
   ```sh

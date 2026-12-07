@@ -21,9 +21,10 @@
 # checks must pass. The second serves the whole repo, the mistake this script
 # exists to catch, and the checks must fail and name the exposed paths.
 #
-# Until ISSUE-030 adds scripts/write-config.sh, the deployed page shows "Board
-# Game Olympics can't start". That's expected, and it still passes here: the
-# page and its title are served; only its Supabase settings are missing.
+# It doesn't need config.js: a site whose build command never ran shows "Board
+# Game Olympics can't start", but its page and title are still served, so it
+# passes here. tests/deploy/test_030_deploy.sh runs this script, then checks
+# /config.js and the security headers too (ISSUE-030).
 #
 # Needs bash and curl. --self-test also needs python3 (standard library only).
 # Exit codes: 0 = all passed, 1 = failures, 2 = setup problem.
@@ -53,12 +54,13 @@ readonly MUST_BE_MISSING=(
 )
 
 # The --self-test leaky server must expose at least these. They all exist in
-# the repo today. /scripts/ doesn't exist until ISSUE-030, so it isn't required.
+# the repo.
 readonly SELF_TEST_MUST_REPORT=(
   "/wrangler.jsonc"
   "/documentation/SPEC.md"
   "/db/"
   "/tests/"
+  "/scripts/"
   "/CLAUDE.md"
 )
 
