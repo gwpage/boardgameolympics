@@ -1653,7 +1653,7 @@ The admin can delete any message, from the board or from the admin panel.
 - **Status:** In Progress — dev acceptance pending: the Boss runs `tests/manual/test_027_bulk_email.md` on dev (no migration, no SQL test)
 - **Branch:** `issue/027-admin-bulk-email`
 - **Spec Reference:** SPEC.md § Email Actions
-- **PR:** —
+- **PR:** #35
 
 ### Description
 Manual, button-triggered emails: nudge non-responders, and remind attendees before the event.
