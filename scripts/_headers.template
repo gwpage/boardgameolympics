@@ -1,17 +1,18 @@
 # scripts/_headers.template: the site's security headers (ISSUE-030, ADR-044).
 #
 # WHAT THIS IS
-#   Cloudflare adds the headers below to every response, if they're in a file
-#   named _headers at the top of the folder it serves (public/). Wrangler reads
-#   that file as settings at deploy time and never serves it.
+#   Cloudflare adds the headers below to every static file it serves, if
+#   they're in a file named _headers at the top of the folder it serves
+#   (public/). Wrangler reads that file as settings at deploy time and never
+#   serves it. Answers the Worker script makes (/api/*, ISSUE-033) don't get
+#   them: those are Supabase's answers, passed back as they are.
 #
 #   This is the template for that file. scripts/write-config.sh, the Worker's
-#   build command, copies it to public/_headers on every deploy and puts the
-#   Supabase project's origin (https://<ref>.supabase.co, taken from the
-#   SUPABASE_URL build variable) wherever __SUPABASE_ORIGIN__ appears on a
-#   line that isn't a comment. The production project doesn't exist yet, and
-#   previews may use another one, so the origin can't be written here.
+#   build command, copies it to public/_headers on every deploy.
 #   public/_headers is gitignored, like config.js. Edit THIS file, never that one.
+#   (Until ISSUE-033 the build also filled in the Supabase origin here. Since
+#   every Supabase request now goes to the site's own /api, nothing is filled
+#   in, but the copy step stays so there's still one place to edit.)
 #
 # FORMAT (Cloudflare's, checked against Wrangler's parser on 2026-12-06)
 #   - A line starting with "/" is a path; "/*" is every path.
@@ -51,13 +52,17 @@
   #   style-src 'self'      css/styles.css only. So no style="…" attributes in
   #                           HTML or in strings set with innerHTML, and no
   #                           <style> elements; element.style.x = … still works.
-  #   img-src               This site, and Supabase Storage for flag pictures
-  #                           (ADR-035). A flag URL that points anywhere else
-  #                           is blocked. No blob: or data: is needed.
-  #   connect-src           This site, and the Supabase project: the database,
-  #                           sign-in, Storage uploads and the invite-user Edge
-  #                           Function all live on that one origin. ISSUE-033's
-  #                           proxy would make this (and img-src) 'self' only.
+  #   img-src 'self'        This site only. Flag pictures come through the
+  #                           site's /api proxy: util.js's avatarUrl shows every
+  #                           stored flag from the client's own address
+  #                           (ADR-026). An image anywhere else is blocked. No
+  #                           blob: or data: is needed.
+  #   connect-src 'self'    This site only. The database, sign-in, Storage
+  #                           uploads and the invite-user Edge Function are all
+  #                           reached through /api (ISSUE-033, ADR-026), so a
+  #                           script injected by a cross-site scripting bug
+  #                           can't send data to any other server, not even
+  #                           another Supabase project.
   #   object-src 'none'     No plugins.
   #   base-uri 'none'       No <base> element, so relative links can't be
   #                           redirected. The page has none.
@@ -67,7 +72,7 @@
   #                           (clickjacking).
   # Sign-in redirects (Google, Facebook, magic links) are page navigations,
   # which a CSP doesn't restrict, so they need nothing here.
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-JV/RjzUtVdvAs9EJW1PfcOPDnXSmGmKzNNQF72NZBzE=' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js; style-src 'self'; img-src 'self' __SUPABASE_ORIGIN__; connect-src 'self' __SUPABASE_ORIGIN__; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-JV/RjzUtVdvAs9EJW1PfcOPDnXSmGmKzNNQF72NZBzE=' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 
   # Browsers must use the Content-Type the server sends, never guess one, so
   # an uploaded file can't be run as a script.
@@ -75,7 +80,9 @@
 
   # Other sites see only "https://boardgameolympics.net/", never the full
   # address, which can hold an invite token (?invite=…). This site's own pages
-  # see the full address. It's also what modern browsers do by default.
+  # see the full address, and so do its /api requests, which the proxy passes
+  # on to Supabase. Supabase gets the token anyway: the membership check sends
+  # it. It's also what modern browsers do by default.
   Referrer-Policy: strict-origin-when-cross-origin
 
   # The site never uses the camera, microphone or location, so no script on

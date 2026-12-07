@@ -1,20 +1,31 @@
 #!/bin/sh
 #
 # scripts/write-config.sh: the Worker's build command (ISSUE-030, ADR-003,
-# ADR-030, ADR-044).
+# ADR-030, ADR-044, ISSUE-033, ADR-026).
 #
 # WHAT IT DOES
-#   Writes the two files in public/ that hold per-project settings and so are
+#   Writes the two files in public/ that are made at deploy time and so are
 #   never committed (both are gitignored):
-#     config.js  The Supabase Project URL and publishable key, which the
-#                browser loads before the app. Same shape as
-#                public/config.example.js.
-#     _headers   The security headers Cloudflare adds to every response:
-#                scripts/_headers.template with the Supabase origin filled in,
-#                so the Content-Security-Policy allows exactly this project
-#                (ADR-044).
-#   Wrangler then uploads public/ (wrangler.jsonc). It reads _headers as
-#   settings and doesn't serve it.
+#     config.js  Where the browser sends Supabase requests, and the
+#                publishable key. Same shape as public/config.example.js.
+#                The URL is always '/api', the site's own address: the
+#                Worker script (worker/api-proxy.js) forwards /api/* to the
+#                project, so ad blockers that strip the sign-in token from
+#                requests to another site have nothing to strip (ADR-026).
+#     _headers   The security headers Cloudflare adds to every static file:
+#                a copy of scripts/_headers.template (ADR-044). Its
+#                Content-Security-Policy allows requests and pictures from
+#                the site itself only, since everything goes through /api.
+#   Wrangler then uploads public/ and the Worker script (wrangler.jsonc). It
+#   reads _headers as settings and doesn't serve it.
+#
+# THE TWO SUPABASE_URLs
+#   The Worker forwards to wrangler.jsonc's vars.SUPABASE_URL, a runtime
+#   variable: a running Worker can't see build variables. The key in
+#   config.js only works with its own project. So this script stops the build
+#   unless the SUPABASE_URL build variable, set beside the key, names the same
+#   project as wrangler.jsonc. Changing projects means changing both, and the
+#   build says so if one is missed.
 #
 # WHO RUNS IT
 #   Cloudflare Workers Builds, on every push (production and previews), as the
@@ -41,10 +52,12 @@
 #   - a key that isn't a publishable key: a legacy anon or service_role key (a
 #     JWT; service_role is a secret too), or the placeholder;
 #   - a URL that isn't https://<host>, with nothing after the host but an
-#     optional "/", or that is still the placeholder. The origin also goes
-#     into _headers, so nothing else may get through: a stray line break would
-#     add a header line of its own;
-#   - a space or control character (such as a pasted line break) in either.
+#     optional "/", or that is still the placeholder. It's compared with
+#     wrangler.jsonc's and printed in the build log, so nothing else may get
+#     through;
+#   - a space or control character (such as a pasted line break) in either;
+#   - wrangler.jsonc missing, without exactly one "SUPABASE_URL": "…" line,
+#     still holding the placeholder, or naming a different project.
 #   The values the browser sees are checked again at start-up
 #   (validateConfig in public/js/supabase.js).
 #
@@ -56,8 +69,9 @@
 # It never prints the key. Build logs are visible to anyone with access to the
 # Cloudflare account, and a mistaken secret key must not end up in them.
 #
-# Exit codes: 0 = both files written, 1 = couldn't write them,
-# 2 = settings missing or wrong, or a usage error (nothing written).
+# Exit codes: 0 = both files written, 1 = couldn't write them (or a repo
+# file is missing or malformed), 2 = settings missing or wrong, or a usage
+# error (nothing written).
 
 set -eu
 
@@ -74,11 +88,20 @@ readonly PUBLISHABLE_KEY_PREFIX='sb_publishable_'
 readonly SECRET_KEY_PREFIX='sb_secret_'
 # Legacy anon and service_role keys are JWTs, which always start like this.
 readonly LEGACY_JWT_PREFIX='eyJ'
-# public/config.example.js's placeholder, in case it's copied into the dashboard.
+# public/config.example.js's placeholder, in case it's copied into the
+# dashboard. wrangler.jsonc holds it too until the real URL is set.
 readonly PLACEHOLDER_URL='https://your-project.supabase.co'
-# The token in the template that becomes the origin.
-readonly ORIGIN_PLACEHOLDER='__SUPABASE_ORIGIN__'
 readonly TEMPLATE_NAME='_headers.template'
+# config.js's URL: the site's own address, where the Worker script forwards
+# to Supabase (ADR-026). public/js/supabase.js's SAME_ORIGIN_API_PATH.
+readonly SAME_ORIGIN_API_PATH='/api'
+# At the repo root, beside scripts/. Its vars.SUPABASE_URL is where the Worker
+# forwards. It's read with grep and sed, so the setting must stay on one line
+# of its own (tests/js/test_034_hosting_config.js checks it does).
+readonly WRANGLER_NAME='wrangler.jsonc'
+# A line that sets "SUPABASE_URL": "…". Comment lines start with // instead.
+readonly WRANGLER_URL_LINE='^[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"'
+readonly WRANGLER_HELP="Set it in $WRANGLER_NAME (vars) and push (SETUP_CLOUDFLARE.md Step 4)."
 # Cloudflare skips a longer _headers line without failing the build.
 readonly MAX_HEADERS_LINE_LENGTH=2000
 readonly SETTINGS_HELP="Set it in the Worker's Settings → Build → Variables and secrets (SETUP_CLOUDFLARE.md)."
@@ -104,6 +127,7 @@ fi
 script_dir=$(dirname "$0")
 script_dir=$(cd "$script_dir" && pwd) || fail "can't find this script's own folder." "$EXIT_WRITE_FAILED"
 template="$script_dir/$TEMPLATE_NAME"
+wrangler_config="$script_dir/../$WRANGLER_NAME"
 out_dir="${1:-$script_dir/../public}"
 
 if [ ! -d "$out_dir" ]; then
@@ -172,10 +196,23 @@ if [ "$origin" = "$PLACEHOLDER_URL" ]; then
   fail "SUPABASE_URL is still the placeholder from config.example.js. Use the project's real Project URL."
 fi
 
-# The template must have somewhere to put the origin, or the CSP would block
-# every call to Supabase.
-if ! grep -v '^[[:space:]]*#' "$template" | grep -qF "$ORIGIN_PLACEHOLDER"; then
-  fail "$template has no $ORIGIN_PLACEHOLDER outside comments, so the CSP wouldn't allow Supabase." "$EXIT_WRITE_FAILED"
+# --- The Worker's SUPABASE_URL (wrangler.jsonc) -----------------------------
+
+# See THE TWO SUPABASE_URLs in the header.
+if [ ! -r "$wrangler_config" ]; then
+  fail "$WRANGLER_NAME isn't beside scripts/, so the Worker's SUPABASE_URL can't be checked." "$EXIT_WRITE_FAILED"
+fi
+url_lines=$(grep -c "$WRANGLER_URL_LINE" "$wrangler_config" || true)
+if [ "$url_lines" != 1 ]; then
+  fail "$WRANGLER_NAME must set \"SUPABASE_URL\": \"…\" in vars on exactly one line of its own; found $url_lines." "$EXIT_WRITE_FAILED"
+fi
+worker_url=$(sed -n 's/^[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$wrangler_config")
+worker_url="${worker_url%/}"
+if [ "$worker_url" = "$PLACEHOLDER_URL" ]; then
+  fail "$WRANGLER_NAME's vars.SUPABASE_URL, where the Worker sends requests, is still the placeholder. Make it $origin, the same as the SUPABASE_URL build variable. $WRANGLER_HELP"
+fi
+if [ "$worker_url" != "$origin" ]; then
+  fail "SUPABASE_URL is $origin, but $WRANGLER_NAME's vars.SUPABASE_URL, where the Worker sends requests, is $worker_url. The key only works with its own project, so make both the same Project URL. $WRANGLER_HELP"
 fi
 
 # --- Writing -----------------------------------------------------------------
@@ -187,7 +224,7 @@ tmp_headers="$out_dir/._headers.$$"
 trap 'rm -f "$tmp_config" "$tmp_headers"' EXIT
 trap 'exit "$EXIT_WRITE_FAILED"' HUP INT TERM
 
-url_js=$(js_string_contents "$origin")
+url_js=$(js_string_contents "$SAME_ORIGIN_API_PATH")
 key_js=$(js_string_contents "$key")
 
 {
@@ -195,6 +232,7 @@ key_js=$(js_string_contents "$key")
     '// config.js: GENERATED by scripts/write-config.sh at deploy time (ADR-003, ADR-030).' \
     "// Don't edit it: change the Worker's build variables in Cloudflare instead." \
     '// The publishable key is safe in the browser: Row Level Security protects the data.' \
+    "// SUPABASE_URL is this site's own $SAME_ORIGIN_API_PATH: the Worker script forwards it to $origin (ADR-026)." \
     '// public/config.example.js explains each setting.'
   printf 'const CONFIG = {\n'
   printf "  SUPABASE_URL: '%s',\n" "$url_js"
@@ -202,14 +240,12 @@ key_js=$(js_string_contents "$key")
   printf '};\n'
 } >"$tmp_config" || fail "couldn't write $tmp_config." "$EXIT_WRITE_FAILED"
 
-# The origin holds only https://, letters, digits, dots and dashes (checked
-# above), none of them special in a sed replacement or the | delimiter.
 {
   printf '%s\n' \
     '# _headers: GENERATED by scripts/write-config.sh at deploy time (ADR-044).' \
     '# Edit scripts/_headers.template instead; this file is rewritten on every deploy.' \
     ''
-  sed "/^[[:space:]]*#/!s|$ORIGIN_PLACEHOLDER|$origin|g" "$template"
+  cat "$template"
 } >"$tmp_headers" || fail "couldn't write $tmp_headers." "$EXIT_WRITE_FAILED"
 
 if ! awk -v max="$MAX_HEADERS_LINE_LENGTH" 'length($0) > max { too_long = 1 } END { exit too_long }' "$tmp_headers"; then
@@ -219,5 +255,5 @@ fi
 mv -f "$tmp_config" "$out_dir/config.js" || fail "couldn't create $out_dir/config.js." "$EXIT_WRITE_FAILED"
 mv -f "$tmp_headers" "$out_dir/_headers" || fail "couldn't create $out_dir/_headers." "$EXIT_WRITE_FAILED"
 
-# The origin isn't secret (it's in config.js for everyone); the key is never printed.
+# The origin isn't secret (sign-in links name it); the key is never printed.
 printf 'write-config: wrote config.js and _headers in %s for %s\n' "$out_dir" "$origin"

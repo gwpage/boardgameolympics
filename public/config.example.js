@@ -10,6 +10,11 @@
  *   Cloudflare's build step generates public/config.js at deploy time from
  *   the Worker's SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY build variables
  *   (scripts/write-config.sh, ADR-030). Never commit real values.
+ *   There, SUPABASE_URL is '/api', the site's own address: a Worker script
+ *   forwards /api/* to the Supabase project, so ad blockers that strip the
+ *   sign-in token from requests to another site have nothing to strip
+ *   (ISSUE-033, ADR-026). Locally there's no Worker script, so use the
+ *   project's own https://<ref>.supabase.co, as below.
  *
  * SAFETY
  *   The publishable key is safe in the browser: Row Level Security protects the
