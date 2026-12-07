@@ -1740,6 +1740,9 @@ One admin action that archives the past year and resets the site for the next ev
 ### Notes
 - Depends on: 016, 018, 021.
 - From ISSUE-016: the board asks `current_event_year()` once per visit to the dashboard. A member with it open during the reset keeps seeing last year's list until they reload; RLS returns nothing more for the old year, and anything they post goes into the new year.
+- From ISSUE-023 (ADR-042):
+  - `create_email_invitations` counts an address as already invited only when it has a pending email invitation for **this** year. After the reset, last year's pending ones don't block re-inviting anyone, so nothing extra is needed here.
+  - This issue's migration should add a row to the migration table in SETUP_SUPABASE.md Step 6, which ISSUE-023 added.
 - Browsing archived years is out of scope (SPEC § Yearly Lifecycle).
 - From ISSUE-003: the admin can insert the new year's `event_settings` row and clear profiles directly, but those are separate requests that can half-fail. Prefer one `SECURITY DEFINER`, admin-checked RPC that does it all in one transaction.
 - From ISSUE-004: old flag files stay in each member's folder after the reset. The folder policies still let that member, or the admin, delete them, so the archive of flag files is best-effort, not protected. ISSUE-015's "delete the previous file" step won't touch them, because `flag_url` is null after the reset.
@@ -1872,6 +1875,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
   - Facebook: `email` permission, privacy policy and data-deletion URLs (CONTENT_CHECKLIST § Legal Pages), app **Live**, provider switched on. Otherwise remove it from `LOGIN_PROVIDERS` before launch, because its button would lead to a Supabase error page.
   - After deploying, smoke-test one Google and one magic-link sign-in on prod with a real invitation. `tests/manual/test_011_sign_in.md` is written for dev, but its rows 1–4 and 9–10 apply.
 - From ISSUE-015 (ADR-035): flags are `<img>`s from `https://<ref>.supabase.co/storage/v1/object/public/flags/…`, so the CSP's `img-src` needs the Supabase origin (or `'self'` only, once ISSUE-033's proxy serves them). Uploads go to the same origin under `connect-src`. Nothing needs `blob:`: the upload measures pictures with `createImageBitmap` and never shows a `blob:` URL. Add a flag upload and a replace to the prod smoke checklist (`tests/manual/test_015_flag_upload.md` rows 3 and 6).
+- From ISSUE-023 (ADR-042): apply `008_email_invitations.sql` on prod along with the others (SETUP_SUPABASE.md Step 6 now lists every migration in a table). Supabase caps how many emails a project sends an hour. Check that limit (Authentication → Rate Limits) before sending a large batch of invitations. Past it, sends fail and those invitations stay pending, so they can be sent again later with Send again.
 ---
 
 ## [ISSUE-031] Supabase keep-alive
