@@ -1003,6 +1003,12 @@ describe('admin emails: layout', () => {
         buttonHeights: [...panel.querySelectorAll('button')].filter(visible).map((button) => button.getBoundingClientRect().height),
         fieldsFit: [...panel.querySelectorAll('input, textarea')].filter(visible).every((field) => field.getBoundingClientRect().right <= width),
         messageRows: sectionOf(panel, EMAIL_KIND.EVENT_REMINDER).body.getBoundingClientRect().height,
+        // Each field's width against its form's, and the Send button's.
+        widths: Object.values(EMAIL_KIND).map((kind) => {
+          const { form, subject, body, send } = sectionOf(panel, kind);
+          const width = (element) => element.getBoundingClientRect().width;
+          return { form: width(form), subject: width(subject), body: width(body), send: width(send) };
+        }),
       };
     } finally {
       frame.remove();
@@ -1016,6 +1022,15 @@ describe('admin emails: layout', () => {
     assert(buttonHeights.length >= 4, `measured ${buttonHeights.length} buttons`);
     for (const height of buttonHeights) {
       assert(height >= MIN_TOUCH_TARGET_PX, `a button is ${height}px tall`);
+    }
+  });
+
+  it('the subject and message fill the form, and the button keeps its own width', async () => {
+    const { widths } = await panelAt(PHONE_WIDTH_PX);
+    for (const { form, subject, body, send } of widths) {
+      assert(Math.abs(subject - form) < 1, `the subject is ${subject}px in a ${form}px form`);
+      assert(Math.abs(body - form) < 1, `the message is ${body}px in a ${form}px form`);
+      assert(send < form * 0.75, `the button is ${send}px in a ${form}px form, not stretched across it`);
     }
   });
 
