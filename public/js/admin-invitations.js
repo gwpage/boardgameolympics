@@ -1062,7 +1062,8 @@ function createEmailSection({ doc, client, siteUrl, isActive, addInvitations }) 
   };
 
   async function retry(result) {
-    // A line is redrawn as soon as Retry starts, but the old button can still be clicked once from a script.
+    // Only a failed send that another try could fix. Anything else (already sending again after a double
+    // press, or sent) is ignored; this is the one guard, whatever happens to the buttons.
     if (result.state !== RESULT_STATE.FAILED || !result.retry) {
       return;
     }
@@ -1147,8 +1148,8 @@ function renderResult(doc, result, onRetry) {
   let retryButton = '';
   if (result.state === RESULT_STATE.FAILED && result.retry) {
     retryButton = create(doc, 'button', { type: 'button', class: 'login-submit invitations-retry' }, INVITATIONS_TEXT.RETRY);
+    // No need to disable it: Retry redraws this line at once, without the button, and retry() ignores a second press.
     retryButton.addEventListener('click', () => {
-      retryButton.disabled = true;
       onRetry();
     });
   }
