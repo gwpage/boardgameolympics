@@ -1441,7 +1441,7 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
 ## [ISSUE-023] Admin — email invitations
 
 - **Type:** Feature
-- **Status:** In Progress — dev acceptance pending: the Boss applies `db/migrations/008_email_invitations.sql` to dev, runs `tests/db/test_023_email_invitations.sql` in the dev SQL Editor (and `test_003_rls.sql` and `test_021_invitations.sql`, which should pass unchanged), then runs `tests/manual/test_023_email_invitations.md` on dev
+- **Status:** Complete (dev acceptance passed 2026-12-07: the Boss applied `db/migrations/008_email_invitations.sql` to dev, ran `tests/db/test_023_email_invitations.sql`, `test_003_rls.sql` and `test_021_invitations.sql` in the dev SQL Editor and `tests/manual/test_023_email_invitations.md` on dev, on the branch with master merged in; all passed)
 - **Branch:** `issue/023-admin-email-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management (Email invitation)
 - **PR:** #36
@@ -1464,13 +1464,13 @@ Invite one or more people by email.
 - [x] SQL: It skips emails that have a pending invite or an active profile, and returns tokens.
 - [x] Added (SQL): addresses trimmed and lowercased, answered in the order given with every column the panel reads; a removed profile is `removed`; a profile beats a pending invitation; a revoked invitation and last year's don't count; the same address twice in one call gets one invitation; bad entries (blank, null, too long, two @) come back `invalid` without stopping the rest; an empty or null list gives nothing; the invited person signs in and `claim_membership` lets them in, after which the address is `registered`; the panel can revoke one and invite again; `SECURITY DEFINER`, empty `search_path`, argument named `emails`; EXECUTE for `authenticated` only.
 - [x] Added (JS): the sign-in form's address rule; pasted "Name <address>" and `mailto:` leftovers refused; the form's errors (nothing typed, bad entries named, too many) with focus and `aria-invalid`; one database call with each address once; busy button and one call on a double press; sends one at a time, in order, each with its own link; a result per address with the reason; the summary; new invitations in the list and the box emptied; a database failure keeps the text and sends nothing; a failed send keeps its invitation pending, with Retry sending the same link, once on a double press; "already has a login" explained without Retry; a new batch replaces the results; database text as text; leaving halfway still sends the rest without touching the panel; Send again on pending email invitations (sent, failure, login, double press); on a phone nothing overflows and every button is 44 px; on a wide screen the box fills the section. `test_021_admin_invitations.js` now expects the form instead of the placeholder, and Send again beside Revoke on a pending email invitation.
-- [ ] Manual (Boss, on dev): `tests/manual/test_023_email_invitations.md`.
+- [x] Manual (Boss, on dev, passed 2026-12-07): `tests/manual/test_023_email_invitations.md`.
 
 ### Tasks
 - [x] Write tests
 - [x] RPC (`db/migrations/008_email_invitations.sql`)
 - [x] UI and send integration (`public/js/admin-invitations.js`, `public/css/styles.css`)
-- [ ] Apply `008_email_invitations.sql` to dev, run `tests/db/test_023_email_invitations.sql` there, and run `tests/manual/test_023_email_invitations.md` (Boss)
+- [x] Apply `008_email_invitations.sql` to dev, run `tests/db/test_023_email_invitations.sql` there, and run `tests/manual/test_023_email_invitations.md` (Boss)
 
 ### Notes
 - Depends on: 021, 022.
