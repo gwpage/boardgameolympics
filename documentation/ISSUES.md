@@ -1651,37 +1651,63 @@ The admin can delete any message, from the board or from the admin panel.
 ## [ISSUE-027] Admin — bulk emails (RSVP follow-up, event reminder)
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-07: the Boss ran `tests/manual/test_027_bulk_email.md` on dev, on the branch with master merged in; all passed. No migration, no SQL test.)
 - **Branch:** `issue/027-admin-bulk-email`
 - **Spec Reference:** SPEC.md § Email Actions
-- **PR:** —
+- **PR:** #35
 
 ### Description
 Manual, button-triggered emails: nudge non-responders, and remind attendees before the event.
 
 ### Acceptance Criteria
-- [ ] "RSVP follow-up" goes to active users with `no_response`. "Event reminder" goes to active users who are `attending`.
-- [ ] Shows the recipient count and list before sending and requires confirmation. Sending is disabled with zero recipients.
-- [ ] Subject and body are prefilled from templates (event date, location, site URL) and can be edited before sending.
-- [ ] Sends through the ISSUE-022 mechanism and shows the result.
+- [x] "RSVP follow-up" goes to active users with `no_response`. "Event reminder" goes to active users who are `attending`. *As built:* the follow-up is the Invitations panel's `selectNonResponders()`, so it includes people who signed in but haven't sent the registration form, marked in the list (ADR-037, ADR-043; for the Boss to confirm).
+- [x] Shows the recipient count and list before sending and requires confirmation. Sending is disabled with zero recipients. *As built:* every name and address, in columns on a wide screen; the browser's `confirm()` names the email and the count; with nobody, the button reads "Nobody to email" and the section says why.
+- [x] Subject and body are prefilled from templates (event date, location, site URL) and can be edited before sending. *As built:* the location is the landing page's (`LANDING_COPY.location`), as the data model has none. The wording is placeholder copy, marked "[Placeholder: …]", with a gold warning while any is left.
+- [x] Sends through the ISSUE-022 mechanism and shows the result. *As built:* `buildBulkEmail()` builds the email, and a `RangeError` is shown as it is. Link mode opens the `mailto:` link and then offers it again, with copy and paste as a fallback. Copy mode shows the BCC list, subject and message with Copy buttons.
 
 ### Tests
-- **Test file(s):** `tests/js/test_027_bulk_email.js`
-- [ ] `selectRecipients('rsvp_followup')` returns only active `no_response` users.
-- [ ] `selectRecipients('event_reminder')` returns only active `attending` users.
-- [ ] Deactivated users are excluded from both.
-- [ ] Templates fill in the event date and site URL.
-- [ ] Send is disabled with zero recipients and requires confirmation.
+- **Test file(s):** `tests/js/test_027_bulk_email.js`, `tests/manual/test_027_bulk_email.md`
+- [x] `selectRecipients('rsvp_followup')` returns only active `no_response` users.
+- [x] `selectRecipients('event_reminder')` returns only active `attending` users.
+- [x] Deactivated users are excluded from both.
+- [x] Templates fill in the event date and site URL.
+- [x] Send is disabled with zero recipients and requires confirmation.
+- [x] Added (JS): the follow-up is exactly `selectNonResponders()`; the reminder is sorted by name as people sort names (ties by id); `is_active` must be exactly `true`; not-coming guests get neither; the input is left alone; an unknown kind throws. Templates: the date with its weekday, the site address as given (local or live), the year in each subject, the date in the reminder's subject, the location (by default the landing page's, still marked); a missing date leaves a marked gap naming the Theme panel, never "null"; "[Placeholder: …]" present exactly while `placeholder: true`; plain text with `\n`. `loadEmailData` reads the Theme panel's columns for this year and `admin_list_users()` with `GUEST_COLUMNS`, gives a null date when there's no row, and rejects with the error as it came. The panel: loading; the intro; regions named by their headings; the count and list (the Invitations panel's wording and "hasn't sent the form" mark); prefilled, labelled, editable fields; the button names the count; the question names the email and count and mentions BCC; Cancel opens nothing; OK opens a `mailto:` with exactly the recipients in BCC and the subject and message as shown, trimmed and as edited; the link again and copy and paste afterwards; copy mode for a long list (no link opened, three read-only labelled fields, Copy uses the clipboard, Ctrl+C selection where it refuses); `buildBulkEmail`'s `RangeError` shown, with nothing asked or opened; blank subject or message pointed out by field, with focus; the placeholder warning, which follows typing and is repeated in the question; editing clears the result; a browser that refuses to open the link; the no-date notice with a link to the Theme panel; database text shown as text; a failed load with Try again; late answers after leaving ignored; this page's address without `baseUrl`; in `admin.js` instead of the placeholder; on a 360 px phone with the real stylesheet nothing overflows, every button is 44 px, the fields fill the form and Send keeps its own width, and the message box is tall enough to read.
+- [x] Manual (Boss, on dev, passed 2026-12-07): `tests/manual/test_027_bulk_email.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] Recipient selection and templates
-- [ ] Emails panel UI
+- [x] Write tests
+- [x] Recipient selection and templates
+- [x] Emails panel UI
+- [x] Run `tests/manual/test_027_bulk_email.md` on dev (Boss)
 
 ### Notes
 - Depends on: 020, 022.
 - Email copy comes from CONTENT_CHECKLIST § RSVP Follow-Up / § Event Reminder (placeholders until delivered).
 - From ISSUE-021 (ADR-037): the RSVP follow-up's recipients are `selectNonResponders(users)` from `public/js/admin-invitations.js` (active, `rsvp === 'no_response'`, sorted by name), fed by `loadGuests(client)` (`admin_list_users()` with `GUEST_COLUMNS`). Reuse it so the Invitations panel's non-responders and the follow-up's recipients can't disagree. It includes people who signed in but haven't sent the registration form (`registered_at` null); the Boss may narrow that (ADR-037).
+- **As built (2026-12-06), ADR-043:**
+  - **`public/js/admin-emails.js`** exports `renderEmailsPanel`, `selectRecipients`, `buildEmailDraft`, `hasPlaceholder`, `loadEmailData`, `EMAIL_KIND`, `EMAIL_TEMPLATES`, `EMAILS_TEXT`, `EVENT_LOCATION` and `PLACEHOLDER_MARK`. `admin.js` changed only by importing `renderEmailsPanel` (directly after the Theme import) into the `emails` entry. No migration, and no change to `admin-invitations.js`, `admin-theme.js`, `email.js` or `auth.js`.
+  - **Reused, not copied:** `selectNonResponders`, `loadGuests`, `copyText` and `INVITATIONS_TEXT` (admin-invitations.js); `loadThemeSettings` (admin-theme.js); `buildBulkEmail` and `BULK_EMAIL` (email.js); `siteBaseUrl` (auth.js); `fieldError` and `showFieldErrors` (registration.js); `LANDING_COPY` (landing.js).
+  - **Sending:** check that the subject and message aren't blank, then `buildBulkEmail()` (a `RangeError` is shown and stops there), then `confirm()`, then either `location.assign(mailto)` or the copy-and-paste fields. The panel writes nothing to the database and can't know whether the admin pressed Send.
+  - **Templates:** `EMAIL_TEMPLATES[kind]` has `placeholder: true`, `subject(facts)` and `body(facts)`. The facts are the year, the event date as the sidebar writes it, `baseUrl`, and the landing page's location. Delivering the copy means rewriting them and setting `placeholder: false`. A test fails if any "[Placeholder: …]" is left once the flag is false.
+  - **Stylesheet:** a new "Admin: Emails panel" section at the end of `styles.css`. The people sit in as many columns as fit, a gold bar marks leftover placeholders, and the copy-and-paste fields each have their Copy button.
+  - **Decisions beyond the issue text (ADR-043), for the Boss:**
+    - The follow-up includes people who signed in but haven't sent the form (the shared rule; narrowing `selectNonResponders` narrows both panels).
+    - The location comes from the landing page's copy.
+    - Placeholder text warns but doesn't block sending.
+    - The reminder's subject names the date rather than "in 1 week".
+    - After a link opens, **Copy and paste instead** is offered too, for Gmail in the browser.
+    - An address `buildBulkEmail` refuses can only be corrected in Supabase (ADR-040: no email changes).
+    - The admin gets the email too when their own RSVP matches.
+- Results:
+  - `tests/run.sh`: PASS 779/779 (56 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. Before the panel existed, every new test failed for the right reason: first the missing module, then, against an empty stub, 50 of 55 on behaviour. The 5 that passed against the stub are negative checks, and the deliberate breaks cover them.
+  - 35 deliberate breaks, each alone and then restored, all caught:
+    - 31 to `admin-emails.js`: the reminder ignoring `is_active`, or also taking `no_response`; the follow-up with a rule of its own; the reminder unsorted; an unknown kind accepted; the follow-up without the date; the reminder without the site address; a missing date shown as "null"; the placeholder flag off while the mark stays; a location not from the landing page; Send enabled with nobody to send to; a submit with nobody going on anyway; no confirmation; copy mode treated as a link; the `RangeError`'s message not shown; the edited subject ignored; the message not trimmed; editing leaving the old result; the warning not following typing; the question silent about placeholders; a late answer drawn after leaving; a load failure not logged; names set as HTML; no "hasn't sent the form" mark; no notice without a date; a refused link treated as opened; the link again without its `href`; `baseUrl` ignored; Copy never using the clipboard; editable copy fields; the first recipient dropped.
+    - 1 to `admin.js`: the placeholder back.
+    - 3 to `styles.css`: fields not stretched, Send stretched across the form, 32 px Copy buttons.
+    - Before the breaks, a read-through found that nothing would catch the fields shrinking to their natural width. The field-width layout test was added then, and it catches both width breaks.
+  - Checked by eye in light and dark themes, at 360 px and 1280 px, against a fake client: both sections loaded, the result after a press (link mode with copy and paste opened), copy mode with 97 guests, nobody to send to, and no event date. That found one flaw: in the people grid a short entry stretched to its row's height, which pushed its address down. Fixed with `align-content: start`. Headless Chrome won't lay a page out narrower than 500 px, so the 360 px look was checked in a 360 px container, and the layout tests use a 360 px iframe. Not yet checked signed in on dev.
+  - Seen on the way, not changed (shared files): `copyText()`'s console warning on a refused clipboard says "Admin invitations: … the link is selected", which reads oddly when the Emails panel copies.
 
 ---
 
@@ -1730,6 +1756,10 @@ One admin action that archives the past year and resets the site for the next ev
 - From ISSUE-004: old flag files stay in each member's folder after the reset. The folder policies still let that member, or the admin, delete them, so the archive of flag files is best-effort, not protected. ISSUE-015's "delete the previous file" step won't touch them, because `flag_url` is null after the reset.
 - From ISSUE-005: after Start New Year runs on dev, there's a 2026 event, so `db/seed/002_test_data_2025.sql` refuses to run again (ADR-019). Getting dev back to the 2025 test state would need a reset script, which hasn't been built.
 - From ISSUE-025 (ADR-038): the new year's date, title and description follow the Theme panel's rules. Reuse `validateThemeSettings` and `MAX_THEME_TITLE_LENGTH`/`MAX_THEME_DESC_LENGTH` from `admin-theme.js` for them. After the reset, the Theme panel edits the new year's row, because it asks `current_event_year()` each time it opens; call `retry()` so the sidebar shows the new year too.
+- From ISSUE-027 (ADR-043):
+  - After the reset, everyone's RSVP is `no_response`, so the Emails panel's RSVP follow-up goes to every active guest. It's how returning guests hear about the new year, and the panel's hint says so. Consider pointing to it in the New Year panel's success message.
+  - In `admin.js`, put this panel's import directly after the `admin-users.js` import, not next to `admin-emails.js`'s. Then the two lines can't collide.
+  - `CLAUDE.md`'s list of admin panel files now names `admin-emails.js`. Add `admin-new-year.js` to the same line.
 
 ---
 
