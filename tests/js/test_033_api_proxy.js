@@ -132,9 +132,12 @@ function upstreamAnswer({ status = HTTP_OK, statusText = 'OK', headers = {}, bod
 
 /**
  * Runs the script on one request with the fake runtime, and returns its
- * answer, every fetch() it made, and anything it logged.
+ * answer, every fetch() it made, and anything it logged. `env` defaults to
+ * ENV only when it isn't given at all: `{ env: undefined }` means no env.
  */
-async function runWorker(request, { env = ENV, upstream = upstreamAnswer(), fetchError = null } = {}) {
+async function runWorker(request, options = {}) {
+  const { upstream = upstreamAnswer(), fetchError = null } = options;
+  const env = 'env' in options ? options.env : ENV;
   const worker = await loadWorker();
   const calls = [];
   const logged = [];
