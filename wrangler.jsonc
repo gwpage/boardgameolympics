@@ -1,12 +1,14 @@
-// wrangler.jsonc: how Cloudflare hosts Board Game Olympics (ISSUE-034, ADR-030).
+// wrangler.jsonc: how Cloudflare hosts Board Game Olympics (ISSUE-034, ADR-030,
+// ISSUE-033, ADR-026).
 //
 // WHAT THIS IS
-//   The site is a Cloudflare Worker that only serves static files ("static
-//   assets"). It runs no code of ours. This file tells Cloudflare which folder
-//   to upload and what the Worker is called. Cloudflare's build reads it on
-//   every push to master (Workers Builds, set up in SETUP_CLOUDFLARE.md) and
-//   runs `npx wrangler deploy`, Cloudflare's own tool on Cloudflare's machine.
-//   The repo still has no package.json and nothing to install (SPEC § Design
+//   The site is a Cloudflare Worker that serves static files ("static
+//   assets") and runs one small script of ours, the API proxy, for /api/*
+//   only. This file tells Cloudflare which folder to upload, which script to
+//   run where, and what the Worker is called. Cloudflare's build reads it on
+//   every push (Workers Builds, set up in SETUP_CLOUDFLARE.md) and runs
+//   `npx wrangler deploy`, Cloudflare's own tool on Cloudflare's machine. The
+//   repo still has no package.json and nothing to install (SPEC § Design
 //   Principles).
 //
 // WHY NOT CLOUDFLARE PAGES
@@ -21,16 +23,18 @@
 //
 // TESTS
 //   tests/js/test_034_hosting_config.js checks these settings.
-//   tests/deploy/test_034_workers_site.sh checks the deployed site from outside.
+//   tests/deploy/test_034_workers_site.sh checks the deployed site from outside,
+//   and tests/deploy/test_033_api_proxy.sh checks the deployed /api.
 {
   // The Worker's name. It must match the name given in the Cloudflare
   // dashboard, or every build fails. It's also the first part of the free
   // address, https://boardgameolympics.<account-subdomain>.workers.dev.
   "name": "boardgameolympics",
 
-  // Which version of Cloudflare's runtime behaviour to use. It hardly matters
-  // for a Worker that only serves files. It must be a real date that isn't in
-  // the future. There's no need to bump it each year.
+  // Which version of Cloudflare's runtime behaviour to use. It matters little
+  // here: the API proxy uses only fetch(), Response, Headers and URL. It must
+  // be a real date that isn't in the future. There's no need to bump it each
+  // year.
   "compatibility_date": "2026-12-01",
 
   // Serve the free *.workers.dev address too. That's useful before the custom
@@ -39,16 +43,48 @@
   // deploy resets a dashboard change back to this value.
   "workers_dev": true,
 
-  // There is deliberately no "main" key, so no Worker script runs. Every
-  // request is a static-asset request, which is free and unlimited, and the
-  // site has no server code. ISSUE-033's proposed proxy would add one.
+  // The API proxy (ISSUE-033, ADR-026): the site's one Worker script. Some ad
+  // blockers strip the sign-in token from requests to another site, so the
+  // browser sends its Supabase requests here, under /api/, and the script
+  // forwards them to SUPABASE_URL below. It sits outside public/, so its
+  // source is never served. Its header comment explains it.
+  "main": "./worker/api-proxy.js",
+
   "assets": {
     // Upload public/ and nothing else (ADR-003). documentation/, db/, tests/,
-    // scripts/ and this file sit outside it, so they're never published.
-    // Paths are relative to this file.
+    // scripts/, worker/ and this file sit outside it, so they're never
+    // published. Paths are relative to this file.
     //
-    // Unknown paths get a plain 404. The app uses hash routes (#/rules,
-    // ADR-023), so no rewrite rules are needed for reloads or shared links.
-    "directory": "./public"
+    // The app uses hash routes (#/rules, ADR-023), so no rewrite rules are
+    // needed for reloads or shared links.
+    "directory": "./public",
+
+    // Which requests run the script before any file is looked for: /api/*
+    // only. Everything else is served from public/ when a file matches, free
+    // and unlimited. A path that matches no file (a scanner trying
+    // /wp-login.php) also reaches the script, which answers 404; that counts
+    // toward the Free plan's 100,000 script requests a day (ADR-026).
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Runtime variables the script reads from `env`. Set here, not in the
+  // dashboard: each deploy replaces the dashboard's list with this one
+  // (there's deliberately no keep_vars), so this file is the one place.
+  "vars": {
+    // The Supabase Project URL the proxy forwards to: https://<ref>.supabase.co,
+    // nothing after it. The same value as the SUPABASE_URL build variable
+    // (Settings → Build). scripts/write-config.sh stops the build if they
+    // differ, or if this is still the placeholder, because the key in
+    // config.js only works with its own project. Every deploy of this commit,
+    // previews included, uses this project. Keep it on one line:
+    // write-config.sh reads it without a JSON parser.
+    "SUPABASE_URL": "https://your-project.supabase.co"
+  },
+
+  // Workers Logs off. Cloudflare turns it on for new Workers, and its logs
+  // record each request's URL and headers. OAuth's /api/auth/v1/authorize URL
+  // carries the invite token. The script logs nothing that matters either.
+  "observability": {
+    "enabled": false
   }
 }
