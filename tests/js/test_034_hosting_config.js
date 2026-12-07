@@ -9,9 +9,11 @@
  *
  *  1. It parses. JSONC is JSON plus comments; the stripper below is tested too.
  *  2. Only public/ is served (assets.directory), and it holds the site.
- *  3. No Worker script runs (no `main`), so every request is a free static
- *     asset request and the site keeps "no custom backend" (SPEC § Design
- *     Principles). ISSUE-033's proxy would add a script and change this test.
+ *  3. One Worker script runs, the API proxy (ISSUE-033, ADR-026), and only
+ *     where it must: `main` is worker/api-proxy.js, outside public/ so it's
+ *     never served; it runs first only for /api/*; vars.SUPABASE_URL says where
+ *     it forwards, on a line scripts/write-config.sh can read; Workers Logs is
+ *     off. Every other request is a free static-asset request.
  *  4. `name` is a valid Worker name and is the one SETUP_CLOUDFLARE.md tells the
  *     Boss to type. Workers Builds fails the build if the two differ.
  *  5. compatibility_date and workers_dev are set and well-formed.
@@ -29,6 +31,25 @@ const SETUP_GUIDE_PATH = 'documentation/SETUP_CLOUDFLARE.md';
 
 /** The only folder Cloudflare may serve (ADR-003). Written the way Cloudflare's docs write it. */
 const EXPECTED_ASSETS_DIRECTORY = './public';
+
+/** The API proxy (ISSUE-033): the one Worker script, outside the served folder. */
+const EXPECTED_MAIN = './worker/api-proxy.js';
+
+/** The only paths the script runs first for. Everything else is a static file if one matches. */
+const EXPECTED_RUN_WORKER_FIRST = ['/api/*'];
+
+/** config.example.js's placeholder, allowed in vars.SUPABASE_URL until the Boss sets the real one. */
+const PLACEHOLDER_SUPABASE_URL = 'https://your-project.supabase.co';
+
+/** A Project URL: https:// and a host name, nothing after it (the same rule as write-config.sh). */
+const PROJECT_URL_PATTERN = /^https:\/\/[A-Za-z0-9.-]+$/;
+
+/**
+ * How scripts/write-config.sh finds vars.SUPABASE_URL without a JSON parser:
+ * a line holding "SUPABASE_URL": "<value>", not commented out. Keep the same
+ * pattern as its WRANGLER_URL_LINE.
+ */
+const SUPABASE_URL_LINE_PATTERN = /^\s*"SUPABASE_URL"\s*:\s*"([^"]*)"/;
 
 /** The Worker name chosen on 2026-12-05. Also the start of the free *.workers.dev address. */
 const EXPECTED_WORKER_NAME = 'boardgameolympics';
@@ -147,7 +168,7 @@ describe('hosting config: JSONC parsing', () => {
 });
 
 /* ------------------------------------------------------------------------- */
-/* 2-3. What gets served                                                     */
+/* 2. What gets served                                                       */
 /* ------------------------------------------------------------------------- */
 
 describe('hosting config: what Cloudflare serves', () => {
@@ -162,10 +183,50 @@ describe('hosting config: what Cloudflare serves', () => {
     const html = await readRepoFile(`${directory}/index.html`);
     assert(html.includes('<title>Board Game Olympics</title>'), 'index.html is the site page');
   });
+});
 
-  it('has no `main`, so no Worker script runs and every request is a free static-asset request', async () => {
+/* ------------------------------------------------------------------------- */
+/* 3. The API proxy's settings (ISSUE-033, ADR-026)                          */
+/* ------------------------------------------------------------------------- */
+
+describe('hosting config: the API proxy script', () => {
+  it(`\`main\` is the API proxy, ${EXPECTED_MAIN}, outside the served folder so its source is never published`, async () => {
     const config = await readHostingConfig();
-    assert(!('main' in config), 'wrangler.jsonc must not set `main` (ISSUE-033 would change this deliberately)');
+    assertEqual(config.main, EXPECTED_MAIN);
+    const served = config.assets.directory.replace(/^\.\//, '').replace(/\/$/, '');
+    assert(!config.main.replace(/^\.\//, '').startsWith(`${served}/`), `main must not be inside ${served}/`);
+    const source = await readRepoFile(config.main.replace(/^\.\//, ''));
+    assert(/^\s*export default\b/m.test(source), 'the file exists and has a default export');
+  });
+
+  it("the script runs first only for /api/*: every other request is a static file, free and unlimited", async () => {
+    const config = await readHostingConfig();
+    assertEqual(config.assets.run_worker_first, EXPECTED_RUN_WORKER_FIRST);
+  });
+
+  it("vars.SUPABASE_URL is where the script forwards: a Project URL with nothing after it, or the placeholder until it's set", async () => {
+    const config = await readHostingConfig();
+    const url = config.vars?.SUPABASE_URL;
+    assert(typeof url === 'string', 'vars.SUPABASE_URL is set');
+    assert(url === PLACEHOLDER_SUPABASE_URL || PROJECT_URL_PATTERN.test(url), `"${url}" is https://<host> and nothing more`);
+    assert(!url.includes('sb_'), 'no key in it');
+  });
+
+  it('vars.SUPABASE_URL sits on one line of its own, the way scripts/write-config.sh reads it', async () => {
+    const config = await readHostingConfig();
+    const lines = (await readRepoFile(CONFIG_PATH)).split('\n').filter((line) => SUPABASE_URL_LINE_PATTERN.test(line));
+    assertEqual(lines.length, 1, 'exactly one "SUPABASE_URL": "…" line outside comments');
+    assertEqual(lines[0].match(SUPABASE_URL_LINE_PATTERN)[1], config.vars.SUPABASE_URL, 'and it holds the value Cloudflare reads');
+  });
+
+  it('variables come only from this file: keep_vars is not set, so a deploy removes any set in the dashboard', async () => {
+    const config = await readHostingConfig();
+    assert(!config.keep_vars, 'keep_vars must be absent or false');
+  });
+
+  it("Workers Logs is off: its logs would record each request's URL and headers, and OAuth's URL holds the invite token", async () => {
+    const config = await readHostingConfig();
+    assertEqual(config.observability?.enabled, false);
   });
 });
 
