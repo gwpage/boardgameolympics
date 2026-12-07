@@ -1440,7 +1440,7 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
 ## [ISSUE-023] Admin — email invitations
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** In Progress — dev acceptance pending: the Boss applies `db/migrations/008_email_invitations.sql` to dev, runs `tests/db/test_023_email_invitations.sql` in the dev SQL Editor (and `test_003_rls.sql` and `test_021_invitations.sql`, which should pass unchanged), then runs `tests/manual/test_023_email_invitations.md` on dev
 - **Branch:** `issue/023-admin-email-invitations`
 - **Spec Reference:** SPEC.md § Invitation Management (Email invitation)
 - **PR:** —
@@ -1449,27 +1449,43 @@ Both sit behind one interface that ISSUE-023 and ISSUE-027 use.
 Invite one or more people by email.
 
 ### Acceptance Criteria
-- [ ] Accepts emails separated by commas, spaces, or newlines.
-  - Invalid entries are shown inline.
-  - Duplicates, already-registered emails, and already-invited emails are reported and skipped.
-- [ ] Creates email invitation records with tokens and sends them through ISSUE-022.
-- [ ] Shows a result for each email. Failed sends stay pending and can be retried.
+- [x] Accepts emails separated by commas, spaces, or newlines. *(Also tabs and semicolons, for lists pasted from a mail app. Up to 50 at a time.)*
+  - Invalid entries are shown inline. *(Named under the box; nothing is sent until they're fixed.)*
+  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, for the Boss to confirm.)*
+- [x] Creates email invitation records with tokens and sends them through ISSUE-022. *(One call to `create_email_invitations`, then `sendInvitation()` for each new one, one at a time.)*
+- [x] Shows a result for each email. Failed sends stay pending and can be retried. *(Retry on the result, and Send again on every pending email invitation in the list, because the database doesn't record whether an email went out.)*
 
 ### Tests
-- **Test file(s):** `tests/js/test_023_email_invites.js`, `tests/db/test_023_email_invitations.sql`
-- [ ] JS: `parseEmailList` splits, trims, lowercases, dedupes, and flags invalid entries.
-- [ ] JS: The results summary counts sent, skipped, and failed correctly.
-- [ ] SQL: `create_email_invitations` is admin-only.
-- [ ] SQL: It skips emails that have a pending invite or an active profile, and returns tokens.
+- **Test file(s):** `tests/js/test_023_email_invites.js`, `tests/db/test_023_email_invitations.sql`, `tests/manual/test_023_email_invitations.md`
+- [x] JS: `parseEmailList` splits, trims, lowercases, dedupes, and flags invalid entries.
+- [x] JS: The results summary counts sent, skipped, and failed correctly.
+- [x] SQL: `create_email_invitations` is admin-only. *(A member, a removed admin, a signed-in stranger and signed-out; nothing created.)*
+- [x] SQL: It skips emails that have a pending invite or an active profile, and returns tokens.
+- [x] Added (SQL): addresses trimmed and lowercased, answered in the order given with every column the panel reads; a removed profile is `removed`; a profile beats a pending invitation; a revoked invitation and last year's don't count; the same address twice in one call gets one invitation; bad entries (blank, null, too long, two @) come back `invalid` without stopping the rest; an empty or null list gives nothing; the invited person signs in and `claim_membership` lets them in, after which the address is `registered`; the panel can revoke one and invite again; `SECURITY DEFINER`, empty `search_path`, argument named `emails`; EXECUTE for `authenticated` only.
+- [x] Added (JS): the sign-in form's address rule; pasted "Name <address>" and `mailto:` leftovers refused; the form's errors (nothing typed, bad entries named, too many) with focus and `aria-invalid`; one database call with each address once; busy button and one call on a double press; sends one at a time, in order, each with its own link; a result per address with the reason; the summary; new invitations in the list and the box emptied; a database failure keeps the text and sends nothing; a failed send keeps its invitation pending, with Retry sending the same link, once on a double press; "already has a login" explained without Retry; a new batch replaces the results; database text as text; leaving halfway still sends the rest without touching the panel; Send again on pending email invitations (sent, failure, login, double press); on a phone nothing overflows and every button is 44 px; on a wide screen the box fills the section. `test_021_admin_invitations.js` now expects the form instead of the placeholder, and Send again beside Revoke on a pending email invitation.
+- [ ] Manual (Boss, on dev): `tests/manual/test_023_email_invitations.md`.
 
 ### Tasks
-- [ ] Write tests
-- [ ] RPC
-- [ ] UI and send integration
+- [x] Write tests
+- [x] RPC (`db/migrations/008_email_invitations.sql`)
+- [x] UI and send integration (`public/js/admin-invitations.js`, `public/css/styles.css`)
+- [ ] Apply `008_email_invitations.sql` to dev, run `tests/db/test_023_email_invitations.sql` there, and run `tests/manual/test_023_email_invitations.md` (Boss)
 
 ### Notes
 - Depends on: 021, 022.
 - From ISSUE-021 (ADR-037): the form goes in `renderEmailInvitationsSlot()` in `public/js/admin-invitations.js`, which already gets `siteUrl` (for `buildRedirectUrl`), `addInvitations(rows)` (rows read with `INVITATION_COLUMNS` appear in the list) and `isActive()`. Pending email invitations already show in the list with Revoke, and `006_invitation_revocation.sql` lets the API revoke only pending ones. There's no `create_link_invitation` RPC (the admin's plain INSERT is still granted), but `create_email_invitations` is still needed for skipping registered addresses: only a `SECURITY DEFINER` function can read `users.email`.
+- **As built (2026-12-06), ADR-042:**
+  - **Database** (`008_email_invitations.sql`): `create_email_invitations(emails text[])` returns one row per entry, in order: `outcome` (`created`, `already_invited`, `registered`, `removed`, `invalid`), the trimmed lowercase address, and the invitation's columns (null unless created or already invited). "Already invited" is exactly the invitation `claim_membership` would accept: pending, a use left, this year. `SECURITY DEFINER`, empty `search_path`, checks `is_admin()` (42501), EXECUTE for `authenticated` only, and an advisory lock so two tabs can't double up. It sends nothing. No grant changed, so `test_003_rls.sql` is untouched.
+  - **Panel** (`public/js/admin-invitations.js`): the email section is `createEmailSection()` (the placeholder `renderEmailInvitationsSlot()` is gone). New exports: `parseEmailList`, `validateEmailList`, `planEmailResults`, `summarizeResults`, `createEmailInvitations`, `sendEmailInvitation`, `MAX_EMAILS_PER_BATCH` (50), `EMAIL_OUTCOME`, `RESULT_STATE`, and new `INVITATIONS_TEXT` keys. `selectNonResponders`, `loadGuests`, `GUEST_COLUMNS`, `copyText`, `COPY_RESULT`, `NOT_REGISTERED` and `nonResponderCount` are unchanged (ISSUE-027 imports them). `admin.js`, `email.js` and `auth.js` are unchanged.
+  - **Sending:** one at a time, in order, after the database call; `redirectTo` is `buildInviteUrl(siteUrl, token)`. A failed send shows `email.js`'s message and Retry. `already_registered` (someone who signed in before being invited) is explained instead: the invitation lets them in when they sign in again, so there's no Retry. Leaving the panel halfway doesn't stop the rest from being sent.
+  - **Send again** on every pending email invitation in the list re-sends its link, because the database doesn't record whether an email went out.
+  - **Stylesheet:** only the "Admin: Invitations panel" section: the box, the results (a coloured bar per outcome), and Send again beside Revoke.
+  - **Decisions beyond the issue text (ADR-042, for the Boss to confirm):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
+- Results:
+  - `tests/run.sh`: PASS 770/770 (47 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 11/11 SQL files, including the new `test_023_email_invitations.sql`; `test_003_rls.sql` and `test_021_invitations.sql` pass unchanged with 008 applied.
+  - 43 deliberate breaks, one at a time. 12 to `008_email_invitations.sql` (no admin check, no lowercasing, no trimming, no profile check, removed counted as registered, any year counted, revoked counted, invalid raising, not `SECURITY DEFINER`, anon allowed to execute, already-invited without its token, no pinned `search_path`): all caught. 28 to `admin-invitations.js` (no lowercasing, no dedupe, no comma split, no paste-debris check, bad entries not blocking, limit off by one, repeats counted to the limit, repeats not reported, sending counted as sent, all sent at once, no login explanation, Retry offered for a login, no Retry, no double-press guard on Send or Retry, box not emptied, list not updated, leaving stops sending, redrawn after leaving, drawn after leaving, text cleared on failure, failure not logged, address set as HTML, no Send again, Send again unguarded or ignoring failure, wrong `redirectTo`, unknown outcome hidden) and 3 to `styles.css` (a short box, a small Retry, a box narrower than the section).
+  - The first round missed 2, and both were fixed: Retry had two overlapping guards, so the state guard was never exercised (the redundant `disabled` was dropped, and the double-press test now covers the guard); and a narrow box only shows on a wide screen (a wide-screen layout test was added).
+  - Checked by eye against a fake client, light and dark, at 360 px and 1280 px: the form, a batch with every kind of result, the error under the box, and Send again with Revoke in the list.
 
 ---
 
