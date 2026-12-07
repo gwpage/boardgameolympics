@@ -270,7 +270,7 @@ const CONFIG = {
 A `public/config.example.js` with placeholder values is committed to the repo. The real `config.js` is gitignored so credentials stay out of version control.
 
 - **Local development:** copy `public/config.example.js` to `public/config.js` and fill in the dev project's values.
-- **Production:** Cloudflare runs `sh scripts/write-config.sh` as the Worker's build command, which writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. This one file write is the only "build" step; there is no bundling, transpiling, or npm. See [ADR-003](./DECISIONS.md).
+- **Production:** Cloudflare runs `sh scripts/write-config.sh` as the Worker's build command, which writes `public/config.js` from the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. It also writes `public/_headers`, the security headers, from `scripts/_headers.template` with the Supabase origin filled in (see [ADR-044](./DECISIONS.md)). These two file writes are the only "build" step; there is no bundling, transpiling, or npm. See [ADR-003](./DECISIONS.md).
 
 ### Database & Auth
 
@@ -302,7 +302,7 @@ Tests are written before implementation and need no installed tooling beyond Pyt
 - **JS tests** (`tests/js/`): ES modules run in a real browser by a small hand-written harness (`tests/index.html`). `tests/run.sh` runs them in headless Chrome. Supabase is faked, so tests never touch the network.
 - **Test tooling tests** (`tests/test_###_*.sh`, next to the tools they check): `bash` and `curl`, plus `python3` to start the tool under test. `tests/test_035_test_server.sh` checks that `tests/server.py` answers a burst of 64 simultaneous requests.
 - **Database tests** (`tests/db/`): plain SQL `ASSERT` scripts, each wrapped in a transaction that rolls back. They are run in the Supabase SQL Editor against the **dev** project, never production.
-- **Deploy tests** (`tests/deploy/`): `bash` and `curl` only.
+- **Deploy tests** (`tests/deploy/`): `bash` and `curl`. Some also use `python3` to start a local server, and `test_030_deploy.sh` also uses Chrome and macOS's `osascript` to check the security headers and the generated `config.js`.
 
 ### Project Structure
 
@@ -314,7 +314,7 @@ board-game-olympics/
 │   ├── index.html              ← Landing page / dashboard (single URL, two views)
 │   ├── config.js               ← Real Supabase settings (gitignored; generated at deploy)
 │   ├── config.example.js       ← Placeholder settings (committed to repo)
-│   ├── _headers                ← Cloudflare security headers
+│   ├── _headers                ← Security headers (gitignored; generated at deploy from scripts/_headers.template)
 │   ├── css/
 │   │   └── styles.css          ← All site styles in one file
 │   ├── js/
@@ -352,9 +352,9 @@ board-game-olympics/
 │   ├── db/                     ← SQL tests (run in Supabase SQL Editor)
 │   └── deploy/                 ← bash/curl deploy checks
 ├── scripts/
-│   ├── write-config.sh         ← Pages build command: writes public/config.js from env vars
+│   ├── write-config.sh         ← Cloudflare build command: writes public/config.js and public/_headers from build variables
+│   ├── _headers.template       ← The security headers write-config.sh fills in (ADR-044)
 │   └── keepalive.sh            ← The ping that keepalive.yml runs
-│   └── write-config.sh         ← Cloudflare build command: writes public/config.js from build variables
 ├── .github/
 │   └── workflows/
 │       └── keepalive.yml       ← Pings Supabase every 3 days so the free tier doesn't pause
