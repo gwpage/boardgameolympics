@@ -1840,7 +1840,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
 - **PR:** #38 (part 1)
@@ -2306,7 +2306,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 ## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
 
 - **Type:** Bugfix
-- **Status:** In Progress — PR pending
+- **Status:** Complete (PR #37 merged 2026-12-07)
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
 - **PR:** #37
@@ -2371,7 +2371,7 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
 
 - **Type:** Bugfix
-- **Status:** In Progress (PR #39 awaits merge; no dev check needed)
+- **Status:** Complete (PR #39 merged 2026-12-07; no dev check needed)
 - **Branch:** `issue/039-test-008-alert-payload`
 - **Spec Reference:** SPEC.md § Testing
 - **PR:** #39
