@@ -35,8 +35,8 @@ import { ACCOUNT, PAGE, ROLE, VIEW, parseRoute } from '../../public/js/router.js
 const SITE_URL = 'https://bgo.example/public/';
 
 /** The panels SPEC § Admin Panel and ISSUE-020 list, in order. */
-const EXPECTED_LABELS = ['Invitations', 'Users', 'Theme', 'Emails', 'Messages', 'New Year'];
-const EXPECTED_KEYS = ['invitations', 'users', 'theme', 'emails', 'messages', 'new-year'];
+const EXPECTED_LABELS = ['Invitations', 'Users', 'Flags', 'Theme', 'Emails', 'Messages', 'New Year'];
+const EXPECTED_KEYS = ['invitations', 'users', 'flags', 'theme', 'emails', 'messages', 'new-year'];
 
 const ADMIN_PROFILE = Object.freeze({ id: '5d1c2b3a-2222-4c3d-8e9f-000000000020', name: 'Robin', role: ROLE.ADMIN });
 const ADMIN_SESSION = Object.freeze({ user: { id: '0b6f3c1e-1111-4a3b-9c1d-000000000020', email: 'robin@example.com' } });
@@ -105,7 +105,7 @@ function capturingConsoleError(run) {
 }
 
 describe('admin: the panels', () => {
-  it('are the six the spec lists, in order', () => {
+  it('are the seven the spec lists, in order', () => {
     assertEqual(
       ADMIN_PANELS.map((panel) => panel.label),
       EXPECTED_LABELS
