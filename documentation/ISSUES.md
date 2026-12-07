@@ -2137,7 +2137,7 @@ On 2026-12-05, `master` failed 4 runs out of 4, and PR #13's branch merged with 
 ## [ISSUE-036] Flags: any pixel size (keep the 2 MB limit)
 
 - **Type:** Enhancement
-- **Status:** In Progress — dev acceptance pending: the Boss runs `tests/manual/test_015_flag_upload.md` on dev, the whole checklist (steps 1, 8 and 14–16 are new or changed; step 16 ideally on a real phone). No migration.
+- **Status:** Complete (dev acceptance passed 2026-12-07: the Boss ran `tests/manual/test_015_flag_upload.md` on dev; all passed. No migration.)
 - **Branch:** `issue/036-flag-any-pixel-size`
 - **Spec Reference:** SPEC.md § Optional Fields (Flag image)
 - **PR:** #34
@@ -2166,14 +2166,14 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
   - `validateFlagDimensions`: 10 × 1025, 4000 × 3000, 8064 × 6048 and 20000 × 1 pass; a size that isn't a decoded picture's (0, negative, fractional, NaN, strings, missing) is refused as unreadable, which nothing tested before;
   - `checkFlagFile`: real PNGs of 1024 × 1024, 1025 × 10, 10 × 1025 and 3000 × 2000, and a real 4000 × 3000 JPEG (decoded at full size), pass; each test picture is checked to be under 2 MB, so only its pixels are on trial; a real PNG and a real JPEG cut in half are refused as unreadable, the PNG with its header (and so its 600 × 400 size) still intact;
   - the flow and the component: a 3000 × 2000 picture uploads and is sent as chosen, not shrunk; a 1025 × 10 picture is saved through the component; a refused file is now shown with a cut-short PNG; no text in `FLAG_TEXT` or `FLAG_MESSAGE` states a pixel limit ("1024" or any "width × height").
-- [ ] Manual (Boss, on dev): on dev, a large phone photo (under 2 MB) uploads and shows as the avatar. `tests/manual/test_015_flag_upload.md`, steps 15 (on the Mac) and 16 (on a real phone).
+- [x] Manual (Boss, on dev, passed 2026-12-07): on dev, a large phone photo (under 2 MB) uploads and shows as the avatar. `tests/manual/test_015_flag_upload.md`, steps 15 (on the Mac) and 16 (on a real phone).
 
 ### Tasks
 - [x] Update SPEC § Optional Fields (the Boss's decision, 2026-12-06)
 - [x] Update the tests first: the pixel-limit tests become "any size passes"
 - [x] `flags.js`: drop `MAX_FLAG_SIZE_PX` and the size check in `validateFlagDimensions`, but keep the "decodes, at least 1 × 1" check, which catches corrupt files
 - [x] Docs: SETUP_SUPABASE.md § the flags bucket (it says the form checks 1024 × 1024), README § Flag upload, an amendment to ADR-035, the manual checklist's size steps
-- [ ] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
+- [x] Run `tests/manual/test_015_flag_upload.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015.
