@@ -1202,4 +1202,4 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Running it on dev moves dev to the new year for good. `002_test_data_2025.sql` then refuses to run (ADR-019), and `test_005_seed.sql` fails, because the seeded people's countries and RSVPs are cleared. Getting back to the 2025 test state needs a reset-dev script, which would be its own issue.
   - Everyone else sees the new year on their next load (A9). A member with the board open keeps seeing last year's list until then, and anything they post goes into the new year (ISSUE-016's note).
   - Two presses at once (two tabs): the second waits for the first, then gets 22023 and is told to reload.
-  - **For the Boss to confirm:** the 5-year typo guard, and that the date and theme start empty.
+  - **Confirmed by the Boss (2026-12-07):** the 5-year typo guard, and that the date and theme start empty.

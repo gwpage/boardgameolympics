@@ -1795,7 +1795,7 @@ One admin action that archives the past year and resets the site for the next ev
   - **After the start:** the form gives way to "2027 has started", with the date and theme, and next steps linking to the Emails panel (the RSVP follow-up, ISSUE-027's note), the Invitations panel and the Theme panel.
   - **Stylesheet:** a new "Admin: New Year panel" section at the end of `styles.css`. The confirmation sits in a red-barred box, Start has Delete's red text and outline (greyed out while disabled), and the started view has the green bar.
   - **Docs:** ADR-045; README § Admin: New Year panel, with tested SQL for a wrong year or a year started too early; SETUP_SUPABASE.md Step 6's migration table, test list and access table; CLAUDE.md's panel list.
-  - **Decisions beyond the issue text (ADR-045), for the Boss:**
+  - **Decisions beyond the issue text (ADR-045). The Boss kept all five (2026-12-07):**
     - At most 5 years ahead (`MAX_YEARS_AHEAD`), a typo guard in the panel only.
     - The date and theme start empty, not copied from this year.
     - Removed people are reset too, so someone brought back later starts the year clear.
