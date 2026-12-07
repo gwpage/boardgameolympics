@@ -97,6 +97,15 @@ tests/test_035_test_server.sh
 
 It starts `tests/server.py`, sends it 64 requests at once, and passes only if every one gets HTTP 200. It needs `bash`, `curl` and `python3`, and stays on 127.0.0.1. Run it after any change to `tests/server.py`. The server lets 128 connections wait to be accepted; with Python's default of 5, about half of the 64 are reset (ISSUE-035).
 
+**After any change to `tests/run.sh`**, check that it still fails when it should:
+
+```sh
+tests/test_038_run_sh.sh
+/bin/bash tests/test_038_run_sh.sh    # under macOS's bash 3.2, even if a newer bash comes first on PATH
+```
+
+It runs `run.sh` four ways that must fail: a hang (`TEST_TIMEOUT_S=1`, too short for the suite to report), a Chrome that exits at once (a stub `CHROME_BIN`), and two shell errors inside the script. Each time it checks that `run.sh` exits non-zero with the right message and leaves no test server or Chrome running. It needs `bash`, `python3` and Chrome, and takes 10 to 20 seconds. `run.sh` has to keep working under macOS's `/bin/bash` 3.2: no bash 4 features, and no apostrophe inside `${…}`, which bash 3.2 misreads (ISSUE-038).
+
 **Adding a test file:**
 
 1. Create `tests/js/test_###_description.js`. Use the issue number, and see the header of `tests/harness.js` for the API (`describe`, `it`, `assert`, `assertEqual`, `assertThrows`, `assertRejects`).
