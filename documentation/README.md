@@ -578,6 +578,46 @@ The round trip on dev is [`tests/manual/test_027_bulk_email.md`](../tests/manual
 
 ---
 
+## Admin: New Year panel
+
+`#/admin/new-year` (`public/js/admin-new-year.js`, ISSUE-028, ADR-045) closes this year's event and sets up the next one. It's used once a year. It needs `db/migrations/009_start_new_year.sql`.
+
+- **The form:** the new year (this year + 1 to start with), the event date, the theme title and description, and a box to type the new year again. **Start 2027** stays off until the typed year matches the year field. The year must come after this year and be at most 5 years ahead (`MAX_YEARS_AHEAD`, a typo guard). The date, title and description follow the Theme panel's rules (`validateThemeSettings`).
+- **One call,** `start_new_year(new_year, event_date, theme_title, theme_desc)`, in one transaction. If anything fails, nothing changes.
+  - It adds the new year's `event_settings` row, so `current_event_year()` moves to it. The board, meeples, claims and activity feed start empty. Last year's rows stay in the database, out of sight (ADR-008).
+  - It clears every profile's country and flag and sets every RSVP to "no response". Accounts, roles, removed people and sign-in links stay, so returning guests sign in as before. No claims are logged, and flag files stay in storage.
+  - Last year's pending invitations stop working, because `claim_membership` accepts only this year's. They keep their status in the database.
+- **Afterwards:** the form gives way to "2027 has started", and the sidebar beside it is redrawn. Next steps link to the Emails panel, the Invitations panel and the Theme panel. The Emails panel's RSVP follow-up now goes to every active guest: that's how returning guests hear about the new year. Everyone else sees the new year the next time they open or reload the site.
+- **The database is the guard:** only an active admin may call it, and a year that isn't after the current one is refused (`tests/db/test_028_new_year.sql`).
+- **On dev it's for good.** Once dev has a 2026 event, `db/seed/002_test_data_2025.sql` refuses to run (ADR-019), and `test_005_seed.sql` fails because the seeded people's countries and RSVPs are cleared. There's no script to put dev back yet.
+
+### If it was a mistake
+
+There's no undo in the site. A wrong date or theme is fixed in the Theme panel. Anything else is SQL in the SQL Editor. Replace the years with your own.
+
+- **The wrong year** (2028 instead of 2027): move everything made since into the right year, then rename the row.
+  ```sql
+  begin;
+  update public.messages set event_year = 2027 where event_year = 2028;
+  update public.country_claims set event_year = 2027 where event_year = 2028;
+  update public.invitations set event_year = 2027 where event_year = 2028;
+  update public.event_settings set year = 2027 where year = 2028;
+  commit;
+  ```
+- **Started too early** (it should still be 2026): the same three updates into 2026, then `delete from public.event_settings where year = 2027;` before `commit`. Everyone's country, flag and RSVP stay cleared: the database keeps no copy. Each person's last 2026 claim is still in `country_claims`, and their old flag file is still in storage, so they can be put back by hand.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't start the new year", every time | `009_start_new_year.sql` isn't applied to this project (the console says `start_new_year` doesn't exist, or 404 on `/rpc/start_new_year`), or the session isn't an active admin's (42501), or something is stripping the sign-in header (an ad blocker, see ISSUE-033). |
+| "The current year has changed since this page loaded" | Another tab, or an earlier press whose answer was lost, already started a new year. Reload the page to see which year is current. |
+| **Start** stays greyed out | The typed year doesn't match the year field exactly. |
+| "That's more than 5 years ahead" | The typo guard. If the event really skips that long, change `MAX_YEARS_AHEAD` in `admin-new-year.js`. |
+| A guest still sees last year's messages | Their page was open during the reset. Nothing is live: they see the new year after a reload. |
+
+The run on dev is [`tests/manual/test_028_new_year.md`](../tests/manual/test_028_new_year.md). Read its warning first.
+
+---
+
 ## Email
 
 The admin panel sends email through `public/js/email.js` (ADR-002, ADR-029):

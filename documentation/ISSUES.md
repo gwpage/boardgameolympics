@@ -1730,39 +1730,46 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 ## [ISSUE-028] Admin — Start New Year (archive & reset)
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-09: the Boss applied `db/migrations/009_start_new_year.sql` to dev, ran `tests/db/test_028_new_year.sql` in the dev SQL Editor and `tests/manual/test_028_new_year.md` on dev, on the branch with master merged in; all passed. Dev is now on a 2026 event: the 2025 seed data won't run again and `test_005_seed.sql` fails there, as expected)
 - **Branch:** `issue/028-start-new-year`
 - **Spec Reference:** SPEC.md § Yearly Lifecycle (Archive + Reset)
-- **PR:** —
+- **PR:** #43
 
 ### Description
 One admin action that archives the past year and resets the site for the next event.
 
 ### Acceptance Criteria
-- [ ] The admin enters the new year (defaults to current + 1), event date, theme title, and description, then must **type the year** to confirm.
-- [ ] The `start_new_year(...)` RPC (admin only, single transaction):
+- [x] The admin enters the new year (defaults to current + 1), event date, theme title, and description, then must **type the year** to confirm. *As built:* **Start 2027** stays disabled until the confirmation box matches the year field, and the box's label names the year to type. The year must also be at most 5 years ahead (`MAX_YEARS_AHEAD`, the panel's typo guard). The date and theme start empty.
+- [x] The `start_new_year(...)` RPC (admin only, single transaction):
   - inserts the new `event_settings` row
   - leaves old messages, likes, claims, and invitations in place but hidden (year-scoped queries)
   - clears every user's country and flag and resets RSVP to `no_response`
   - preserves accounts, roles, active status, and auth links
-- [ ] Clearing countries creates no claims. Old flag files stay in storage as the archive.
-- [ ] Prior-year pending invitation tokens stop working.
+
+  *As built:* `db/migrations/009_start_new_year.sql`: `start_new_year(new_year, event_date, theme_title, theme_desc)`, `SECURITY DEFINER` with an empty `search_path`, EXECUTE for `authenticated` only. It checks for an active admin (42501), takes an advisory lock, refuses a year that isn't after `current_event_year()` (22023), trims the title and description, and lets the table's checks refuse a missing date (23502) or a bad title or description (23514). "Every user" includes removed people and the admin. It returns the new row, and has no exception handler, so any failure undoes everything.
+- [x] Clearing countries creates no claims. Old flag files stay in storage as the archive.
+- [x] Prior-year pending invitation tokens stop working. *As built:* `claim_membership` already accepted only this year's invitations (`005_membership.sql`, steps 3 and 4), so it's unchanged. Last year's invitations keep their status; they aren't revoked.
 
 ### Tests
-- **Test file(s):** `tests/db/test_028_new_year.sql`, `tests/js/test_028_new_year.js`
-- [ ] SQL: A non-admin call is rejected.
-- [ ] SQL: A new year ≤ the current year is rejected.
-- [ ] SQL: After reset, `current_event_year()` returns the new year and current-year board, feed, and claims are empty, while old rows still exist.
-- [ ] SQL: All users have `no_response` and a null country and flag. User count, roles, and auth links are unchanged.
-- [ ] SQL: No claims are created by the reset.
-- [ ] SQL: A prior-year pending token is rejected by `claim_membership`.
-- [ ] SQL: A forced mid-transaction failure leaves everything unchanged.
-- [ ] JS: Confirm is enabled only when the typed year matches. The default year is current + 1.
+- **Test file(s):** `tests/db/test_028_new_year.sql`, `tests/js/test_028_new_year.js`, `tests/manual/test_028_new_year.md`
+- [x] SQL: A non-admin call is rejected.
+- [x] SQL: A new year ≤ the current year is rejected.
+- [x] SQL: After reset, `current_event_year()` returns the new year and current-year board, feed, and claims are empty, while old rows still exist.
+- [x] SQL: All users have `no_response` and a null country and flag. User count, roles, and auth links are unchanged.
+- [x] SQL: No claims are created by the reset.
+- [x] SQL: A prior-year pending token is rejected by `claim_membership`.
+- [x] SQL: A forced mid-transaction failure leaves everything unchanged. *As built:* a temporary trigger raises while the reset clears the profiles, and then, separately, while it adds the new year's row. Whichever step the function does second, one failure comes after the other step has happened. Both leave every settings row, profile, invitation, claim, message, meeple and stored file as it was.
+- [x] Added (SQL): a removed admin, a signed-in stranger and anon are refused too; the same year, an earlier one and none are refused (22023); a missing date (23502), a blank, missing or 101-character title and a 1,001-character description (23514) are refused, changing nothing; the returned row is trimmed; the landing page's `get_public_event_info()` gives the new year; meeples are hidden too, for members and the admin; every invitation and this year's settings row are exactly as they were; names, addresses, roles, active status, sign-in links, invitations and `registered_at` are unchanged (one hash over every profile); signing in still finds each person's profile; the flag file is still in storage; last year's link refuses its second person after letting in the first before the reset; a new link, and a new email invitation to last year's address, work; a member's post and claim land in the new year; pressing Start again for the same year is refused; `SECURITY DEFINER`, empty `search_path`, argument names and return type; grants.
+- [x] JS: Confirm is enabled only when the typed year matches. The default year is current + 1.
+- [x] Added (JS): `parseYear` takes exactly four digits; `confirmationMatches` needs a year and ignores spaces; the year must come after this year and be at most `MAX_YEARS_AHEAD` ahead, with messages naming the years; `validateNewYearForm` uses `validateThemeSettings`'s messages and limits, with `start_new_year`'s argument names as keys, read out of the migration so the two can't drift; `startNewYear` makes one call with exactly four arguments and throws refusals as they came. The panel: loading; the intro and "What happens"; labelled fields with no `maxlength`; the confirmation's label and the button name the year and follow the year field; field errors by field, with focus, sending nothing; Enter with no match sends nothing; the call; the started view (the date as the sidebar writes it, the theme, focus on its heading, the form gone); links to the Emails, Invitations and Theme panels; the sidebar redrawn, never `retry()`; a remembered flag forgotten, a frozen profile left alone; typed text shown as text; busy and a second press ignored; failures keep what was typed and can be retried; 22023 says to reload; typing clears a failure; a failed load with Try again; in `admin.js` instead of the placeholder; on a 360 px phone with the real stylesheet nothing overflows and Start and the next-step links are 44 px.
+- [x] Manual (Boss, on dev, passed 2026-12-09): `tests/manual/test_028_new_year.md`. **It moves dev to a 2026 event for good**: run it last.
 
 ### Tasks
-- [ ] Write tests
-- [ ] RPC migration
-- [ ] New Year panel UI
+- [x] Write tests
+- [x] RPC migration
+- [x] New Year panel UI
+- [x] Apply `009_start_new_year.sql` on dev and run `tests/db/test_028_new_year.sql` in the SQL Editor (Boss)
+- [x] Run `tests/manual/test_028_new_year.md` on dev, last (Boss)
 
 ### Notes
 - Depends on: 016, 018, 021.
@@ -1779,6 +1786,30 @@ One admin action that archives the past year and resets the site for the next ev
   - After the reset, everyone's RSVP is `no_response`, so the Emails panel's RSVP follow-up goes to every active guest. It's how returning guests hear about the new year, and the panel's hint says so. Consider pointing to it in the New Year panel's success message.
   - In `admin.js`, put this panel's import directly after the `admin-users.js` import, not next to `admin-emails.js`'s. Then the two lines can't collide.
   - `CLAUDE.md`'s list of admin panel files now names `admin-emails.js`. Add `admin-new-year.js` to the same line.
+- **As built (2026-12-07), ADR-045:**
+  - **`db/migrations/009_start_new_year.sql`** adds `start_new_year()` and changes no data. Nothing is deleted or moved, and `claim_membership` is untouched.
+  - **`public/js/admin-new-year.js`** exports `renderNewYearPanel`, `startNewYear`, `validateNewYearForm`, `validateNewYear`, `confirmationMatches`, `parseYear`, `defaultNewYear`, `MAX_YEARS_AHEAD` and `NEW_YEAR_TEXT`.
+  - **`admin.js`** changed only by importing `renderNewYearPanel` (directly after the Users import) into the `new-year` entry. `placeholderPanel` had no users left, so it and the header sentence about it are gone; `test_020`'s placeholder check passes with no placeholders.
+  - **Reused, not copied:** `loadThemeSettings`, `validateThemeSettings`, `MAX_THEME_TITLE_LENGTH` and `MAX_THEME_DESC_LENGTH` (admin-theme.js); `fieldError` and `showFieldErrors` (registration.js); `renderSidebar` and `SIDEBAR_ID` (sidebar.js); `formatEventDate` (util.js). No change to any of those files.
+  - **The sidebar, not `retry()`:** `retry()` is app.js's `refresh()`, passed in the view context. It reloads the account and redraws the whole page from "Loading…", which would wipe the started view and its pointer to the RSVP follow-up. So the panel swaps the sidebar, as the Theme panel does since ADR-038. Its one-line `refreshSidebar` repeats admin-theme.js's, which isn't exported.
+  - **After the start:** the form gives way to "2027 has started", with the date and theme, and next steps linking to the Emails panel (the RSVP follow-up, ISSUE-027's note), the Invitations panel and the Theme panel.
+  - **Stylesheet:** a new "Admin: New Year panel" section at the end of `styles.css`. The confirmation sits in a red-barred box, Start has Delete's red text and outline (greyed out while disabled), and the started view has the green bar.
+  - **Docs:** ADR-045; README § Admin: New Year panel, with tested SQL for a wrong year or a year started too early; SETUP_SUPABASE.md Step 6's migration table, test list and access table; CLAUDE.md's panel list.
+  - **Decisions beyond the issue text (ADR-045). The Boss kept all five (2026-12-07):**
+    - At most 5 years ahead (`MAX_YEARS_AHEAD`), a typo guard in the panel only.
+    - The date and theme start empty, not copied from this year.
+    - Removed people are reset too, so someone brought back later starts the year clear.
+    - Last year's invitations keep their status rather than being revoked.
+    - Start is a red button, like Delete.
+- Results:
+  - `tests/run.sh`: PASS 865/865 (32 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. Before the panel existed, the new module failed to load.
+  - `tests/db/run_local.sh`: PASS 12/12. Before the migration existed, test_028's setup passed and its first check failed on the missing function.
+  - `tests/deploy/test_030_deploy.sh` (local mode): PASS 123/123.
+  - Checked by eye against a fake client, light and dark, at 1100 px and 520 px: the form ready to start, field errors, and the started view.
+  - Deliberate breaks, each alone and then restored, all caught:
+    - 18 to `009_start_new_year.sql`: no admin check; the same year allowed; no year allowed; an exception handler that carries on past a failed profile reset; the flag, the RSVP or the country kept; only active profiles reset; the title not trimmed; the description trimmed of spaces only; last year's invitations revoked; everyone made to re-register; last year's messages deleted; not `SECURITY DEFINER`; no grant to `authenticated`; a grant to anon; no row returned.
+    - 36 to the panel: 33 to `admin-new-year.js` (the default year not + 1; any number of digits; the confirmation ignoring the year field, or not needing a year; the same year allowed; no typo guard; theme errors ignored; extra keys sent; a refusal swallowed; the wrong function name; Start always on; a submit with no match going ahead; no busy guard; typing re-enabling Start mid-call; Start left busy after a failure; 22023 not told apart; a failure not logged; the sidebar not redrawn; no Emails step; the title set as HTML; no focus on the heading; the form kept after starting; a remembered flag kept, or forgotten on a frozen profile; the confirmation's label not following the year; Start not naming the year; the year field starting at this year; a load failure not logged; no "can't be undone" line; field errors not shown; the date as a text box; the confirmation autocompleting; no busy label), 1 to `admin.js` (the placeholder back), 2 to `styles.css` (next-step links under 44 px, the year box overflowing a phone).
+  - Not yet run on dev: the migration, the SQL test in the SQL Editor, or the manual checklist.
 
 ---
 
