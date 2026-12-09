@@ -878,7 +878,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - On a touch screen, seeing who gave meeples without giving one means tapping twice (give, then take back). A separate "who" button, or a long press, would avoid that at the cost of a second control or a hidden gesture. This is a decision for the Boss; the tooltip-on-the-button fits the issue's empty-state prompt and keeps one control.
   - Counts and names are as of the page load. Other people's meeples show on the next visit to the dashboard.
   - Each page of messages carries its likes and the likers' names. That's small at this event's size; a very popular message adds a name per like.
-  - `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics. The count, in `--text-secondary`, and the pill keep the button findable. COLORS.md sets the token, so a change starts there; ISSUE-029's accessibility pass can revisit it.
+  - `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics. The count, in `--text-secondary`, and the pill keep the button findable. COLORS.md sets the token, so a change starts there; ISSUE-029's accessibility pass can revisit it. (ISSUE-029, 2026-12-09: the Boss kept it, and light `--meeple-active`'s 2.6:1 on the hover background too. test_029 lists both as accepted shortfalls; ADR-047.)
   - The admin sees removed members' names in the list, because Row Level Security lets the admin read deactivated profiles; members see "former member".
   - Deleting a message (ISSUE-026) deletes its likes (`ON DELETE CASCADE`). Archived years (ISSUE-028) hide their messages, and their likes with them.
 
@@ -1248,3 +1248,37 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - `zip.js` knows nothing about flags, so anything else that needs a ZIP can use it, as long as stored files are acceptable.
   - The JPEG and PNG signatures live in two files. If another format is ever allowed, change both, or export them from `flags.js` once ISSUE-033 has merged.
   - A past year's flags can't be exported: Start New Year (ISSUE-028) clears `flag_url`, and the old files stay in the bucket with nothing pointing at them. Exporting them would need ISSUE-028 to record each year's URLs first.
+
+## [ADR-047] Responsive and accessible: the real app checked in an iframe at five widths, 44px targets, one focus ring, and a lighter dark palette
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-029 asks for a layout that works from 320 px to desktop with no sideways scrolling, touch targets of at least 44 px, visible focus, keyboard-operable popovers, alt text and labels, and WCAG AA contrast in both themes, with failing colours **reported to the Boss with suggested values**, not changed quietly.
+  - Each feature issue had already built for phones as it went (44px buttons, breakpoints, focus rings), so this issue is mostly an audit. An audit by eye doesn't last: the project sits for up to a year between changes.
+  - The test harness runs in a real browser with no npm (ADR-001), so real layout can be measured. Every view's render function takes the document to build in (`doc`), and `startApp` takes its root, nav, window and client, so the whole app can run against fakes.
+  - The preliminary check in ISSUE-029's notes compared every token with every background. Most of those pairs never meet on the page.
+- **Decision:**
+  - **`tests/js/test_029_a11y.js` checks two things.**
+    - **Contrast from the tokens.** It lists the pairs the stylesheet really uses: each text colour on each background it sits on (4.5:1, or 3:1 for the landing page's large button label), and the focus ring, field borders and icons (3:1). It reads the hex values from `styles.css`, so a palette change is checked as soon as it's made. A coverage test fails on any `color: var(--…)` that isn't in the list or explained as an icon or a disabled control, which WCAG exempts.
+    - **Every view, rendered for real.** The real app runs in an iframe holding `index.html`'s markup (scripts removed, a `<base>` pointing at `public/`) and the real stylesheet, against a fake Supabase client whose data is long on purpose: long names, addresses, country names and an unbroken URL. It covers the signed-out, registration, "not on the guest list" and "can't reach" views, the dashboard (once more with the theme opened and the likers showing), Rules, Profile, and every admin panel. In each it checks alt text, labels and names, that click handlers sit only on buttons, links and form controls, sideways scrolling at 320, 375, 768, 1024 and 1280 px, 44 × 44 px targets at 320 px, and the focus ring on every control a keyboard reaches. The iframe is the viewport, so media queries respond to its width.
+  - **Its rules, written down:**
+    - A link inside a sentence is exempt from the target size, as WCAG 2.5.8 allows. A link that stands alone, such as a name in a list or a table, is not.
+    - A radio or checkbox counts its label as part of the target, but only where the browser confirms (`elementFromPoint`) that a tap anywhere in the rectangle around them reaches the box or a label.
+    - The focus ring must be the site's (an outline of at least 2px, or a box-shadow that appears on focus), not the browser's thin default, whose colour the site doesn't control.
+    - The frame has a classic scrollbar, so at 320 px the page has about 305 px: a little stricter than a phone.
+  - **Fixes:**
+    - the logo link is at least 44px square;
+    - an RSVP choice's label fills its 44px row and its `::after` covers the radio, so a tap anywhere on the row picks it;
+    - the Users table's and the Flags panel's name links are 44px tall;
+    - `:where(:focus-visible)` gives any control without its own ring the site's (2px `--text-link`), with no specificity, so a control's own rule still wins;
+    - the meeple likers' `max-width` is `min(18rem, 100vw - 7rem)`, leaving room for what's to their left on a 320px screen;
+    - `createInfiniteScroll` builds its status line in the sentinel's own document and checks `nodeType` rather than `instanceof Element`, so it works in any document, as the other views already did.
+  - **The palette.** Measured against real use, only three text colours fall short, all in the dark theme. The Boss approved the suggested values (2026-12-09), each a lighter shade of the same hue: `--text-link` `#528DE2`, `--btn-secondary` `#DF6767`, and `--btn-secondary-hover` `#E47F7F`, which brightens on hover instead of darkening. The meeple icons fall short of 3:1 (`--meeple-inactive` in both themes, light `--meeple-active` on the hover background), and the Boss kept them as they are (ADR-036). test_029 lists them as accepted shortfalls and fails if one ever passes, so the list can't go stale.
+  - **The preliminary check, corrected.** `--text-muted` is used as text only on disabled controls, which are exempt, and as field borders, which reach 3:1. White text on the dark buttons never occurs: those buttons are outlined, and the one filled button has large text.
+- **Consequences:**
+  - A new view or admin panel needs an entry in test_029's `VIEWS`, and a new table or RPC it reads needs data in the test's fake client (README § Phones, keyboards and screen readers). Without them, the view isn't checked, or the test fails saying what the view logged.
+  - Views must build with the `doc` they're given. One built with the global `document` fails test_029's click-handler check, because its handlers can't be seen.
+  - test_029 adds about 125 tests and a few seconds to each run.
+  - What a person must judge (how it looks at each size, a whole keyboard-only visit, what VoiceOver says) is in `tests/manual/test_029_responsive_a11y.md`. For now phones are checked in the browser's phone mode; the real-phone check waits for the acceptance test before production.
+  - The dark `--text-link` no longer matches the dark `--btn-primary` (`#3A7DDE`), which COLORS.md first had as the same blue. The landing page's filled button keeps the darker blue: its large label needs 3:1, which it has.
+  - ISSUE-009's Log out and Try again stay outlined: `--btn-primary` didn't change, so a filled button with normal-size text still wouldn't reach 4.5:1 in the dark theme.

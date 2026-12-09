@@ -205,6 +205,25 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **How the theme is chosen:** a saved choice (localStorage key `theme`), otherwise the OS setting, which is followed live until the toggle is first clicked.
 - **To go back to following the OS:** delete the `theme` key in the browser's dev tools (Application → Local Storage) and reload.
 - **The inline script in `index.html`'s `<head>`** repeats `resolveTheme()` from `public/js/theme.js`, because it must run before the first paint. Keep the two in sync; the test runs the inline script and compares. Editing it, even its whitespace, also changes its hash, which the Content-Security-Policy in `scripts/_headers.template` must list. `tests/deploy/test_030_deploy.sh` fails until it does, and prints the new hash (ADR-044).
+- **Contrast:** `tests/js/test_029_a11y.js` works out every text colour's contrast against what it sits on, in both themes, from `styles.css`. A new `color: var(--…)` fails it until its pair is added to `TEXT_PAIRS` (or, for an icon or a disabled control, to `NON_TEXT_COLOR_USES`). COLORS.md § Contrast lists the shortfalls the Boss has accepted (ADR-047).
+
+---
+
+## Phones, keyboards and screen readers
+
+The rules every page follows (ISSUE-029, ADR-047), and `tests/js/test_029_a11y.js` checks:
+
+- **No sideways scrolling from 320 px up.** Long names, addresses and links wrap (`overflow-wrap: anywhere`). Something genuinely wider, like the Users table, scrolls inside its own frame.
+- **Touch targets at least 44 × 44 px:** buttons, fields, nav links, and links that stand alone (a name in a list or table). A link inside a sentence is exempt. A radio's whole row picks it (`.registration-choice`).
+- **A visible focus ring** on every control: `:where(:focus-visible)` in `styles.css` gives any control without its own the site's 2px `--text-link` outline.
+- **Every image has `alt`** (`alt=""` when the text beside it already says it), every field a `<label>` (or `aria-label`), every button and link a name. Click handlers go on real buttons and links only.
+
+How the test works: it runs the real app (`startApp`) inside an iframe that holds `index.html`'s markup and the real stylesheet, against a fake Supabase full of long names, and checks each view at 320, 375, 768, 1024 and 1280 px. So:
+- **a new view or admin panel** needs an entry in its `VIEWS` list, with a selector that shows once the view's data is in;
+- **build elements with the `doc` you're given**, never the global `document`, and don't check `instanceof Element`: the test's elements belong to the iframe's document;
+- **a new table or RPC** the view reads needs data in the test's fake client, or the view logs an error and the test fails saying what it logged.
+
+What only a person can check (how it looks on each size, a keyboard-only visit, VoiceOver) is in [`tests/manual/test_029_responsive_a11y.md`](../tests/manual/test_029_responsive_a11y.md).
 
 ---
 
