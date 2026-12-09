@@ -2255,7 +2255,7 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 ## [ISSUE-037] Admin — download all of this year's flags
 
 - **Type:** Feature
-- **Status:** In Progress — PR pending (the Boss's dev check, `tests/manual/test_037_flag_export.md`, is still to do. No migration.)
+- **Status:** Complete (dev acceptance passed 2026-12-09: the Boss ran `tests/manual/test_037_flag_export.md` on dev, on the PR branch, and it passed, including step 3, which shows Supabase Storage's public flag URLs allow the site's cross-origin `fetch()`. No migration.)
 - **Branch:** `issue/037-admin-flag-export`
 - **Spec Reference:** SPEC.md § Admin Panel (a new "Flag Export" subsection, written and approved by the Boss as this issue's first task); § File Storage (Flag Images)
 - **PR:** #41
@@ -2283,7 +2283,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - [x] File names: country and name, made safe, duplicates numbered, the extension taken from the type.
 - [x] Only active guests with a `flag_url` are fetched. Guests without one are listed.
 - [x] A failed fetch is reported and the others are still in the ZIP. Progress counts up.
-- [ ] Manual: on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures. `tests/manual/test_037_flag_export.md`, for the Boss. Step 3 checks Storage's CORS header (see Notes).
+- [x] Manual (Boss, on dev, passed 2026-12-09): on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures. `tests/manual/test_037_flag_export.md`, for the Boss. Step 3 checks Storage's CORS header (see Notes).
 
 ### Tasks
 - [x] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve (approved as written, 2026-12-07)
@@ -2291,7 +2291,7 @@ The admin needs to download every guest's flag for the current year in one go. T
 - [x] ZIP writer (stored entries, CRC-32) in its own module
 - [x] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
 - [x] The panel UI, styles, README, ADR, manual checklist
-- [ ] Run `tests/manual/test_037_flag_export.md` on dev (Boss)
+- [x] Run `tests/manual/test_037_flag_export.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
