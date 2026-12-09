@@ -1166,3 +1166,48 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Locally the site still runs with no CSP. Something the CSP blocks, such as a `style="…"` attribute or a script from a new site, works on `localhost` and breaks only on Cloudflare. test_030 searches `public/` for those cases and loads the landing page under the CSP. No test loads the signed-in pages under it, because they need a session. The prod smoke test should be done with the browser console open.
   - ISSUE-033's proxy would serve Supabase from the site's own `/api`. `connect-src` and `img-src` would become `'self'`, the placeholder would leave the template, and `write-config.sh`'s check that the template has one would have to go.
   - Production sends no `report-uri`, because there's nowhere to receive reports. test_030's server adds one for its own check only.
+
+---
+
+## [ADR-046] Flag export: our own stored-only ZIP writer, flags.js's rule for which files are the site's own, the client's public URL, and a blob: download link
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-037: the admin downloads every guest's flag for the current year in one go. SPEC § Admin Panel → Flag Export, approved by the Boss on 2026-12-07, sets the behaviour: its own **Flags** panel; every active guest with a flag, the admin included, whatever their RSVP; files named `<Country> - <Name>.<ext>`; a list of who's missing; progress; one bad flag doesn't stop the rest; no ZIP when nothing could be fetched; no third-party library.
+  - Browsers have no ZIP writer. `CompressionStream` makes deflate and gzip streams, not the ZIP container around them. A library such as JSZip is ruled out: the project takes no dependencies (SPEC § Design Principles).
+  - Flags are public URLs on Supabase Storage (ADR-018). An `<img>` needs no CORS header to show one; a `fetch()` from another origin does. Nobody had checked that Storage sends it. ISSUE-033 (in progress) moves every Supabase request, flags included, to the site's own `/api`, which is same-origin.
+  - `flags.js`'s `flagPathFromUrl(flagUrl, memberId)` already decides which files are the site's own, before the flag picker deletes anything (ADR-035). ISSUE-033 keeps it reading both URL forms.
+  - The production CSP (ADR-044) has no `blob:` or `data:`.
+- **Decision:**
+  - **`public/js/zip.js`, a ZIP writer of our own.** It follows PKWARE's APPNOTE and writes the plainest kind of ZIP:
+    - stored entries (method 0), not compressed: JPEG and PNG are compressed already, so deflate would gain almost nothing and need far more code;
+    - a CRC-32 per file, from a table worked out once;
+    - names in UTF-8, marked with general purpose bit 11;
+    - version 2.0, "made by MS-DOS" with no file attributes. A Unix "made by" with zero attributes makes macOS extract files nobody may read;
+    - one modification time for every file, as a local DOS date (from 1980, seconds halved);
+    - no folders, comments, extra fields or ZIP64. More than 65,535 files or 4 GiB is refused, never written wrongly.
+
+    `buildZip(entries, { modified })` returns a Blob built from the pieces, so the flags aren't copied into one big array first. It's checked three ways: the tests read it back with a reader written from APPNOTE, not from zip.js; `unzip -t` and Python's `zipfile.testzip()` accept it; and macOS's `ditto -x -k` (the engine behind Finder's Archive Utility) extracts it with the right UTF-8 names, dates and `rw-r--r--` permissions.
+  - **`public/js/admin-flags.js`, the panel** (ADR-041). Guests come from `admin_list_users()` with only the columns it needs (`id,name,country,flag_url,rsvp,is_active`, no addresses), and the year from `current_event_year()`.
+  - **"In the site's own flag storage" is `flags.js`'s rule.** `flagPathFromUrl(flag_url, id)` gives the bucket path, or null. Null means the flag is listed as "isn't in the site's own flag storage" and never fetched. There's no second prefix check in the panel, so ISSUE-033 changes the rule in one place.
+  - **The URL fetched is the client's `getPublicUrl(path)`, not the stored `flag_url`.** So the file always comes from wherever this client sends storage requests: Supabase directly on dev, `/api` once ISSUE-033 is in, for old and new URLs alike. A `flag_url` naming some other host with a matching path can't make the panel fetch from that host.
+  - **`fetch()` options:** `credentials: 'omit'`, because the files are public (and through `/api` the site's cookies stay out of the request); `cache: 'no-store'`, because a copy cached from an `<img>`, which asks without CORS, may lack the `Access-Control-Allow-Origin` header, and the browser could reuse it and fail the fetch.
+  - **One flag at a time**, in the guest list's order. Progress and duplicate numbering are then simple and the same every time. Fetching several at once was considered; 50 small files don't need it.
+  - **The type comes from the first bytes**, using the same signatures as `flags.js`'s upload check. `flags.js` keeps its `FLAG_FORMATS` private and this issue doesn't change `flags.js`, so the two signatures are repeated, with a comment saying where the others are.
+  - **File names** follow SPEC: unsafe and control characters become `_`, leading and trailing dots and spaces go, each part is cut to 50 characters (counted as Postgres counts them, so an emoji is never cut in half), and names that differ only in case get " (2)", " (3)". Also:
+    - names are normalized to composed accents (NFC), and duplicates are compared that way too, because macOS treats "ë" and "e + ¨" as one name;
+    - a number another file already has is skipped, so no two names end up the same;
+    - a part left empty (it was all dots) becomes `_`;
+    - **macOS's limit:** if the whole name would pass macOS's limit of 255 bytes of UTF-8, the longer part is cut further, with room left for " (999)". Only long names in Chinese, Japanese or emoji can get there. The Boss kept it (2026-12-07), and SPEC § Flag Export says so.
+  - **`missing-flags.txt`**, the ZIP's last file, is UTF-8 with a byte order mark and Windows line endings. Without the mark, Quick Look and older Notepads can misread accents.
+  - **Saving** makes an object URL for the Blob and clicks a hidden `<a download>` link to it. The URL is kept for **Save it again**, and revoked when the admin leaves the panel or presses the button again. A CSP doesn't govern following a link (browsers don't implement `navigate-to`), so the production CSP needs no change. Checked: headless Chrome, driven over the DevTools protocol with downloads allowed, loaded a page served with the production policy. Both the automatic click and a "Save it again" click saved the ZIP, with no violation reports.
+  - **No ZIP when nothing could be fetched.** The message says to check the internet connection only when at least one flag failed to download; when every flag was left out for another reason, it says the list says why.
+  - **Leaving partway** aborts the request in flight (an `AbortController`, through `onLeave`), fetches nothing more, and saves nothing.
+- **Consequences:**
+  - Every flag is held in memory while the ZIP is built: at most about 100 MB for 50 guests at the 2 MB limit, and far less in practice.
+  - The list is as it was when the panel opened. A flag uploaded since isn't included until the panel is opened again.
+  - Whether Storage allows the cross-origin `fetch()` on dev is checked by the Boss (`tests/manual/test_037_flag_export.md` step 3). If it doesn't, every flag "couldn't be downloaded" on dev until ISSUE-033's proxy makes the requests same-origin. Production will use the proxy if ISSUE-033 lands before ISSUE-030.
+  - Windows Explorer before Windows 10 version 1903 ignores the UTF-8 mark, so accented names come out garbled there. Apple's command-line `unzip` displays them garbled too (it's built without Unicode support); Finder is fine.
+  - `zip.js` knows nothing about flags, so anything else that needs a ZIP can use it, as long as stored files are acceptable.
+  - The JPEG and PNG signatures live in two files. If another format is ever allowed, change both, or export them from `flags.js` once ISSUE-033 has merged.
+  - A past year's flags can't be exported: Start New Year (ISSUE-028) clears `flag_url`, and the old files stay in the bucket with nothing pointing at them. Exporting them would need ISSUE-028 to record each year's URLs first.
