@@ -528,6 +528,33 @@ The round trip, making a link and joining with it in a private window, is [`test
 
 ---
 
+## Admin: Flags panel
+
+`#/admin/flags` (`public/js/admin-flags.js`, ISSUE-037, ADR-046) downloads every guest's flag for this year as one ZIP file, `board-game-olympics-flags-<year>.zip`. No migration: it reads `admin_list_users()` and `current_event_year()`, and writes nothing.
+
+- **Who's in it:** every active guest with a flag, the admin included, whatever their RSVP. When the panel opens, it lists the active guests with no flag, with their RSVP, each linked to their page on the Users panel, where you can add one for them. Removed guests are in neither.
+- **Download before Start New Year.** "This year's flags" are the `flag_url`s on profiles now. ISSUE-028's reset clears them, so afterwards the export is empty until guests upload again. The old files stay in the bucket, but nothing here can export them.
+- **Fetching:** one flag at a time, with "Flags downloaded: 12 of 30" and a bar. Whether a flag is in the site's own storage is `flagPathFromUrl(flag_url, id)` from `flags.js`, the same rule the flag picker uses before deleting anything. Don't write a second check here: ISSUE-033 changes flag URLs to go through `/api`, and `flags.js` reads both forms. The file fetched is `client.storage.from('flags').getPublicUrl(path)`, so it goes wherever the client sends storage requests. `fetch()` sends no cookies and skips the cache. The type comes from the file's first bytes (JPEG or PNG).
+- **One bad flag doesn't stop it.** A flag that fails to download, isn't a JPEG or PNG, or isn't in the site's own storage is left out and listed, in the panel and in the ZIP's `missing-flags.txt`. If no flag could be fetched at all, no ZIP is saved and the panel says why.
+- **File names:** `<Country> - <Name>.<ext>`, e.g. `Genovia - Casey Jones.png`, or `No country - Casey Jones.png`. `/ \ : * ? " < > |` and control characters become `_`; leading and trailing dots and spaces go; each part is cut to 50 characters; accents stay. Names that differ only in case are the same name, as on Windows and macOS: the second gets " (2)". One addition to SPEC: a name too long for macOS (255 bytes of UTF-8, which only long names in Chinese, Japanese or emoji can reach) is cut further.
+- **`missing-flags.txt`** lists who has no flag (with country and RSVP), then whose flag was left out and why, and says so when it's no one. It's UTF-8 with a byte order mark and Windows line endings, so TextEdit, Quick Look and Notepad show accents and lines right.
+- **The ZIP** comes from `public/js/zip.js`, a small writer with no library (zero dependencies). Files are **stored**, not compressed: JPEG and PNG are compressed already. Each has a CRC-32, names are marked UTF-8, and it's "made by MS-DOS" with no attributes, so a Mac extracts ordinary files you can open. It's checked against `unzip -t`, Python's `zipfile` and macOS's `ditto`. Use it for anything else that needs a ZIP: `buildZip([{ name, data: Uint8Array }], { modified })` returns a Blob.
+- **Saving** clicks a hidden download link to a `blob:` URL. The production CSP allows that: following a link isn't a fetch, so nothing needs adding to `connect-src` or `img-src` (checked in headless Chrome under the real policy). The URL is kept for **Save it again** until you leave the panel or press the button again.
+- **Memory:** every flag is held in memory while the ZIP is built. Each is at most 2 MB, so 50 guests is at most about 100 MB, and usually far less.
+- **The list is as it was when the panel opened.** A flag uploaded since then isn't included until you reopen the panel.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load the guest list" | `admin_list_users()` refused (42501: the profile isn't an active admin) or the sign-in header was stripped (an ad blocker, see ISSUE-033). The console has the error. |
+| Every flag "couldn't be downloaded", with "blocked by CORS policy" in the console | Supabase Storage didn't allow a cross-origin `fetch()` from this site. `tests/manual/test_037_flag_export.md` step 3 checks it. With ISSUE-033's proxy the requests are same-origin and need no CORS header. |
+| One flag "couldn't be downloaded" | The console names the file and the HTTP status. A 400 or 404 means its file is gone from the bucket. Upload that guest's flag again. |
+| "isn't in the site's own flag storage" | The guest's `flag_url` isn't one `flags.js` made for them (another project, another guest's folder, a picture elsewhere on the web). Upload their flag again from their page. |
+| The panel says it saved, but there's no file | The browser blocked or asked about the download. Check its downloads button, or press **Save it again**. |
+
+The round trip on dev, including opening the ZIP in Finder, is [`tests/manual/test_037_flag_export.md`](../tests/manual/test_037_flag_export.md).
+
+---
+
 ## Admin: Emails panel
 
 `#/admin/emails` (`public/js/admin-emails.js`, ISSUE-027, ADR-043) has the two bulk emails, each sent by hand: the **RSVP follow-up** and the **event reminder**. Nothing here sends email itself. The panel opens the email in your own mail app, and you press Send there.

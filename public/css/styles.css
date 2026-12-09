@@ -2155,6 +2155,161 @@ h1[tabindex="-1"]:focus {
   border-color: var(--btn-secondary-hover);
 }
 
+/* === Admin: Flags panel (ISSUE-037) ===
+ *
+ * js/admin-flags.js renders the Flags panel's content inside the admin card:
+ * a line naming the year, a reminder to download before Start New Year, how
+ * many guests have a flag, the Download all flags button with its progress
+ * line and bar, what the last press ended with (saved, or nothing saved, and
+ * any flags left out), then the guests with no flag yet. The button and the
+ * feedback bars reuse the login panel's styles (Login & registration, above).
+ */
+
+.admin-flags,
+.admin-flags-content {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-flags-intro,
+.admin-flags-warning,
+.admin-flags-count,
+.admin-flags-status,
+.admin-flags-everyone {
+  margin: 0;
+}
+
+.admin-flags-status,
+.admin-flags-everyone {
+  color: var(--text-secondary);
+}
+
+.admin-flags-count {
+  font-weight: 600;
+}
+
+.admin-flags-load-error p {
+  margin-top: 0;
+}
+
+/* The button at its own width, with the progress line and bar under it. */
+.admin-flags-action {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+/* .login-submit's top margin is for forms; the grid gap spaces it here. */
+.admin-flags-download {
+  margin-top: 0;
+}
+
+/* Nothing to download: plainly unavailable, like the Emails panel's "Nobody to email". */
+.admin-flags-download:disabled {
+  color: var(--text-muted);
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+/*
+ * The progress line and the result stay displayed while empty: a live
+ * region hidden with display: none may not be read out when text arrives.
+ */
+.admin-flags-progress {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* The bar: as wide as the card allows, up to a readable length, in the link blue. */
+.admin-flags-meter {
+  width: 100%;
+  max-width: 24rem;
+  accent-color: var(--text-link);
+}
+
+.admin-flags-meter[hidden] {
+  display: none;
+}
+
+.admin-flags-result {
+  display: grid;
+  gap: 1rem;
+}
+
+/* .login-feedback's top margin is for forms; the grid gap spaces it here. */
+.admin-flags-result .login-feedback {
+  margin: 0;
+}
+
+.admin-flags-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  margin: 0;
+}
+
+.admin-flags-save-again {
+  display: inline-flex;
+  align-items: center;
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  font-weight: 600;
+  color: var(--text-link);
+}
+
+.admin-flags-save-again:focus-visible,
+.admin-flags-person-name:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.admin-flags-missing,
+.admin-flags-failures {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.admin-flags-missing h3,
+.admin-flags-failures h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.0625rem;
+}
+
+.admin-flags-missing > .login-hint,
+.admin-flags-failures > .login-hint {
+  margin-bottom: 0.75rem;
+}
+
+/*
+ * As many columns of people as fit (one on a phone), as on the Emails
+ * panel. min(100%, …) keeps a column from being wider than a narrow card.
+ */
+.admin-flags-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* start: a person beside a taller one keeps their details right under their name. */
+.admin-flags-person {
+  display: grid;
+  align-content: start;
+}
+
+.admin-flags-person-name {
+  font-weight: 600;
+  color: var(--text-link);
+}
+
+.admin-flags-person-detail {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
 /* === Admin: Emails panel (ISSUE-027) ===
  *
  * js/admin-emails.js renders the Emails panel's content inside the admin

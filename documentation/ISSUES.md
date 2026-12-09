@@ -1452,7 +1452,7 @@ Invite one or more people by email.
 ### Acceptance Criteria
 - [x] Accepts emails separated by commas, spaces, or newlines. *(Also tabs and semicolons, for lists pasted from a mail app. Up to 50 at a time.)*
   - Invalid entries are shown inline. *(Named under the box; nothing is sent until they're fixed.)*
-  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, for the Boss to confirm.)*
+  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, confirmed by the Boss 2026-12-07.)*
 - [x] Creates email invitation records with tokens and sends them through ISSUE-022. *(One call to `create_email_invitations`, then `sendInvitation()` for each new one, one at a time.)*
 - [x] Shows a result for each email. Failed sends stay pending and can be retried. *(Retry on the result, and Send again on every pending email invitation in the list, because the database doesn't record whether an email went out.)*
 
@@ -1481,7 +1481,7 @@ Invite one or more people by email.
   - **Sending:** one at a time, in order, after the database call; `redirectTo` is `buildInviteUrl(siteUrl, token)`. A failed send shows `email.js`'s message and Retry. `already_registered` (someone who signed in before being invited) is explained instead: the invitation lets them in when they sign in again, so there's no Retry. Leaving the panel halfway doesn't stop the rest from being sent.
   - **Send again** on every pending email invitation in the list re-sends its link, because the database doesn't record whether an email went out.
   - **Stylesheet:** only the "Admin: Invitations panel" section: the box, the results (a coloured bar per outcome), and Send again beside Revoke.
-  - **Decisions beyond the issue text (ADR-042, for the Boss to confirm):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
+  - **Decisions beyond the issue text (ADR-042, confirmed by the Boss 2026-12-07):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
 - Results:
   - `tests/run.sh`: PASS 770/770 (47 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 11/11 SQL files, including the new `test_023_email_invitations.sql`; `test_003_rls.sql` and `test_021_invitations.sql` pass unchanged with 008 applied.
   - 43 deliberate breaks, one at a time. 12 to `008_email_invitations.sql` (no admin check, no lowercasing, no trimming, no profile check, removed counted as registered, any year counted, revoked counted, invalid raising, not `SECURITY DEFINER`, anon allowed to execute, already-invited without its token, no pinned `search_path`): all caught. 28 to `admin-invitations.js` (no lowercasing, no dedupe, no comma split, no paste-debris check, bad entries not blocking, limit off by one, repeats counted to the limit, repeats not reported, sending counted as sent, all sent at once, no login explanation, Retry offered for a login, no Retry, no double-press guard on Send or Retry, box not emptied, list not updated, leaving stops sending, redrawn after leaving, drawn after leaving, text cleared on failure, failure not logged, address set as HTML, no Send again, Send again unguarded or ignoring failure, wrong `redirectTo`, unknown outcome hidden) and 3 to `styles.css` (a short box, a small Retry, a box narrower than the section).
@@ -1871,7 +1871,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
 - **PR:** #38 (part 1)
@@ -2286,40 +2286,43 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 ## [ISSUE-037] Admin — download all of this year's flags
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-09: the Boss ran `tests/manual/test_037_flag_export.md` on dev, on the PR branch, and it passed, including step 3, which shows Supabase Storage's public flag URLs allow the site's cross-origin `fetch()`. No migration.)
 - **Branch:** `issue/037-admin-flag-export`
 - **Spec Reference:** SPEC.md § Admin Panel (a new "Flag Export" subsection, written and approved by the Boss as this issue's first task); § File Storage (Flag Images)
-- **PR:** —
+- **PR:** #41
 
 ### Description
 The admin needs to download every guest's flag for the current year in one go. The Boss asked for this on 2026-12-06. It wasn't in SPEC or in any issue before.
 
 ### Acceptance Criteria
-- [ ] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code.
-- [ ] In the admin panel, **Download all flags** saves one ZIP file, e.g. `board-game-olympics-flags-2026.zip`. It holds the flag of every active guest who has one. Each file is named so the admin can tell whose it is, e.g. `Genovia - Casey Jones.png`:
+- [x] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code. (Approved as written on 2026-12-07.)
+- [x] In the admin panel, **Download all flags** saves one ZIP file, e.g. `board-game-olympics-flags-2026.zip`. It holds the flag of every active guest who has one. Each file is named so the admin can tell whose it is, e.g. `Genovia - Casey Jones.png`:
   - names are made safe for Windows and macOS (no `/ \ : * ? " < > |`, no leading dots, not too long);
   - duplicates get " (2)";
   - the extension matches the file's type.
-- [ ] Active guests without a flag are listed, so the admin knows who's missing. The list appears in the panel and as a text file in the ZIP.
-- [ ] The panel shows progress while it fetches ("12 of 30"). A flag that fails to download is listed in the result, and the rest still export.
-- [ ] No third-party library (zero dependencies): a small ZIP writer that **stores** files uncompressed, with CRC-32. JPEG and PNG are already compressed, so storing loses almost nothing.
-- [ ] Only the admin sees it. The guest list comes from `admin_list_users()`, which only the admin may call. The flag files themselves are public URLs (ADR-018).
+
+  (Automated, against fakes. In Finder on dev: manual steps 5–8.)
+- [x] Active guests without a flag are listed, so the admin knows who's missing. The list appears in the panel and as a text file in the ZIP.
+- [x] The panel shows progress while it fetches ("12 of 30"). A flag that fails to download is listed in the result, and the rest still export.
+- [x] No third-party library (zero dependencies): a small ZIP writer that **stores** files uncompressed, with CRC-32. JPEG and PNG are already compressed, so storing loses almost nothing.
+- [x] Only the admin sees it. The guest list comes from `admin_list_users()`, which only the admin may call. The flag files themselves are public URLs (ADR-018).
 
 ### Tests
 - **Test file(s):** `tests/js/test_037_flag_export.js`, `tests/manual/test_037_flag_export.md`
-- [ ] CRC-32 of known inputs matches published values (e.g. "123456789" → `cbf43926`).
-- [ ] The ZIP writer's output parses back in the test with a small reader: local headers, central directory, end record, offsets, sizes, CRCs and names (UTF-8 flag set).
-- [ ] File names: country and name, made safe, duplicates numbered, the extension taken from the type.
-- [ ] Only active guests with a `flag_url` are fetched. Guests without one are listed.
-- [ ] A failed fetch is reported and the others are still in the ZIP. Progress counts up.
-- [ ] Manual: on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures.
+- [x] CRC-32 of known inputs matches published values (e.g. "123456789" → `cbf43926`).
+- [x] The ZIP writer's output parses back in the test with a small reader: local headers, central directory, end record, offsets, sizes, CRCs and names (UTF-8 flag set).
+- [x] File names: country and name, made safe, duplicates numbered, the extension taken from the type.
+- [x] Only active guests with a `flag_url` are fetched. Guests without one are listed.
+- [x] A failed fetch is reported and the others are still in the ZIP. Progress counts up.
+- [x] Manual (Boss, on dev, passed 2026-12-09): on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures. `tests/manual/test_037_flag_export.md`, for the Boss. Step 3 checks Storage's CORS header (see Notes).
 
 ### Tasks
-- [ ] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve
-- [ ] Write tests
-- [ ] ZIP writer (stored entries, CRC-32) in its own module
-- [ ] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
-- [ ] The panel UI, styles, README, ADR, manual checklist
+- [x] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve (approved as written, 2026-12-07)
+- [x] Write tests
+- [x] ZIP writer (stored entries, CRC-32) in its own module
+- [x] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
+- [x] The panel UI, styles, README, ADR, manual checklist
+- [x] Run `tests/manual/test_037_flag_export.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
@@ -2331,13 +2334,35 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
   - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
   - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
+- **Approved (2026-12-07):** the Boss approved SPEC § Admin Panel → Flag Export as written. That settles the open questions above: its own **Flags** admin panel; every active guest with a flag, the admin included, whatever their RSVP; files named `<Country> - <Name>.<ext>`; and a list of who's missing, in the panel and in `missing-flags.txt`. Just the ZIP, no printable sheet.
+- **As built (2026-12-07, ADR-046):**
+  - **`public/js/zip.js`**, new: `crc32(bytes)` and `buildZip(entries, { modified })`, which returns a Blob. Stored entries, a CRC-32 each, UTF-8 names (bit 11), version 2.0, "made by MS-DOS" with no attributes (a Unix "made by" with none makes macOS extract unreadable files), one local DOS date, no ZIP64. It refuses an empty or duplicate name, data that isn't a `Uint8Array`, a bad date, or more than a ZIP without ZIP64 holds. Its header notes the SPEC § Project Structure deviation, as `util.js`'s does.
+  - **`public/js/admin-flags.js`**, new, exporting `renderFlagsPanel`. Guests from `admin_list_users()` with `id,name,country,flag_url,rsvp,is_active` (no addresses), and the year from `current_event_year()`, asked for together.
+  - **"In the site's own flag storage"** is `flagPathFromUrl(flag_url, id)` from `flags.js`. The file fetched is `client.storage.from('flags').getPublicUrl(path)`, not the stored URL, so it goes wherever the client sends storage requests: Supabase on dev, `/api` once ISSUE-033 is in. `fetch()` uses `credentials: 'omit'` and `cache: 'no-store'` (a copy an `<img>` left in the cache may lack the CORS header). One flag at a time. The type is read from the first bytes. `flags.js` is unchanged; its JPEG and PNG signatures are private, so `admin-flags.js` repeats them, with a comment.
+  - **The panel:** the year and a "download before Start New Year" line, "n guests have a flag", **Download all flags** (greyed out as "No flags to download" when no one has one), "Flags downloaded: 12 of 30" with a bar, then "Saved board-game-olympics-flags-2026.zip, with n flags." and **Save it again**, and any flags left out, with why. Below: **No flag yet (n)**, each guest with their country and RSVP, linked to their page on the Users panel. If no flag could be fetched, no ZIP is saved; the message says to check the connection only when a download failed. Leaving partway aborts the request in flight and saves nothing.
+  - **File names** as SPEC says, plus: composed accents (NFC), compared that way for duplicates too (macOS treats "ë" and "e + ¨" as one name); a number another file already has is skipped; a part left empty (all dots) becomes `_`. One addition beyond SPEC, listed below for the Boss.
+  - **`missing-flags.txt`**: who has no flag ("- Dana Wu, Freedonia (RSVP: No answer)"), then whose flag was left out and why. Each says "No one: …" when empty. UTF-8 with a byte order mark and Windows line endings.
+  - **Saving:** a hidden `<a download>` to a `blob:` URL is clicked. The URL is kept for Save it again, and revoked when the admin leaves the panel or presses the button again.
+  - `admin.js`: the import, the `flags` entry after `users`, and two lines of its header. `styles.css`: a "Admin: Flags panel (ISSUE-037)" section before the Emails panel's. `test_020_admin_shell.js` expects Flags after Users. README § Admin: Flags panel. ADR-046.
+  - `CLAUDE.md`'s list of admin panel files should gain `admin-flags.js` (and a line for `zip.js`) at merge time. ISSUE-028 is editing that line, so this branch leaves `CLAUDE.md` alone.
+- **Checked outside the suite (2026-12-07):**
+  - **Real unzippers.** A ZIP from `buildFlagZip`, made in headless Chrome with a real PNG and JPEG and names in Greek, Japanese, emoji and accents: `unzip -t` and Python's `zipfile.testzip()` found no errors. macOS's `ditto -x -k` (Finder's Archive Utility engine) extracted every file with the right UTF-8 name, the given date and `rw-r--r--` permissions, and `file` saw a PNG, a JPEG, and "UTF-8 (with BOM) text, with CRLF line terminators". Apple's `unzip` only *shows* the names garbled: it's built without Unicode support.
+  - **The production CSP.** Headless Chrome, driven over the DevTools protocol with downloads allowed, loaded a page served with ADR-044's policy (the template's directives, with a made-up Supabase origin; no `blob:` anywhere) that saved a flag ZIP through `saveBlob`, then clicked a second link as Save it again does. Both files arrived, intact, and the page saw no CSP violations. So the download needs no CSP change.
+  - **Supabase Storage's CORS header** couldn't be checked here (no Supabase contact). Manual step 3 checks it on dev.
+- **Results (2026-12-07):**
+  - Tests written first: `test_037` failed to load (no `zip.js` or `admin-flags.js`) and `test_020` failed on the missing Flags link, in all three zones.
+  - `tests/run.sh`: PASS 893/893 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12 (60 new tests in `test_037`). `tests/db/run_local.sh`: PASS 11/11 (no SQL changed). `tests/deploy/test_030_deploy.sh` (local mode): PASS 123/123, including section 3, which greps `public/` for anything the CSP would block.
+  - 19 deliberate breaks, one at a time, all caught: in `zip.js`, the CRC polynomial one bit off, no UTF-8 flag, "made by" Unix, the directory pointing at offset 0, seconds not halved, the end record one entry short; in `admin-flags.js`, case-sensitive duplicates, fetching the stored `flag_url`, removed guests included, the own-storage check skipped, a ZIP saved with no flags, leaving without aborting, no byte order mark, parts cut to 60, progress lagging by one, credentials sent, the extension taken from the path, no 255-byte guard, and control characters kept.
+- **The Boss's answers (2026-12-07):**
+  - **Names too long for macOS:** keep the extra cut. SPEC § Flag Export now says so.
+  - **The guest list:** keep it as built. The list is loaded when the panel opens, so the count and the missing list on screen match what gets downloaded. Reopening the panel picks up new flags.
 
 ---
 
 ## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
 
 - **Type:** Bugfix
-- **Status:** In Progress — PR pending
+- **Status:** Complete (PR #37 merged 2026-12-07)
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
 - **PR:** #37
@@ -2402,7 +2427,7 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
 
 - **Type:** Bugfix
-- **Status:** In Progress (PR #39 awaits merge; no dev check needed)
+- **Status:** Complete (PR #39 merged 2026-12-07; no dev check needed)
 - **Branch:** `issue/039-test-008-alert-payload`
 - **Spec Reference:** SPEC.md § Testing
 - **PR:** #39

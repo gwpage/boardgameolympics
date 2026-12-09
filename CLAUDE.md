@@ -38,7 +38,8 @@ One JS file per feature — each module has a clear, single responsibility:
 - `profile.js` — Profile editing, country claiming, flag upload
 - `rules.js` — Rules page rendering
 - `admin.js` — Admin page shell: access check, panel links, routing to `#/admin/<panel>`
-- `admin-<panel>.js` — One file per admin panel (`admin-invitations.js`, `admin-users.js`, `admin-theme.js`, `admin-emails.js`, `admin-messages.js`, `admin-new-year.js`, …); `admin.js` imports each panel's render function (ADR-041)
+- `admin-<panel>.js` — One file per admin panel (`admin-invitations.js`, `admin-users.js`, `admin-flags.js`, `admin-theme.js`, `admin-emails.js`, `admin-messages.js`, `admin-new-year.js`, …); `admin.js` imports each panel's render function (ADR-041)
+- `zip.js` — Dependency-free ZIP writer (stored entries, CRC-32, UTF-8 names), used by the Flags panel's export (ADR-046)
 - `theme.js` — Light/dark mode, system preference detection
 
 Single `css/styles.css` file organized by section comments.
