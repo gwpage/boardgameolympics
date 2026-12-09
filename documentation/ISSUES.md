@@ -91,6 +91,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 036 | Flags: any pixel size (keep the 2 MB limit) | 015 |
 | 037 | Admin — download all of this year's flags | 015, 020 |
 | 038 | `tests/run.sh` reports success when the test page hangs or Chrome dies | — |
+| 039 | test_008's escaping test could hang the test run instead of failing | — |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -100,7 +101,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
-8. 023, 024, 026, 028, 029, 036, 037, 038
+8. 023, 024, 026, 028, 029, 036, 037, 038, 039
 9. 030
 
 ---
@@ -2029,10 +2030,10 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** Open. ISSUE-012's PR #24 has merged, so no code blocks it. Its first task, the SPEC § Design Principles amendment and ADR-026, needs the Boss's approval before any code. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
+- **Status:** In Progress — PR pending. The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. Everything but the Boss's preview checks is built, and the local suites pass. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
-- **PR:** —
+- **PR:** #42
 
 ### Description
 Some ad blockers filter traffic at the system level. AdGuard is one: its Mac, Windows and Android apps have a **Block third-party Authorization header** option. A blocker like that removes the `Authorization` header from the browser's requests to `<ref>.supabase.co`, because that is a different site from the page. Sign-in still works, but every database request after it runs as signed out (`anon`). So a signed-in guest sees "Can't reach Board Game Olympics", and Try again doesn't help. This was found on 2026-11-17 during ISSUE-011's manual test. Guests are likely to run blockers like this, and they shouldn't have to turn them off to use the site.
@@ -2042,16 +2043,16 @@ Two parts:
 2. **Message.** If a signed-in visitor's request still comes back as signed out, the site says that something on their device, probably an ad blocker, is the likely cause, and how to fix it. Today it just says "Can't reach…".
 
 ### Acceptance Criteria
-- [ ] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations.
-- [ ] The proxy:
+- [ ] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations. (Built: `config.js` gets `'/api'`, and the CSP's `connect-src` is `'self'`. Checked on a preview by the Boss: manual checklist row B3.)
+- [x] The proxy:
   - forwards only Supabase's API paths (`auth/v1`, `rest/v1`, `storage/v1`, `functions/v1`), to the project named in the Worker's runtime variable `SUPABASE_URL`. Anything else gets a 404 without Supabase being contacted, so it is not an open proxy;
   - keeps the method, path, query string, body and request headers. The exceptions are `Cookie`, because the site's own session cookies must never leave it, and hop-by-hop headers;
   - returns Supabase's status, headers and body unchanged, including redirects (OAuth's 302 to Google), and caches nothing;
   - never logs request headers or bodies;
   - has no dependencies and no build step of ours.
 - [ ] With AdGuard's **Block third-party Authorization header** on, Google and magic-link sign-ins on the deployed site end on the right view: "not on the guest list", or the dashboard for a linked profile.
-- [ ] A signed-in visitor whose membership check is answered with HTTP 401 and code `42501` sees a dedicated message. It says something on this device, probably an ad blocker, is stopping the site from working, says what to allow, and offers Try again. A 403, a network failure or any other error still shows "Can't reach…".
-- [ ] Docs:
+- [x] A signed-in visitor whose membership check is answered with HTTP 401 and code `42501` sees a dedicated message. It says something on this device, probably an ad blocker, is stopping the site from working, says what to allow, and offers Try again. A 403, a network failure or any other error still shows "Can't reach…".
+- [x] Docs:
   - SPEC: § Design Principles, § Configuration, and § Project Structure, which gains the Worker script;
   - ADR-026, plus ADR-021's note that session cookies never reach Supabase;
   - README: local dev and the new message;
@@ -2059,29 +2060,43 @@ Two parts:
 
 ### Tests
 - **Test file(s):** `tests/js/test_033_api_proxy.js`, `tests/js/test_033_blocked_token.js`, `tests/deploy/test_033_api_proxy.sh`, `tests/manual/test_033_ad_blocker.md`
-- [ ] Proxy, with a fake `fetch`:
+- [x] Proxy, with a fake `fetch`:
   - each allowed prefix is forwarded to the right upstream URL, with method, query, body and headers intact, and without `Cookie`;
   - a disallowed path, a path-traversal attempt (`..`, `%2e%2e`) and a missing `SUPABASE_URL` never reach the fake `fetch`;
   - a 302 comes back with its `Location` untouched;
   - an upstream network failure gives 502.
-- [ ] Config: in production mode the client's URL resolves to the site's own `/api`. `validateConfig` accepts both that and a direct `https://<ref>.supabase.co`.
-- [ ] Blocked token: `loadAccount` with a session and a membership check answered 401 + 42501 returns the new state, and its view shows the message. A 403 + 42501, a network error and a signed-out visitor don't.
+- [x] Config: in production mode the client's URL resolves to the site's own `/api`. `validateConfig` accepts both that and a direct `https://<ref>.supabase.co`.
+- [x] Blocked token: `loadAccount` with a session and a membership check answered 401 + 42501 returns the new state, and its view shows the message. A 403 + 42501, a network error and a signed-out visitor don't.
 - [ ] Deploy (`bash` and `curl` against a deployed URL):
   - `POST /api/rest/v1/rpc/get_public_event_info` returns 200;
   - `/api/elsewhere` returns 404;
   - no response carries `Set-Cookie`.
-- [ ] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears.
+
+  (Written, and its `--self-test` passes offline. The Boss runs it against the preview.)
+- [ ] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears. (Written; the Boss runs it.)
 
 ### Tasks
-- [ ] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code
-- [ ] Write tests
-- [ ] Blocked-token state and message (`app.js`)
-- [ ] Worker script for `/api/*`: `main` in `wrangler.jsonc`, with `assets.run_worker_first` covering `/api/*`
-- [ ] Client URL and config (`supabase.js`, `config.example.js`, and `scripts/write-config.sh` if ISSUE-030 hasn't written it yet)
-- [ ] Docs: SPEC, ADR-021, README, SETUP_CLOUDFLARE.md, and the SETUP_SUPABASE.md Step 3 fixes in the Notes
-- [ ] Deploy to a preview URL and run the deploy and manual tests (Boss)
+- [x] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code (approved as written, 2026-12-07)
+- [x] Write tests
+- [x] Blocked-token state and message (`app.js`)
+- [x] Worker script for `/api/*`: `main` in `wrangler.jsonc`, with `assets.run_worker_first` covering `/api/*`
+- [x] Client URL and config (`supabase.js`, `config.example.js`, and `scripts/write-config.sh` if ISSUE-030 hasn't written it yet)
+- [x] Docs: SPEC, ADR-021, README, SETUP_CLOUDFLARE.md, and the SETUP_SUPABASE.md Step 3 fixes in the Notes
+- [ ] Deploy to a preview URL and run the deploy and manual tests (Boss). First set `vars.SUPABASE_URL` in `wrangler.jsonc` on this branch to dev's Project URL: the build stops while it's the placeholder.
 
 ### Notes
+- **As built (2026-12-07):**
+  - **The script:** `worker/api-proxy.js`, outside `public/`, exporting only its default handler. It forwards `/api/{auth,rest,storage,functions}/v1/…` to `vars.SUPABASE_URL` and answers anything else with its own 404, JSON saying "API proxy". It drops `Cookie`, `Host` and hop-by-hop headers, and `Set-Cookie` on the way back. It refuses encoded slashes (`%2F`, `%5C`) as well as dot segments, fetches with `redirect: 'manual'`, streams bodies, and answers 500 without a usable `SUPABASE_URL` and 502 when Supabase can't be reached. It logs only "couldn't reach Supabase" and the error's name.
+  - **`wrangler.jsonc`:** `main`, `assets.run_worker_first: ["/api/*"]`, `vars.SUPABASE_URL` (committed as the placeholder) and `observability.enabled: false`. No `keep_vars`.
+  - **The build:** `config.js` always gets `SUPABASE_URL: '/api'`. `write-config.sh` keeps the `SUPABASE_URL` build variable, and stops the build unless it names the same project as `wrangler.jsonc`, or while `wrangler.jsonc` holds the placeholder. `_headers` is a plain copy of the template, whose CSP is `'self'` for `connect-src` and `img-src`.
+  - **The client:** `supabase.js` resolves `'/api'` against the page's origin, `validateConfig` accepts exactly `/api` or an absolute URL, and `configuredSupabaseUrl()` says where requests go. `util.js`'s `avatarUrl` shows every stored public flag through that address, whatever host it was saved on. `flagPathFromUrl(flagUrl, memberId)` is unchanged and reads both forms.
+  - **The message:** `ACCOUNT.TOKEN_BLOCKED`, set by `loadMembership` on 401 + `42501`. "Something on this device is blocking Board Game Olympics" names the address to allow (`apiHost`, from `config.js`) and AdGuard's option, and offers Try again. It reuses `.app-message`.
+  - **Tests:** test_033's two JS files (the script runs against a fake `fetch()` and `Response`, because a browser drops `Cookie`, `Host` and `Set-Cookie` from real ones), test_034's proxy settings, test_030's `/api` config, `'self'` CSP and `wrangler.jsonc` cross-check, `tests/deploy/test_033_api_proxy.sh` with an offline `--self-test`, and `tests/manual/test_033_ad_blocker.md`.
+  - **ADR-026** marks each change made while building it "(Code phase, 2026-12-07: …)". ADR-021, ADR-014 and ADR-044 are amended to match.
+  - **Also changed:** `tests/manual/test_011_sign_in.md` (allowlist `*.supabase.co` on dev) and `tests/manual/test_030_launch.md` row A10 (set `wrangler.jsonc`'s URL at launch).
+- **The Boss's answers (2026-12-07):**
+  - **Previews use prod after launch:** accepted for now. Only the Boss uses previews. If that changes, give previews a Wrangler environment of their own (ADR-026).
+  - **`Referer`:** keep passing it on, as built. Supabase already gets the invite token in the membership call.
 - Depends on: 007, 009, 011. ISSUE-011's PR #13 isn't merged yet, and this issue changes `app.js`'s account loading, which 011 also changed. ISSUE-012 replaces the membership check with `claim_membership`. Whichever of 012 and 033 lands second keeps the 401 + 42501 check on the new call.
 - **How it was found (2026-11-17).** Signed-in calls failed with `permission denied for function current_member_id` (42501, HTTP 401). The grants were fine, and so was the token (`role: authenticated`, ES256, signed by the current key). supabase-js and dev's settings were fine too. A temporary `debug_whoami()` RPC showed PostgREST receiving no `Authorization` header, and claims of just `{"role":"anon"}`. curl from the same Mac always got the token through; Firefox, Safari and Chrome never did. The Boss's AdGuard was removing it.
 - **Telltale.** A refused signed-in caller gets **403**. A 401 with 42501 means the request arrived with no token at all, and that's what the message keys on. supabase-js returns the status next to the error (`{ data, error, status }`).
