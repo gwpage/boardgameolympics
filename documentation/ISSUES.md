@@ -1730,7 +1730,7 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 ## [ISSUE-028] Admin — Start New Year (archive & reset)
 
 - **Type:** Feature
-- **Status:** In Progress — PR pending
+- **Status:** Complete (dev acceptance passed 2026-12-09: the Boss applied `db/migrations/009_start_new_year.sql` to dev, ran `tests/db/test_028_new_year.sql` in the dev SQL Editor and `tests/manual/test_028_new_year.md` on dev, on the branch with master merged in; all passed. Dev is now on a 2026 event: the 2025 seed data won't run again and `test_005_seed.sql` fails there, as expected)
 - **Branch:** `issue/028-start-new-year`
 - **Spec Reference:** SPEC.md § Yearly Lifecycle (Archive + Reset)
 - **PR:** #43
@@ -1762,14 +1762,14 @@ One admin action that archives the past year and resets the site for the next ev
 - [x] Added (SQL): a removed admin, a signed-in stranger and anon are refused too; the same year, an earlier one and none are refused (22023); a missing date (23502), a blank, missing or 101-character title and a 1,001-character description (23514) are refused, changing nothing; the returned row is trimmed; the landing page's `get_public_event_info()` gives the new year; meeples are hidden too, for members and the admin; every invitation and this year's settings row are exactly as they were; names, addresses, roles, active status, sign-in links, invitations and `registered_at` are unchanged (one hash over every profile); signing in still finds each person's profile; the flag file is still in storage; last year's link refuses its second person after letting in the first before the reset; a new link, and a new email invitation to last year's address, work; a member's post and claim land in the new year; pressing Start again for the same year is refused; `SECURITY DEFINER`, empty `search_path`, argument names and return type; grants.
 - [x] JS: Confirm is enabled only when the typed year matches. The default year is current + 1.
 - [x] Added (JS): `parseYear` takes exactly four digits; `confirmationMatches` needs a year and ignores spaces; the year must come after this year and be at most `MAX_YEARS_AHEAD` ahead, with messages naming the years; `validateNewYearForm` uses `validateThemeSettings`'s messages and limits, with `start_new_year`'s argument names as keys, read out of the migration so the two can't drift; `startNewYear` makes one call with exactly four arguments and throws refusals as they came. The panel: loading; the intro and "What happens"; labelled fields with no `maxlength`; the confirmation's label and the button name the year and follow the year field; field errors by field, with focus, sending nothing; Enter with no match sends nothing; the call; the started view (the date as the sidebar writes it, the theme, focus on its heading, the form gone); links to the Emails, Invitations and Theme panels; the sidebar redrawn, never `retry()`; a remembered flag forgotten, a frozen profile left alone; typed text shown as text; busy and a second press ignored; failures keep what was typed and can be retried; 22023 says to reload; typing clears a failure; a failed load with Try again; in `admin.js` instead of the placeholder; on a 360 px phone with the real stylesheet nothing overflows and Start and the next-step links are 44 px.
-- [ ] Manual (Boss, on dev): `tests/manual/test_028_new_year.md`. **It moves dev to a 2026 event for good**: run it last.
+- [x] Manual (Boss, on dev, passed 2026-12-09): `tests/manual/test_028_new_year.md`. **It moves dev to a 2026 event for good**: run it last.
 
 ### Tasks
 - [x] Write tests
 - [x] RPC migration
 - [x] New Year panel UI
-- [ ] Apply `009_start_new_year.sql` on dev and run `tests/db/test_028_new_year.sql` in the SQL Editor (Boss)
-- [ ] Run `tests/manual/test_028_new_year.md` on dev, last (Boss)
+- [x] Apply `009_start_new_year.sql` on dev and run `tests/db/test_028_new_year.sql` in the SQL Editor (Boss)
+- [x] Run `tests/manual/test_028_new_year.md` on dev, last (Boss)
 
 ### Notes
 - Depends on: 016, 018, 021.
