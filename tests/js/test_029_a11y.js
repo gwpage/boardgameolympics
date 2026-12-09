@@ -133,6 +133,20 @@ const NON_TEXT_PAIRS = Object.freeze([
 ]);
 
 /*
+ * Shortfalls the Boss has accepted (2026-12-09; ADR-036, ADR-047). The meeple
+ * icons are under 3:1, but the count beside each icon and the pill around it
+ * keep the button findable, and a given meeple's orange pill and bold count
+ * mark it too. "theme: foreground on background", as shortfalls() names them.
+ */
+const ACCEPTED_SHORTFALLS = new Set([
+  'light: --meeple-active on --bg-subtle',
+  'light: --meeple-inactive on --bg-card',
+  'light: --meeple-inactive on --bg-subtle',
+  'dark: --meeple-inactive on --bg-card',
+  'dark: --meeple-inactive on --bg-subtle',
+]);
+
+/*
  * Tokens styles.css may use as `color:` besides the text colours above:
  * each says why it isn't checked as text.
  */
@@ -199,9 +213,13 @@ async function themes() {
 
 const forTheme = (token, theme) => (typeof token === 'string' ? token : token[theme]);
 
-/** Each pair that falls short, as a line saying which, where and by how much. */
+/**
+ * Each pair that falls short, as a line saying which, where and by how much.
+ * An accepted shortfall goes in `accepted` (its key) instead of `problems`.
+ */
 function shortfalls(pairs, palettes) {
   const problems = [];
+  const accepted = [];
   for (const [theme, palette] of Object.entries(palettes)) {
     for (const pair of pairs) {
       if (pair.themes && !pair.themes.includes(theme)) {
@@ -211,12 +229,18 @@ function shortfalls(pairs, palettes) {
       const bg = forTheme(pair.bg, theme);
       assert(palette.has(fg) && palette.has(bg), `unknown token in pair ${fg} on ${bg}`);
       const ratio = contrastRatio(palette.get(fg), palette.get(bg));
-      if (ratio + Number.EPSILON < pair.min) {
+      if (ratio + Number.EPSILON >= pair.min) {
+        continue;
+      }
+      const key = `${theme}: ${fg} on ${bg}`;
+      if (ACCEPTED_SHORTFALLS.has(key)) {
+        accepted.push(key);
+      } else {
         problems.push(`${theme}: ${fg} ${palette.get(fg)} on ${bg} ${palette.get(bg)} is ${ratio.toFixed(2)}:1, needs ${pair.min}:1 (${pair.what})`);
       }
     }
   }
-  return problems;
+  return Object.assign(problems, { accepted });
 }
 
 describe('ISSUE-029 contrast, from the colour tokens', () => {
@@ -240,9 +264,16 @@ describe('ISSUE-029 contrast, from the colour tokens', () => {
     assertEqual(problems.length, 0, `contrast too low:\n  ${problems.join('\n  ')}`);
   });
 
-  it('focus rings, field borders and icons reach 3:1 in both themes', async () => {
+  it('focus rings, field borders and icons reach 3:1 in both themes, apart from the accepted meeple colours', async () => {
     const problems = shortfalls(NON_TEXT_PAIRS, await themes());
     assertEqual(problems.length, 0, `contrast too low:\n  ${problems.join('\n  ')}`);
+  });
+
+  it('every accepted shortfall still falls short, so a fixed one leaves the list', async () => {
+    const palettes = await themes();
+    const { accepted } = shortfalls([...TEXT_PAIRS, ...NON_TEXT_PAIRS], palettes);
+    const stale = [...ACCEPTED_SHORTFALLS].filter((key) => !accepted.includes(key));
+    assertEqual(stale.length, 0, `these pass now; remove them from ACCEPTED_SHORTFALLS: ${stale.join(', ')}`);
   });
 
   it('every text colour in styles.css is one of the colours checked above', async () => {

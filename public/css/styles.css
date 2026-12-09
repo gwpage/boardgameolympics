@@ -57,12 +57,12 @@
   --text-primary: #F2F2F2;
   --text-secondary: #C8C8C8;
   --text-muted: #9A9A9A;
-  --text-link: #3A7DDE;
+  --text-link: #528DE2;
 
   --btn-primary: #3A7DDE;
   --btn-primary-hover: #2C66B8;
-  --btn-secondary: #D94A4A;
-  --btn-secondary-hover: #B73737;
+  --btn-secondary: #DF6767;
+  --btn-secondary-hover: #E47F7F;
   --color-success: #4CAF50;
   --color-gold: #FFD23F;
   --meeple-inactive: #555555;
@@ -327,7 +327,7 @@ h1[tabindex="-1"]:focus {
   margin-top: 0.5rem;
   padding: 0;
   font: inherit;
-  /* Not --text-link: on the dark card it's about 4:1, under the 4.5:1 that normal-size text needs. */
+  /* Underlined body text rather than the link blue, chosen when the dark --text-link was under 4.5:1 on the card (ISSUE-013; it passes since ISSUE-029). */
   color: var(--text-primary);
   text-decoration: underline;
   background-color: transparent;
@@ -671,8 +671,8 @@ h1[tabindex="-1"]:focus {
  * - Buttons are outlined, like Log out: no filled-button text colour reaches
  *   4.5:1 on the dark theme's blue (see .app-message-button).
  * - Errors and confirmations keep the primary text colour, with a coloured bar
- *   to the left. Neither red nor green text reaches 4.5:1 on both themes'
- *   cards, so colour is never the only signal.
+ *   to the left, so colour is never the only signal. (Green text doesn't
+ *   reach 4.5:1 on the light theme's card.)
  * - The email field's border is --text-muted (3:1 or better on both cards), so
  *   the box itself is visible (WCAG 1.4.11); --border is too faint for that.
  */
