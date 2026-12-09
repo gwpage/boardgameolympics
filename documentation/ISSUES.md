@@ -1817,10 +1817,10 @@ One admin action that archives the past year and resets the site for the next ev
 ## [ISSUE-029] Responsive design & accessibility pass
 
 - **Type:** Enhancement
-- **Status:** In Progress — PR pending. Built, and all three suites pass. The Boss's manual checklist (`tests/manual/test_029_responsive_a11y.md`) is what's left.
+- **Status:** In Progress — PR #44 open. Built, and all three suites pass. The Boss's manual checklist (`tests/manual/test_029_responsive_a11y.md`) is what's left.
 - **Branch:** `issue/029-responsive-a11y`
 - **Spec Reference:** SPEC.md § Responsive Design; COLORS.md
-- **PR:** —
+- **PR:** #44
 
 ### Description
 Make the whole site work well on phones and tablets, and be usable with a keyboard and screen reader.
