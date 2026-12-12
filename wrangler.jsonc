@@ -78,7 +78,7 @@
     // config.js only works with its own project. Every deploy of this commit,
     // previews included, uses this project. Keep it on one line:
     // write-config.sh reads it without a JSON parser.
-    "SUPABASE_URL": "https://your-project.supabase.co"
+    "SUPABASE_URL": "https://jwusjlvxzppdabfpicwk.supabase.co"
   },
 
   // Workers Logs off. Cloudflare turns it on for new Workers, and its logs
