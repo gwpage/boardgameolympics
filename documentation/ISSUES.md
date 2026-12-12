@@ -1888,7 +1888,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 - **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Part 2 started 2026-12-12: Facebook off for launch (ADR-048) and the launch checklist in two phases. Its PR also carries `wrangler.jsonc`'s switch to prod, and merges at `test_030_launch.md` row A10d. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
-- **PR:** #38 (part 1); part 2 to come
+- **PR:** #38 (part 1); #45 (part 2)
 
 ### Description
 Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
