@@ -1927,8 +1927,8 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [x] `scripts/write-config.sh` and `public/_headers` (as built, `_headers` is generated from `scripts/_headers.template` at build time, ADR-044)
 - [x] Take Facebook out of `LOGIN_PROVIDERS` for launch, test first (ADR-048, the Boss, 2026-12-12)
 - [x] Launch checklist: two phases, ISSUE-033 folded in, real-phone rows
-- [ ] Phase 1 (Boss): provision prod Supabase (rows A1–A9)
-- [ ] Phase 1: `wrangler.jsonc`'s two `SUPABASE_URL` lines to prod (Claude, once the Boss passes on the Project URL), and the Worker's build variables (Boss), then merge part 2 (row A10)
+- [x] Phase 1 (Boss): provision prod Supabase (rows A1–A9; done 2026-12-12, prod is `sogtspuqtxhhoqslbcou`)
+- [ ] Phase 1: `wrangler.jsonc`'s two `SUPABASE_URL` lines to prod (Claude, done 2026-12-12, A10a), and the Worker's build variables (Boss, done 2026-12-12, A10b), then the preview checks (A10c) and merging part 2 (A10d)
 - [ ] Phase 1 (Boss): rows A11–A13 on the `workers.dev` address
 - [ ] Phase 2: content done, domain attached, event set (rows A14–A18), then Part B
 - [ ] Update setup docs to match what the dashboards really showed
