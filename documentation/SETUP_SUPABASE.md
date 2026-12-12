@@ -231,8 +231,9 @@ The migrations, in order:
 | `006_invitation_revocation.sql` | Revoking an invitation through the API: pending → revoked only |
 | `007_admin_users.sql` | Register, remove and bring back users (the Users panel) |
 | `008_email_invitations.sql` | `create_email_invitations()` (the Invitations panel's email form). Sending also needs the function in Step 8. |
+| `009_start_new_year.sql` | `start_new_year()` (the New Year panel). Applying it changes no data; running Start New Year does, for good. |
 
-**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_012_claim_membership.sql`, `test_018_activity_feed.sql`, `test_021_invitations.sql`, `test_023_email_invitations.sql`, `test_024_admin_users.sql`, `test_025_event_settings.sql`, `test_026_moderation.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
+**Check it worked (dev project only):** paste and run each test file in `tests/db/` in number order (`test_002_schema.sql`, `test_003_rls.sql`, `test_004_storage.sql`, `test_012_claim_membership.sql`, `test_018_activity_feed.sql`, `test_021_invitations.sql`, `test_023_email_invitations.sql`, `test_024_admin_users.sql`, `test_025_event_settings.sql`, `test_026_moderation.sql`, `test_028_new_year.sql`). `test_005_seed.sql` checks the seed data, so run it after Step 7. The tests change nothing (everything is rolled back), and each passes with "Success. No rows returned". See the [developer guide](./README.md#database-tests-sql) for details.
 
 ### Enable Row Level Security (RLS)
 
@@ -248,7 +249,7 @@ The access rules (details in [ADR-015 – ADR-017](./DECISIONS.md) and the comme
 | **Signed out** (`anon`) | Nothing on any table. Can call `get_public_event_info()`, which returns only the current event's year and date. |
 | **Signed in, not a member** (never invited, or deactivated) | Nothing. Sees no rows anywhere. |
 | **Member** | Read the name, country, flag, RSVP and role of active members, but **not emails**. Update their own name, country, flag and RSVP. Read and post this year's messages, as themselves. Like and unlike as themselves. Read this year's country claims, the event settings, and the `activity_feed` view (this year's claims and messages together). |
-| **Admin** | Everything a member can, plus: see deactivated profiles, and every email via `admin_list_users()`. Edit anyone's name, country, flag and RSVP. Read, create and revoke invitations; create email invitations with `create_email_invitations()`, which skips addresses already on the guest list. Delete any message. Create and edit event settings. |
+| **Admin** | Everything a member can, plus: see deactivated profiles, and every email via `admin_list_users()`. Edit anyone's name, country, flag and RSVP. Read, create and revoke invitations; create email invitations with `create_email_invitations()`, which skips addresses already on the guest list. Delete any message. Create and edit event settings. Start a new year with `start_new_year()`, which also clears everyone's country, flag and RSVP. |
 
 Nobody can, through the API:
 - edit a message, or delete one unless they're the admin;

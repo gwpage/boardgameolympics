@@ -210,6 +210,25 @@ There are two themes: light, and dark ("Game Night Mode"). Their colours are CSS
 - **How the theme is chosen:** a saved choice (localStorage key `theme`), otherwise the OS setting, which is followed live until the toggle is first clicked.
 - **To go back to following the OS:** delete the `theme` key in the browser's dev tools (Application → Local Storage) and reload.
 - **The inline script in `index.html`'s `<head>`** repeats `resolveTheme()` from `public/js/theme.js`, because it must run before the first paint. Keep the two in sync; the test runs the inline script and compares. Editing it, even its whitespace, also changes its hash, which the Content-Security-Policy in `scripts/_headers.template` must list. `tests/deploy/test_030_deploy.sh` fails until it does, and prints the new hash (ADR-044).
+- **Contrast:** `tests/js/test_029_a11y.js` works out every text colour's contrast against what it sits on, in both themes, from `styles.css`. A new `color: var(--…)` fails it until its pair is added to `TEXT_PAIRS` (or, for an icon or a disabled control, to `NON_TEXT_COLOR_USES`). COLORS.md § Contrast lists the shortfalls the Boss has accepted (ADR-047).
+
+---
+
+## Phones, keyboards and screen readers
+
+The rules every page follows (ISSUE-029, ADR-047), and `tests/js/test_029_a11y.js` checks:
+
+- **No sideways scrolling from 320 px up.** Long names, addresses and links wrap (`overflow-wrap: anywhere`). Something genuinely wider, like the Users table, scrolls inside its own frame.
+- **Touch targets at least 44 × 44 px:** buttons, fields, nav links, and links that stand alone (a name in a list or table). A link inside a sentence is exempt. A radio's whole row picks it (`.registration-choice`).
+- **A visible focus ring** on every control: `:where(:focus-visible)` in `styles.css` gives any control without its own the site's 2px `--text-link` outline.
+- **Every image has `alt`** (`alt=""` when the text beside it already says it), every field a `<label>` (or `aria-label`), every button and link a name. Click handlers go on real buttons and links only.
+
+How the test works: it runs the real app (`startApp`) inside an iframe that holds `index.html`'s markup and the real stylesheet, against a fake Supabase full of long names, and checks each view at 320, 375, 768, 1024 and 1280 px. So:
+- **a new view or admin panel** needs an entry in its `VIEWS` list, with a selector that shows once the view's data is in;
+- **build elements with the `doc` you're given**, never the global `document`, and don't check `instanceof Element`: the test's elements belong to the iframe's document;
+- **a new table or RPC** the view reads needs data in the test's fake client, or the view logs an error and the test fails saying what it logged.
+
+What only a person can check (how it looks on each size, a keyboard-only visit, VoiceOver) is in [`tests/manual/test_029_responsive_a11y.md`](../tests/manual/test_029_responsive_a11y.md).
 
 ---
 
@@ -535,6 +554,33 @@ The round trip, making a link and joining with it in a private window, is [`test
 
 ---
 
+## Admin: Flags panel
+
+`#/admin/flags` (`public/js/admin-flags.js`, ISSUE-037, ADR-046) downloads every guest's flag for this year as one ZIP file, `board-game-olympics-flags-<year>.zip`. No migration: it reads `admin_list_users()` and `current_event_year()`, and writes nothing.
+
+- **Who's in it:** every active guest with a flag, the admin included, whatever their RSVP. When the panel opens, it lists the active guests with no flag, with their RSVP, each linked to their page on the Users panel, where you can add one for them. Removed guests are in neither.
+- **Download before Start New Year.** "This year's flags" are the `flag_url`s on profiles now. ISSUE-028's reset clears them, so afterwards the export is empty until guests upload again. The old files stay in the bucket, but nothing here can export them.
+- **Fetching:** one flag at a time, with "Flags downloaded: 12 of 30" and a bar. Whether a flag is in the site's own storage is `flagPathFromUrl(flag_url, id)` from `flags.js`, the same rule the flag picker uses before deleting anything. Don't write a second check here: ISSUE-033 changes flag URLs to go through `/api`, and `flags.js` reads both forms. The file fetched is `client.storage.from('flags').getPublicUrl(path)`, so it goes wherever the client sends storage requests. `fetch()` sends no cookies and skips the cache. The type comes from the file's first bytes (JPEG or PNG).
+- **One bad flag doesn't stop it.** A flag that fails to download, isn't a JPEG or PNG, or isn't in the site's own storage is left out and listed, in the panel and in the ZIP's `missing-flags.txt`. If no flag could be fetched at all, no ZIP is saved and the panel says why.
+- **File names:** `<Country> - <Name>.<ext>`, e.g. `Genovia - Casey Jones.png`, or `No country - Casey Jones.png`. `/ \ : * ? " < > |` and control characters become `_`; leading and trailing dots and spaces go; each part is cut to 50 characters; accents stay. Names that differ only in case are the same name, as on Windows and macOS: the second gets " (2)". One addition to SPEC: a name too long for macOS (255 bytes of UTF-8, which only long names in Chinese, Japanese or emoji can reach) is cut further.
+- **`missing-flags.txt`** lists who has no flag (with country and RSVP), then whose flag was left out and why, and says so when it's no one. It's UTF-8 with a byte order mark and Windows line endings, so TextEdit, Quick Look and Notepad show accents and lines right.
+- **The ZIP** comes from `public/js/zip.js`, a small writer with no library (zero dependencies). Files are **stored**, not compressed: JPEG and PNG are compressed already. Each has a CRC-32, names are marked UTF-8, and it's "made by MS-DOS" with no attributes, so a Mac extracts ordinary files you can open. It's checked against `unzip -t`, Python's `zipfile` and macOS's `ditto`. Use it for anything else that needs a ZIP: `buildZip([{ name, data: Uint8Array }], { modified })` returns a Blob.
+- **Saving** clicks a hidden download link to a `blob:` URL. The production CSP allows that: following a link isn't a fetch, so nothing needs adding to `connect-src` or `img-src` (checked in headless Chrome under the real policy). The URL is kept for **Save it again** until you leave the panel or press the button again.
+- **Memory:** every flag is held in memory while the ZIP is built. Each is at most 2 MB, so 50 guests is at most about 100 MB, and usually far less.
+- **The list is as it was when the panel opened.** A flag uploaded since then isn't included until you reopen the panel.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't load the guest list" | `admin_list_users()` refused (42501: the profile isn't an active admin) or the sign-in header was stripped (an ad blocker, see ISSUE-033). The console has the error. |
+| Every flag "couldn't be downloaded", with "blocked by CORS policy" in the console | Supabase Storage didn't allow a cross-origin `fetch()` from this site. `tests/manual/test_037_flag_export.md` step 3 checks it. With ISSUE-033's proxy the requests are same-origin and need no CORS header. |
+| One flag "couldn't be downloaded" | The console names the file and the HTTP status. A 400 or 404 means its file is gone from the bucket. Upload that guest's flag again. |
+| "isn't in the site's own flag storage" | The guest's `flag_url` isn't one `flags.js` made for them (another project, another guest's folder, a picture elsewhere on the web). Upload their flag again from their page. |
+| The panel says it saved, but there's no file | The browser blocked or asked about the download. Check its downloads button, or press **Save it again**. |
+
+The round trip on dev, including opening the ZIP in Finder, is [`tests/manual/test_037_flag_export.md`](../tests/manual/test_037_flag_export.md).
+
+---
+
 ## Admin: Emails panel
 
 `#/admin/emails` (`public/js/admin-emails.js`, ISSUE-027, ADR-043) has the two bulk emails, each sent by hand: the **RSVP follow-up** and the **event reminder**. Nothing here sends email itself. The panel opens the email in your own mail app, and you press Send there.
@@ -555,6 +601,46 @@ The round trip, making a link and joining with it in a private window, is [`test
 | Someone you expected isn't in the list | Check their RSVP and whether they were removed on the Users panel. The follow-up is only for "no response"; the reminder is only for "coming". |
 
 The round trip on dev is [`tests/manual/test_027_bulk_email.md`](../tests/manual/test_027_bulk_email.md).
+
+---
+
+## Admin: New Year panel
+
+`#/admin/new-year` (`public/js/admin-new-year.js`, ISSUE-028, ADR-045) closes this year's event and sets up the next one. It's used once a year. It needs `db/migrations/009_start_new_year.sql`.
+
+- **The form:** the new year (this year + 1 to start with), the event date, the theme title and description, and a box to type the new year again. **Start 2027** stays off until the typed year matches the year field. The year must come after this year and be at most 5 years ahead (`MAX_YEARS_AHEAD`, a typo guard). The date, title and description follow the Theme panel's rules (`validateThemeSettings`).
+- **One call,** `start_new_year(new_year, event_date, theme_title, theme_desc)`, in one transaction. If anything fails, nothing changes.
+  - It adds the new year's `event_settings` row, so `current_event_year()` moves to it. The board, meeples, claims and activity feed start empty. Last year's rows stay in the database, out of sight (ADR-008).
+  - It clears every profile's country and flag and sets every RSVP to "no response". Accounts, roles, removed people and sign-in links stay, so returning guests sign in as before. No claims are logged, and flag files stay in storage.
+  - Last year's pending invitations stop working, because `claim_membership` accepts only this year's. They keep their status in the database.
+- **Afterwards:** the form gives way to "2027 has started", and the sidebar beside it is redrawn. Next steps link to the Emails panel, the Invitations panel and the Theme panel. The Emails panel's RSVP follow-up now goes to every active guest: that's how returning guests hear about the new year. Everyone else sees the new year the next time they open or reload the site.
+- **The database is the guard:** only an active admin may call it, and a year that isn't after the current one is refused (`tests/db/test_028_new_year.sql`).
+- **On dev it's for good.** Once dev has a 2026 event, `db/seed/002_test_data_2025.sql` refuses to run (ADR-019), and `test_005_seed.sql` fails because the seeded people's countries and RSVPs are cleared. There's no script to put dev back yet.
+
+### If it was a mistake
+
+There's no undo in the site. A wrong date or theme is fixed in the Theme panel. Anything else is SQL in the SQL Editor. Replace the years with your own.
+
+- **The wrong year** (2028 instead of 2027): move everything made since into the right year, then rename the row.
+  ```sql
+  begin;
+  update public.messages set event_year = 2027 where event_year = 2028;
+  update public.country_claims set event_year = 2027 where event_year = 2028;
+  update public.invitations set event_year = 2027 where event_year = 2028;
+  update public.event_settings set year = 2027 where year = 2028;
+  commit;
+  ```
+- **Started too early** (it should still be 2026): the same three updates into 2026, then `delete from public.event_settings where year = 2027;` before `commit`. Everyone's country, flag and RSVP stay cleared: the database keeps no copy. Each person's last 2026 claim is still in `country_claims`, and their old flag file is still in storage, so they can be put back by hand.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| "Couldn't start the new year", every time | `009_start_new_year.sql` isn't applied to this project (the console says `start_new_year` doesn't exist, or 404 on `/rpc/start_new_year`), or the session isn't an active admin's (42501), or something is stripping the sign-in header (an ad blocker, see ISSUE-033). |
+| "The current year has changed since this page loaded" | Another tab, or an earlier press whose answer was lost, already started a new year. Reload the page to see which year is current. |
+| **Start** stays greyed out | The typed year doesn't match the year field exactly. |
+| "That's more than 5 years ahead" | The typo guard. If the event really skips that long, change `MAX_YEARS_AHEAD` in `admin-new-year.js`. |
+| A guest still sees last year's messages | Their page was open during the reset. Nothing is live: they see the new year after a reload. |
+
+The run on dev is [`tests/manual/test_028_new_year.md`](../tests/manual/test_028_new_year.md). Read its warning first.
 
 ---
 

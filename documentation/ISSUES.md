@@ -91,6 +91,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 036 | Flags: any pixel size (keep the 2 MB limit) | 015 |
 | 037 | Admin — download all of this year's flags | 015, 020 |
 | 038 | `tests/run.sh` reports success when the test page hangs or Chrome dies | — |
+| 039 | test_008's escaping test could hang the test run instead of failing | — |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -100,7 +101,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 5. 012 · 033 (both change how `app.js` loads the membership, so one after the other)
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
-8. 023, 024, 026, 028, 029, 036, 037, 038
+8. 023, 024, 026, 028, 029, 036, 037, 038, 039
 9. 030
 
 ---
@@ -1452,7 +1453,7 @@ Invite one or more people by email.
 ### Acceptance Criteria
 - [x] Accepts emails separated by commas, spaces, or newlines. *(Also tabs and semicolons, for lists pasted from a mail app. Up to 50 at a time.)*
   - Invalid entries are shown inline. *(Named under the box; nothing is sent until they're fixed.)*
-  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, for the Boss to confirm.)*
+  - Duplicates, already-registered emails, and already-invited emails are reported and skipped. *(Also removed guests, whom an invitation couldn't let in: ADR-042, confirmed by the Boss 2026-12-07.)*
 - [x] Creates email invitation records with tokens and sends them through ISSUE-022. *(One call to `create_email_invitations`, then `sendInvitation()` for each new one, one at a time.)*
 - [x] Shows a result for each email. Failed sends stay pending and can be retried. *(Retry on the result, and Send again on every pending email invitation in the list, because the database doesn't record whether an email went out.)*
 
@@ -1481,7 +1482,7 @@ Invite one or more people by email.
   - **Sending:** one at a time, in order, after the database call; `redirectTo` is `buildInviteUrl(siteUrl, token)`. A failed send shows `email.js`'s message and Retry. `already_registered` (someone who signed in before being invited) is explained instead: the invitation lets them in when they sign in again, so there's no Retry. Leaving the panel halfway doesn't stop the rest from being sent.
   - **Send again** on every pending email invitation in the list re-sends its link, because the database doesn't record whether an email went out.
   - **Stylesheet:** only the "Admin: Invitations panel" section: the box, the results (a coloured bar per outcome), and Send again beside Revoke.
-  - **Decisions beyond the issue text (ADR-042, for the Boss to confirm):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
+  - **Decisions beyond the issue text (ADR-042, confirmed by the Boss 2026-12-07):** removed guests are skipped and pointed to Bring back; at most 50 addresses per press; semicolons and tabs also separate; entries with `<>()[]":\` are refused; Send again in the list; "already has a login" gets its own explanation and no Retry; the rest of a batch is still sent after leaving the panel.
 - Results:
   - `tests/run.sh`: PASS 770/770 (47 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/db/run_local.sh`: PASS 11/11 SQL files, including the new `test_023_email_invitations.sql`; `test_003_rls.sql` and `test_021_invitations.sql` pass unchanged with 008 applied.
   - 43 deliberate breaks, one at a time. 12 to `008_email_invitations.sql` (no admin check, no lowercasing, no trimming, no profile check, removed counted as registered, any year counted, revoked counted, invalid raising, not `SECURITY DEFINER`, anon allowed to execute, already-invited without its token, no pinned `search_path`): all caught. 28 to `admin-invitations.js` (no lowercasing, no dedupe, no comma split, no paste-debris check, bad entries not blocking, limit off by one, repeats counted to the limit, repeats not reported, sending counted as sent, all sent at once, no login explanation, Retry offered for a login, no Retry, no double-press guard on Send or Retry, box not emptied, list not updated, leaving stops sending, redrawn after leaving, drawn after leaving, text cleared on failure, failure not logged, address set as HTML, no Send again, Send again unguarded or ignoring failure, wrong `redirectTo`, unknown outcome hidden) and 3 to `styles.css` (a short box, a small Retry, a box narrower than the section).
@@ -1730,39 +1731,46 @@ Manual, button-triggered emails: nudge non-responders, and remind attendees befo
 ## [ISSUE-028] Admin — Start New Year (archive & reset)
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-09: the Boss applied `db/migrations/009_start_new_year.sql` to dev, ran `tests/db/test_028_new_year.sql` in the dev SQL Editor and `tests/manual/test_028_new_year.md` on dev, on the branch with master merged in; all passed. Dev is now on a 2026 event: the 2025 seed data won't run again and `test_005_seed.sql` fails there, as expected)
 - **Branch:** `issue/028-start-new-year`
 - **Spec Reference:** SPEC.md § Yearly Lifecycle (Archive + Reset)
-- **PR:** —
+- **PR:** #43
 
 ### Description
 One admin action that archives the past year and resets the site for the next event.
 
 ### Acceptance Criteria
-- [ ] The admin enters the new year (defaults to current + 1), event date, theme title, and description, then must **type the year** to confirm.
-- [ ] The `start_new_year(...)` RPC (admin only, single transaction):
+- [x] The admin enters the new year (defaults to current + 1), event date, theme title, and description, then must **type the year** to confirm. *As built:* **Start 2027** stays disabled until the confirmation box matches the year field, and the box's label names the year to type. The year must also be at most 5 years ahead (`MAX_YEARS_AHEAD`, the panel's typo guard). The date and theme start empty.
+- [x] The `start_new_year(...)` RPC (admin only, single transaction):
   - inserts the new `event_settings` row
   - leaves old messages, likes, claims, and invitations in place but hidden (year-scoped queries)
   - clears every user's country and flag and resets RSVP to `no_response`
   - preserves accounts, roles, active status, and auth links
-- [ ] Clearing countries creates no claims. Old flag files stay in storage as the archive.
-- [ ] Prior-year pending invitation tokens stop working.
+
+  *As built:* `db/migrations/009_start_new_year.sql`: `start_new_year(new_year, event_date, theme_title, theme_desc)`, `SECURITY DEFINER` with an empty `search_path`, EXECUTE for `authenticated` only. It checks for an active admin (42501), takes an advisory lock, refuses a year that isn't after `current_event_year()` (22023), trims the title and description, and lets the table's checks refuse a missing date (23502) or a bad title or description (23514). "Every user" includes removed people and the admin. It returns the new row, and has no exception handler, so any failure undoes everything.
+- [x] Clearing countries creates no claims. Old flag files stay in storage as the archive.
+- [x] Prior-year pending invitation tokens stop working. *As built:* `claim_membership` already accepted only this year's invitations (`005_membership.sql`, steps 3 and 4), so it's unchanged. Last year's invitations keep their status; they aren't revoked.
 
 ### Tests
-- **Test file(s):** `tests/db/test_028_new_year.sql`, `tests/js/test_028_new_year.js`
-- [ ] SQL: A non-admin call is rejected.
-- [ ] SQL: A new year ≤ the current year is rejected.
-- [ ] SQL: After reset, `current_event_year()` returns the new year and current-year board, feed, and claims are empty, while old rows still exist.
-- [ ] SQL: All users have `no_response` and a null country and flag. User count, roles, and auth links are unchanged.
-- [ ] SQL: No claims are created by the reset.
-- [ ] SQL: A prior-year pending token is rejected by `claim_membership`.
-- [ ] SQL: A forced mid-transaction failure leaves everything unchanged.
-- [ ] JS: Confirm is enabled only when the typed year matches. The default year is current + 1.
+- **Test file(s):** `tests/db/test_028_new_year.sql`, `tests/js/test_028_new_year.js`, `tests/manual/test_028_new_year.md`
+- [x] SQL: A non-admin call is rejected.
+- [x] SQL: A new year ≤ the current year is rejected.
+- [x] SQL: After reset, `current_event_year()` returns the new year and current-year board, feed, and claims are empty, while old rows still exist.
+- [x] SQL: All users have `no_response` and a null country and flag. User count, roles, and auth links are unchanged.
+- [x] SQL: No claims are created by the reset.
+- [x] SQL: A prior-year pending token is rejected by `claim_membership`.
+- [x] SQL: A forced mid-transaction failure leaves everything unchanged. *As built:* a temporary trigger raises while the reset clears the profiles, and then, separately, while it adds the new year's row. Whichever step the function does second, one failure comes after the other step has happened. Both leave every settings row, profile, invitation, claim, message, meeple and stored file as it was.
+- [x] Added (SQL): a removed admin, a signed-in stranger and anon are refused too; the same year, an earlier one and none are refused (22023); a missing date (23502), a blank, missing or 101-character title and a 1,001-character description (23514) are refused, changing nothing; the returned row is trimmed; the landing page's `get_public_event_info()` gives the new year; meeples are hidden too, for members and the admin; every invitation and this year's settings row are exactly as they were; names, addresses, roles, active status, sign-in links, invitations and `registered_at` are unchanged (one hash over every profile); signing in still finds each person's profile; the flag file is still in storage; last year's link refuses its second person after letting in the first before the reset; a new link, and a new email invitation to last year's address, work; a member's post and claim land in the new year; pressing Start again for the same year is refused; `SECURITY DEFINER`, empty `search_path`, argument names and return type; grants.
+- [x] JS: Confirm is enabled only when the typed year matches. The default year is current + 1.
+- [x] Added (JS): `parseYear` takes exactly four digits; `confirmationMatches` needs a year and ignores spaces; the year must come after this year and be at most `MAX_YEARS_AHEAD` ahead, with messages naming the years; `validateNewYearForm` uses `validateThemeSettings`'s messages and limits, with `start_new_year`'s argument names as keys, read out of the migration so the two can't drift; `startNewYear` makes one call with exactly four arguments and throws refusals as they came. The panel: loading; the intro and "What happens"; labelled fields with no `maxlength`; the confirmation's label and the button name the year and follow the year field; field errors by field, with focus, sending nothing; Enter with no match sends nothing; the call; the started view (the date as the sidebar writes it, the theme, focus on its heading, the form gone); links to the Emails, Invitations and Theme panels; the sidebar redrawn, never `retry()`; a remembered flag forgotten, a frozen profile left alone; typed text shown as text; busy and a second press ignored; failures keep what was typed and can be retried; 22023 says to reload; typing clears a failure; a failed load with Try again; in `admin.js` instead of the placeholder; on a 360 px phone with the real stylesheet nothing overflows and Start and the next-step links are 44 px.
+- [x] Manual (Boss, on dev, passed 2026-12-09): `tests/manual/test_028_new_year.md`. **It moves dev to a 2026 event for good**: run it last.
 
 ### Tasks
-- [ ] Write tests
-- [ ] RPC migration
-- [ ] New Year panel UI
+- [x] Write tests
+- [x] RPC migration
+- [x] New Year panel UI
+- [x] Apply `009_start_new_year.sql` on dev and run `tests/db/test_028_new_year.sql` in the SQL Editor (Boss)
+- [x] Run `tests/manual/test_028_new_year.md` on dev, last (Boss)
 
 ### Notes
 - Depends on: 016, 018, 021.
@@ -1779,41 +1787,80 @@ One admin action that archives the past year and resets the site for the next ev
   - After the reset, everyone's RSVP is `no_response`, so the Emails panel's RSVP follow-up goes to every active guest. It's how returning guests hear about the new year, and the panel's hint says so. Consider pointing to it in the New Year panel's success message.
   - In `admin.js`, put this panel's import directly after the `admin-users.js` import, not next to `admin-emails.js`'s. Then the two lines can't collide.
   - `CLAUDE.md`'s list of admin panel files now names `admin-emails.js`. Add `admin-new-year.js` to the same line.
+- **As built (2026-12-07), ADR-045:**
+  - **`db/migrations/009_start_new_year.sql`** adds `start_new_year()` and changes no data. Nothing is deleted or moved, and `claim_membership` is untouched.
+  - **`public/js/admin-new-year.js`** exports `renderNewYearPanel`, `startNewYear`, `validateNewYearForm`, `validateNewYear`, `confirmationMatches`, `parseYear`, `defaultNewYear`, `MAX_YEARS_AHEAD` and `NEW_YEAR_TEXT`.
+  - **`admin.js`** changed only by importing `renderNewYearPanel` (directly after the Users import) into the `new-year` entry. `placeholderPanel` had no users left, so it and the header sentence about it are gone; `test_020`'s placeholder check passes with no placeholders.
+  - **Reused, not copied:** `loadThemeSettings`, `validateThemeSettings`, `MAX_THEME_TITLE_LENGTH` and `MAX_THEME_DESC_LENGTH` (admin-theme.js); `fieldError` and `showFieldErrors` (registration.js); `renderSidebar` and `SIDEBAR_ID` (sidebar.js); `formatEventDate` (util.js). No change to any of those files.
+  - **The sidebar, not `retry()`:** `retry()` is app.js's `refresh()`, passed in the view context. It reloads the account and redraws the whole page from "Loading…", which would wipe the started view and its pointer to the RSVP follow-up. So the panel swaps the sidebar, as the Theme panel does since ADR-038. Its one-line `refreshSidebar` repeats admin-theme.js's, which isn't exported.
+  - **After the start:** the form gives way to "2027 has started", with the date and theme, and next steps linking to the Emails panel (the RSVP follow-up, ISSUE-027's note), the Invitations panel and the Theme panel.
+  - **Stylesheet:** a new "Admin: New Year panel" section at the end of `styles.css`. The confirmation sits in a red-barred box, Start has Delete's red text and outline (greyed out while disabled), and the started view has the green bar.
+  - **Docs:** ADR-045; README § Admin: New Year panel, with tested SQL for a wrong year or a year started too early; SETUP_SUPABASE.md Step 6's migration table, test list and access table; CLAUDE.md's panel list.
+  - **Decisions beyond the issue text (ADR-045). The Boss kept all five (2026-12-07):**
+    - At most 5 years ahead (`MAX_YEARS_AHEAD`), a typo guard in the panel only.
+    - The date and theme start empty, not copied from this year.
+    - Removed people are reset too, so someone brought back later starts the year clear.
+    - Last year's invitations keep their status rather than being revoked.
+    - Start is a red button, like Delete.
+- Results:
+  - `tests/run.sh`: PASS 865/865 (32 new) in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12. Before the panel existed, the new module failed to load.
+  - `tests/db/run_local.sh`: PASS 12/12. Before the migration existed, test_028's setup passed and its first check failed on the missing function.
+  - `tests/deploy/test_030_deploy.sh` (local mode): PASS 123/123.
+  - Checked by eye against a fake client, light and dark, at 1100 px and 520 px: the form ready to start, field errors, and the started view.
+  - Deliberate breaks, each alone and then restored, all caught:
+    - 18 to `009_start_new_year.sql`: no admin check; the same year allowed; no year allowed; an exception handler that carries on past a failed profile reset; the flag, the RSVP or the country kept; only active profiles reset; the title not trimmed; the description trimmed of spaces only; last year's invitations revoked; everyone made to re-register; last year's messages deleted; not `SECURITY DEFINER`; no grant to `authenticated`; a grant to anon; no row returned.
+    - 36 to the panel: 33 to `admin-new-year.js` (the default year not + 1; any number of digits; the confirmation ignoring the year field, or not needing a year; the same year allowed; no typo guard; theme errors ignored; extra keys sent; a refusal swallowed; the wrong function name; Start always on; a submit with no match going ahead; no busy guard; typing re-enabling Start mid-call; Start left busy after a failure; 22023 not told apart; a failure not logged; the sidebar not redrawn; no Emails step; the title set as HTML; no focus on the heading; the form kept after starting; a remembered flag kept, or forgotten on a frozen profile; the confirmation's label not following the year; Start not naming the year; the year field starting at this year; a load failure not logged; no "can't be undone" line; field errors not shown; the date as a text box; the confirmation autocompleting; no busy label), 1 to `admin.js` (the placeholder back), 2 to `styles.css` (next-step links under 44 px, the year box overflowing a phone).
+  - Not yet run on dev: the migration, the SQL test in the SQL Editor, or the manual checklist.
 
 ---
 
 ## [ISSUE-029] Responsive design & accessibility pass
 
 - **Type:** Enhancement
-- **Status:** Open
+- **Status:** Complete (PR #44 merged 2026-12-12: the Boss reviewed it and found it good. No migration. The real-phone check waits for the acceptance test before production.)
 - **Branch:** `issue/029-responsive-a11y`
 - **Spec Reference:** SPEC.md § Responsive Design; COLORS.md
-- **PR:** —
+- **PR:** #44
 
 ### Description
 Make the whole site work well on phones and tablets, and be usable with a keyboard and screen reader.
 
 ### Acceptance Criteria
-- [ ] Layout works from 320 px to desktop with no horizontal scroll. Below 768 px the sidebar becomes a banner or expandable section, and the feed and board stack or tab.
-- [ ] Touch targets ≥44 px. Visible focus states. Popovers and menus are keyboard-operable. Every image has alt text and every input has a label.
-- [ ] Text and link contrast meets WCAG AA in both themes. Failing tokens are **reported to the Boss with suggested values**, not silently changed.
+- [x] Layout works from 320 px to desktop with no horizontal scroll. Below 768 px the sidebar becomes a banner or expandable section, and the feed and board stack or tab.
+- [x] Touch targets ≥44 px. Visible focus states. Popovers and menus are keyboard-operable. Every image has alt text and every input has a label.
+- [x] Text and link contrast meets WCAG AA in both themes. Failing tokens are **reported to the Boss with suggested values**, not silently changed. (Reported 2026-12-09; the Boss chose the values. See Notes.)
 
 ### Tests
-- **Test file(s):** `tests/js/test_029_a11y.js`
-- [ ] Contrast ratios computed from the CSS tokens are ≥4.5:1 for primary text, secondary text, links, and button labels.
-- [ ] Every `<img>` in the rendered views has `alt`; every input has an associated label.
-- [ ] No click handlers sit on non-interactive elements (scan of the rendered DOM).
-- [ ] Manual checklist: iPhone SE width, iPad, and desktop, in both themes.
+- **Test file(s):** `tests/js/test_029_a11y.js`, `tests/manual/test_029_responsive_a11y.md`
+- [x] Contrast ratios computed from the CSS tokens are ≥4.5:1 for primary text, secondary text, links, and button labels. (Also 3:1 for the focus ring, field borders and icons, apart from the meeple colours the Boss kept, and a check that every text colour in `styles.css` is one of those checked.)
+- [x] Every `<img>` in the rendered views has `alt`; every input has an associated label. (And every button and link a name.)
+- [x] No click handlers sit on non-interactive elements (scan of the rendered DOM). (And every `aria-expanded` disclosure is a button.)
+- [x] Added: no sideways scrolling at 320, 375, 768, 1024 and 1280 px; touch targets ≥44 × 44 px at 320 px; the site's focus ring on every control a keyboard reaches. In every view, run for real.
+- [x] Manual checklist: iPhone SE width, iPad, and desktop, in both themes. (`tests/manual/test_029_responsive_a11y.md`: layout at five sizes in phone mode, keyboard only, VoiceOver, colours. The real-phone check waits for the acceptance test before production.)
 
 ### Tasks
-- [ ] Write tests
-- [ ] Responsive CSS pass
-- [ ] Accessibility fixes
-- [ ] Palette report
+- [x] Write tests
+- [x] Responsive CSS pass
+- [x] Accessibility fixes
+- [x] Palette report (the Boss's decisions, 2026-12-09)
 
 ### Notes
 - Depends on: 010, 013–019.
-- Preliminary contrast check of COLORS.md, as ratios against the 4.5:1 AA target:
+- **As built (2026-12-09, ADR-047):**
+  - **test_029** runs the real app (`startApp`) in an iframe holding `index.html`'s markup and the real stylesheet. The fake Supabase client is full of long names, addresses and an unbroken URL. It checks 17 views: the signed-out, registration, "not on the guest list" and "can't reach" views, the dashboard (again with the theme opened and the likers showing), Rules, Profile, and every admin panel, including a person's page and Register someone. 126 tests. README § Phones, keyboards and screen readers says what a new view needs.
+  - **Found and fixed:**
+    - the logo link was 40px, now at least 44px square;
+    - an RSVP choice's label was 40px tall with a dead gap beside the radio, so "the whole row is the target" wasn't true. The label now fills the row, and its `::after` covers the radio;
+    - the Users table's name links (18px) and the Flags panel's (24px) are now 44px tall;
+    - the Users table's links showed only the browser's thin focus ring. `:where(:focus-visible)` now gives any control without its own the site's ring;
+    - the meeple likers stuck out past a 320px screen (they fitted only by the width of the scrollbar). Their `max-width` is now `min(18rem, 100vw - 7rem)`;
+    - `createInfiniteScroll` built its status line with the global `document` and checked `instanceof Element`, so it failed in any other document. It now uses the sentinel's own document.
+  - **The palette report.** The preliminary table (below) compared every token with every background. Against real use, the text failures are three dark-theme colours: `--text-link` (4.10:1 on cards, 3.72:1 on `--bg-subtle`), `--btn-secondary` as a label (3.99:1), and `--btn-secondary-hover` (2.61:1, darker on hover). **The Boss approved** (2026-12-09) the suggested lighter shades: `#528DE2`, `#DF6767`, and `#E47F7F`, which brightens on hover. The meeple icons fall short of 3:1 (`--meeple-inactive` 1.74:1 light and 2.24:1 dark; light `--meeple-active` 2.59:1 hovered). **The Boss kept them as they are** (ADR-036); test_029 lists them as accepted shortfalls. COLORS.md § Contrast records all of this.
+  - **The preliminary table, corrected:** `--text-muted` is used as text only on disabled controls, which WCAG exempts. White text on the dark buttons never occurs: those buttons are outlined, and the one filled button (the landing page's) has large text, which needs 3:1.
+  - **Kept as they were:**
+    - ISSUE-009's outlined Log out and Try again: `--btn-primary` didn't change.
+    - ISSUE-026's Delete still asks with the browser's own `confirm()`, which keyboards and screen readers already handle. A site-styled dialog would be more code for no gain.
+- Preliminary contrast check of COLORS.md, as ratios against the 4.5:1 AA target (superseded by the palette report above):
 
   | Theme | Pair | Ratio |
   |-------|------|-------|
@@ -1823,24 +1870,22 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   | Dark | white text on `--btn-primary` | 4.06:1 |
   | Dark | white text on `--btn-secondary` | 4.18:1 |
 
-  The Boss will need to pick adjusted values.
-
 - From ISSUE-009: because of the dark `--btn-primary` ratio above, ISSUE-009's buttons (Log out, Try again) are outlined rather than filled. Fill them if the palette changes. The header, nav and message views were checked at 360 px in both themes.
-- From ISSUE-010: in the dark theme, the logo's black ring nearly disappears against the background. That's the artwork, not the CSS; raise it with the Boss when the final logo is delivered.
-- From ISSUE-011: review the login panel with a screen reader:
+- From ISSUE-010: in the dark theme, the logo's black ring nearly disappears against the background. That's the artwork, not the CSS; raise it with the Boss when the final logo is delivered. (Still open: the final logo hasn't arrived.)
+- From ISSUE-011: review the login panel with a screen reader (manual checklist C5):
   - the feedback line is a `role="status"` region that's always present;
   - a failed sign-in from the URL is a `role="alert"` paragraph present on first render;
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
-- From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
-- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`).
+- From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. (Reviewed: kept.) Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`; manual checklist C3) and on a real phone (a tap opens it, a tap elsewhere closes it; phone mode in A2 for now).
+- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`). (Kept: see As built.)
 
 ---
 
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, is in PR #38. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
 - **PR:** #38 (part 1)
@@ -2269,40 +2314,43 @@ The Boss changed their mind after testing ISSUE-015 on dev (2026-12-06): a flag 
 ## [ISSUE-037] Admin — download all of this year's flags
 
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Complete (dev acceptance passed 2026-12-09: the Boss ran `tests/manual/test_037_flag_export.md` on dev, on the PR branch, and it passed, including step 3, which shows Supabase Storage's public flag URLs allow the site's cross-origin `fetch()`. No migration.)
 - **Branch:** `issue/037-admin-flag-export`
 - **Spec Reference:** SPEC.md § Admin Panel (a new "Flag Export" subsection, written and approved by the Boss as this issue's first task); § File Storage (Flag Images)
-- **PR:** —
+- **PR:** #41
 
 ### Description
 The admin needs to download every guest's flag for the current year in one go. The Boss asked for this on 2026-12-06. It wasn't in SPEC or in any issue before.
 
 ### Acceptance Criteria
-- [ ] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code.
-- [ ] In the admin panel, **Download all flags** saves one ZIP file, e.g. `board-game-olympics-flags-2026.zip`. It holds the flag of every active guest who has one. Each file is named so the admin can tell whose it is, e.g. `Genovia - Casey Jones.png`:
+- [x] SPEC § Admin Panel gets a "Flag Export" subsection, approved by the Boss before any code. (Approved as written on 2026-12-07.)
+- [x] In the admin panel, **Download all flags** saves one ZIP file, e.g. `board-game-olympics-flags-2026.zip`. It holds the flag of every active guest who has one. Each file is named so the admin can tell whose it is, e.g. `Genovia - Casey Jones.png`:
   - names are made safe for Windows and macOS (no `/ \ : * ? " < > |`, no leading dots, not too long);
   - duplicates get " (2)";
   - the extension matches the file's type.
-- [ ] Active guests without a flag are listed, so the admin knows who's missing. The list appears in the panel and as a text file in the ZIP.
-- [ ] The panel shows progress while it fetches ("12 of 30"). A flag that fails to download is listed in the result, and the rest still export.
-- [ ] No third-party library (zero dependencies): a small ZIP writer that **stores** files uncompressed, with CRC-32. JPEG and PNG are already compressed, so storing loses almost nothing.
-- [ ] Only the admin sees it. The guest list comes from `admin_list_users()`, which only the admin may call. The flag files themselves are public URLs (ADR-018).
+
+  (Automated, against fakes. In Finder on dev: manual steps 5–8.)
+- [x] Active guests without a flag are listed, so the admin knows who's missing. The list appears in the panel and as a text file in the ZIP.
+- [x] The panel shows progress while it fetches ("12 of 30"). A flag that fails to download is listed in the result, and the rest still export.
+- [x] No third-party library (zero dependencies): a small ZIP writer that **stores** files uncompressed, with CRC-32. JPEG and PNG are already compressed, so storing loses almost nothing.
+- [x] Only the admin sees it. The guest list comes from `admin_list_users()`, which only the admin may call. The flag files themselves are public URLs (ADR-018).
 
 ### Tests
 - **Test file(s):** `tests/js/test_037_flag_export.js`, `tests/manual/test_037_flag_export.md`
-- [ ] CRC-32 of known inputs matches published values (e.g. "123456789" → `cbf43926`).
-- [ ] The ZIP writer's output parses back in the test with a small reader: local headers, central directory, end record, offsets, sizes, CRCs and names (UTF-8 flag set).
-- [ ] File names: country and name, made safe, duplicates numbered, the extension taken from the type.
-- [ ] Only active guests with a `flag_url` are fetched. Guests without one are listed.
-- [ ] A failed fetch is reported and the others are still in the ZIP. Progress counts up.
-- [ ] Manual: on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures.
+- [x] CRC-32 of known inputs matches published values (e.g. "123456789" → `cbf43926`).
+- [x] The ZIP writer's output parses back in the test with a small reader: local headers, central directory, end record, offsets, sizes, CRCs and names (UTF-8 flag set).
+- [x] File names: country and name, made safe, duplicates numbered, the extension taken from the type.
+- [x] Only active guests with a `flag_url` are fetched. Guests without one are listed.
+- [x] A failed fetch is reported and the others are still in the ZIP. Progress counts up.
+- [x] Manual (Boss, on dev, passed 2026-12-09): on dev, the ZIP opens in macOS Finder (and Windows Explorer if available), with the right names and pictures. `tests/manual/test_037_flag_export.md`, for the Boss. Step 3 checks Storage's CORS header (see Notes).
 
 ### Tasks
-- [ ] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve
-- [ ] Write tests
-- [ ] ZIP writer (stored entries, CRC-32) in its own module
-- [ ] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
-- [ ] The panel UI, styles, README, ADR, manual checklist
+- [x] Draft the SPEC § Admin Panel "Flag Export" subsection for the Boss to approve (approved as written, 2026-12-07)
+- [x] Write tests
+- [x] ZIP writer (stored entries, CRC-32) in its own module
+- [x] The export: guests from `admin_list_users()`, fetch each flag, build the ZIP, offer it as a download
+- [x] The panel UI, styles, README, ADR, manual checklist
+- [x] Run `tests/manual/test_037_flag_export.md` on dev (Boss)
 
 ### Notes
 - Depends on: 015 (flags exist), 020 (admin shell). Raised by the Boss on 2026-12-06.
@@ -2314,13 +2362,35 @@ The admin needs to download every guest's flag for the current year in one go. T
   - Who's included: active guests with a flag (suggested), or only those who said they're coming.
   - File names: country first, `Genovia - Casey Jones.png` (suggested), or name first.
   - What the flags are for (printing, a slideshow, signs at the event), in case it changes the format. For example, a printable sheet instead of, or as well as, the ZIP.
+- **Approved (2026-12-07):** the Boss approved SPEC § Admin Panel → Flag Export as written. That settles the open questions above: its own **Flags** admin panel; every active guest with a flag, the admin included, whatever their RSVP; files named `<Country> - <Name>.<ext>`; and a list of who's missing, in the panel and in `missing-flags.txt`. Just the ZIP, no printable sheet.
+- **As built (2026-12-07, ADR-046):**
+  - **`public/js/zip.js`**, new: `crc32(bytes)` and `buildZip(entries, { modified })`, which returns a Blob. Stored entries, a CRC-32 each, UTF-8 names (bit 11), version 2.0, "made by MS-DOS" with no attributes (a Unix "made by" with none makes macOS extract unreadable files), one local DOS date, no ZIP64. It refuses an empty or duplicate name, data that isn't a `Uint8Array`, a bad date, or more than a ZIP without ZIP64 holds. Its header notes the SPEC § Project Structure deviation, as `util.js`'s does.
+  - **`public/js/admin-flags.js`**, new, exporting `renderFlagsPanel`. Guests from `admin_list_users()` with `id,name,country,flag_url,rsvp,is_active` (no addresses), and the year from `current_event_year()`, asked for together.
+  - **"In the site's own flag storage"** is `flagPathFromUrl(flag_url, id)` from `flags.js`. The file fetched is `client.storage.from('flags').getPublicUrl(path)`, not the stored URL, so it goes wherever the client sends storage requests: Supabase on dev, `/api` once ISSUE-033 is in. `fetch()` uses `credentials: 'omit'` and `cache: 'no-store'` (a copy an `<img>` left in the cache may lack the CORS header). One flag at a time. The type is read from the first bytes. `flags.js` is unchanged; its JPEG and PNG signatures are private, so `admin-flags.js` repeats them, with a comment.
+  - **The panel:** the year and a "download before Start New Year" line, "n guests have a flag", **Download all flags** (greyed out as "No flags to download" when no one has one), "Flags downloaded: 12 of 30" with a bar, then "Saved board-game-olympics-flags-2026.zip, with n flags." and **Save it again**, and any flags left out, with why. Below: **No flag yet (n)**, each guest with their country and RSVP, linked to their page on the Users panel. If no flag could be fetched, no ZIP is saved; the message says to check the connection only when a download failed. Leaving partway aborts the request in flight and saves nothing.
+  - **File names** as SPEC says, plus: composed accents (NFC), compared that way for duplicates too (macOS treats "ë" and "e + ¨" as one name); a number another file already has is skipped; a part left empty (all dots) becomes `_`. One addition beyond SPEC, listed below for the Boss.
+  - **`missing-flags.txt`**: who has no flag ("- Dana Wu, Freedonia (RSVP: No answer)"), then whose flag was left out and why. Each says "No one: …" when empty. UTF-8 with a byte order mark and Windows line endings.
+  - **Saving:** a hidden `<a download>` to a `blob:` URL is clicked. The URL is kept for Save it again, and revoked when the admin leaves the panel or presses the button again.
+  - `admin.js`: the import, the `flags` entry after `users`, and two lines of its header. `styles.css`: a "Admin: Flags panel (ISSUE-037)" section before the Emails panel's. `test_020_admin_shell.js` expects Flags after Users. README § Admin: Flags panel. ADR-046.
+  - `CLAUDE.md`'s list of admin panel files should gain `admin-flags.js` (and a line for `zip.js`) at merge time. ISSUE-028 is editing that line, so this branch leaves `CLAUDE.md` alone.
+- **Checked outside the suite (2026-12-07):**
+  - **Real unzippers.** A ZIP from `buildFlagZip`, made in headless Chrome with a real PNG and JPEG and names in Greek, Japanese, emoji and accents: `unzip -t` and Python's `zipfile.testzip()` found no errors. macOS's `ditto -x -k` (Finder's Archive Utility engine) extracted every file with the right UTF-8 name, the given date and `rw-r--r--` permissions, and `file` saw a PNG, a JPEG, and "UTF-8 (with BOM) text, with CRLF line terminators". Apple's `unzip` only *shows* the names garbled: it's built without Unicode support.
+  - **The production CSP.** Headless Chrome, driven over the DevTools protocol with downloads allowed, loaded a page served with ADR-044's policy (the template's directives, with a made-up Supabase origin; no `blob:` anywhere) that saved a flag ZIP through `saveBlob`, then clicked a second link as Save it again does. Both files arrived, intact, and the page saw no CSP violations. So the download needs no CSP change.
+  - **Supabase Storage's CORS header** couldn't be checked here (no Supabase contact). Manual step 3 checks it on dev.
+- **Results (2026-12-07):**
+  - Tests written first: `test_037` failed to load (no `zip.js` or `admin-flags.js`) and `test_020` failed on the missing Flags link, in all three zones.
+  - `tests/run.sh`: PASS 893/893 in each of America/Chicago, Pacific/Kiritimati and Etc/GMT+12 (60 new tests in `test_037`). `tests/db/run_local.sh`: PASS 11/11 (no SQL changed). `tests/deploy/test_030_deploy.sh` (local mode): PASS 123/123, including section 3, which greps `public/` for anything the CSP would block.
+  - 19 deliberate breaks, one at a time, all caught: in `zip.js`, the CRC polynomial one bit off, no UTF-8 flag, "made by" Unix, the directory pointing at offset 0, seconds not halved, the end record one entry short; in `admin-flags.js`, case-sensitive duplicates, fetching the stored `flag_url`, removed guests included, the own-storage check skipped, a ZIP saved with no flags, leaving without aborting, no byte order mark, parts cut to 60, progress lagging by one, credentials sent, the extension taken from the path, no 255-byte guard, and control characters kept.
+- **The Boss's answers (2026-12-07):**
+  - **Names too long for macOS:** keep the extra cut. SPEC § Flag Export now says so.
+  - **The guest list:** keep it as built. The list is loaded when the panel opens, so the count and the missing list on screen match what gets downloaded. Reopening the panel picks up new flags.
 
 ---
 
 ## [ISSUE-038] `tests/run.sh` reports success when the test page hangs or Chrome dies
 
 - **Type:** Bugfix
-- **Status:** In Progress — PR pending
+- **Status:** Complete (PR #37 merged 2026-12-07)
 - **Branch:** `issue/038-run-sh-hang-exit-code`
 - **Spec Reference:** SPEC.md § Testing; DECISIONS.md ADR-001
 - **PR:** #37
@@ -2385,7 +2455,7 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-039] test_008's escaping test could hang the test run instead of failing
 
 - **Type:** Bugfix
-- **Status:** In Progress (PR #39 awaits merge; no dev check needed)
+- **Status:** Complete (PR #39 merged 2026-12-07; no dev check needed)
 - **Branch:** `issue/039-test-008-alert-payload`
 - **Spec Reference:** SPEC.md § Testing
 - **PR:** #39

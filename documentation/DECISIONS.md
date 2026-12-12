@@ -958,7 +958,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - On a touch screen, seeing who gave meeples without giving one means tapping twice (give, then take back). A separate "who" button, or a long press, would avoid that at the cost of a second control or a hidden gesture. This is a decision for the Boss; the tooltip-on-the-button fits the issue's empty-state prompt and keeps one control.
   - Counts and names are as of the page load. Other people's meeples show on the next visit to the dashboard.
   - Each page of messages carries its likes and the likers' names. That's small at this event's size; a very popular message adds a name per like.
-  - `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics. The count, in `--text-secondary`, and the pill keep the button findable. COLORS.md sets the token, so a change starts there; ISSUE-029's accessibility pass can revisit it.
+  - `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics. The count, in `--text-secondary`, and the pill keep the button findable. COLORS.md sets the token, so a change starts there; ISSUE-029's accessibility pass can revisit it. (ISSUE-029, 2026-12-09: the Boss kept it, and light `--meeple-active`'s 2.6:1 on the hover background too. test_029 lists both as accepted shortfalls; ADR-047.)
   - The admin sees removed members' names in the list, because Row Level Security lets the admin read deactivated profiles; members see "former member".
   - Deleting a message (ISSUE-026) deletes its likes (`ON DELETE CASCADE`). Archived years (ISSUE-028) hide their messages, and their likes with them.
 
@@ -1154,7 +1154,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A removed guest's address is never invited by email. Bring back (ADR-040) is the way.
   - Supabase limits how many emails a project sends an hour. Past the limit, sends fail with "Too many emails in a short time", and those invitations stay pending for Send again later.
   - The panel compares `sendInvitation()`'s message with `INVITE_MESSAGE.ALREADY_REGISTERED` to spot "already has a login". If `email.js` ever returns codes, this should use the code.
-  - **For the Boss to confirm:** skipping removed guests, the 50-address limit, semicolons as separators, and Send again (none is in the issue text).
+  - **Beyond the issue text, confirmed by the Boss 2026-12-07:** skipping removed guests (pointed to Bring back), the 50-address limit, semicolons and tabs as separators, refusing entries with `<>()[]":\`, Send again, "already has a login" with its own explanation and no Retry, and the rest of a batch still sent after leaving the panel.
 
 ---
 
@@ -1246,3 +1246,119 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - Locally the site still runs with no CSP. Something the CSP blocks, such as a `style="…"` attribute or a script from a new site, works on `localhost` and breaks only on Cloudflare. test_030 searches `public/` for those cases and loads the landing page under the CSP. No test loads the signed-in pages under it, because they need a session. The prod smoke test should be done with the browser console open.
   - ISSUE-033's proxy would serve Supabase from the site's own `/api`. `connect-src` and `img-src` would become `'self'`, the placeholder would leave the template, and `write-config.sh`'s check that the template has one would have to go.
   - Production sends no `report-uri`, because there's nowhere to receive reports. test_030's server adds one for its own check only.
+
+---
+
+## [ADR-045] Start New Year: one admin function for the new row and every profile, the year typed to confirm, and the sidebar redrawn
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-028: one admin action archives the past year and sets up the next. SPEC § Yearly Lifecycle: last year's messages and claims are kept but not shown; accounts persist; everyone's country, flag and RSVP are cleared; invitations reset; the admin sets the new date and theme.
+  - ADR-008 already made archiving a matter of adding the new year's `event_settings` row. RLS and the `activity_feed` view show only `current_event_year()`, and `claim_membership` accepts only this year's invitations (`005_membership.sql`, steps 3 and 4).
+  - The admin can insert the row and edit profiles through the API (`002_rls.sql`), but only as separate requests that can half-fail, and one profile at a time (ISSUE-003's note).
+  - Years only go forward. Nobody may delete an `event_settings` row or change its year through the API, so a wrong year can't be put right from the site.
+  - ISSUE-025's note said to call `retry()` so the sidebar shows the new year. ADR-038 later replaced `retry()` with redrawing the sidebar, because `retry()` redraws the whole page.
+- **Decision:**
+  - **`start_new_year(new_year, event_date, theme_title, theme_desc)`** (`db/migrations/009_start_new_year.sql`). It's `SECURITY DEFINER` with an empty `search_path`, checks `is_admin()` (42501), and EXECUTE goes to `authenticated` only. In one transaction it:
+    - takes an advisory lock, so two presses run one after the other;
+    - refuses a year that isn't after `current_event_year()`, or none (22023);
+    - inserts the new year's row, with the title and description trimmed. The table's checks apply: a date is required (23502), and the title and description limits hold (23514);
+    - clears `country` and `flag_url` and sets `rsvp` to `no_response` on every profile, removed people and the admin included. Nothing else about a profile changes: name, email, role, active status, sign-in link, invitation and `registered_at` stay;
+    - returns the new row.
+
+    It has no exception handler, so any failure undoes all of it. Running as the owner also means "every profile" can't be narrowed by a future RLS policy: under RLS an UPDATE silently skips rows the caller can't see.
+  - **Left alone:** messages, meeples, claims, invitations and the old settings rows (nothing is deleted or moved), and flag files (a best-effort archive, ADR-018). Last year's invitations keep their status: `claim_membership` already refuses them by year, and revoking them would rewrite their history. So `claim_membership` is unchanged.
+  - **The panel** (`public/js/admin-new-year.js`, ADR-041) has the new year (this year + 1 to start with, editable), the date, title and description, and a box to type the year. **Start** ("Start 2027") is disabled until the typed year matches the year field, and the box's label names the year to type.
+    - The year is four digits, after this year, and at most 5 years ahead (`MAX_YEARS_AHEAD`). That limit is the panel's typo guard only: typing "2207" twice wouldn't catch it, and it couldn't be undone. The date, title and description use the Theme panel's `validateThemeSettings` and limits.
+    - The year boxes are text with a numeric keyboard, not `type="number"`, which a mouse wheel or arrow key can nudge.
+    - The date and theme start empty, not copied from this year.
+    - A 22023 means the year moved on since the panel loaded (another tab, or a press whose answer was lost), so it says to reload. Other failures say to try again, and keep what was typed.
+    - Once it works, the form gives way to "2027 has started", with the new date and theme. Focus moves to that heading. Next steps link to the Emails panel (the RSVP follow-up now goes to every active guest, ADR-043), the Invitations panel and the Theme panel.
+    - **The sidebar is redrawn, not the page,** the same swap as the Theme panel's (ADR-038). Not `retry()`, which would wipe the "started" view. If the profile page remembered a flag in `account.profile.flag_url` this visit, it's set to null.
+  - **Tests.** `tests/db/test_028_new_year.sql` forces a failure in each of the two steps with a temporary trigger. Whichever step comes second then fails mid-transaction, and the test checks that nothing changed. It also checks that last year's pending link and email invitation stop working, and that new ones work.
+- **Consequences:**
+  - Migration 009 must be applied to each project. Without it, Start says "Couldn't start the new year", and the console says `start_new_year` doesn't exist.
+  - There's no undo from the site. Fixing a mistake is SQL in the dashboard (README § Admin: New Year panel).
+  - Running it on dev moves dev to the new year for good. `002_test_data_2025.sql` then refuses to run (ADR-019), and `test_005_seed.sql` fails, because the seeded people's countries and RSVPs are cleared. Getting back to the 2025 test state needs a reset-dev script, which would be its own issue.
+  - Everyone else sees the new year on their next load (A9). A member with the board open keeps seeing last year's list until then, and anything they post goes into the new year (ISSUE-016's note).
+  - Two presses at once (two tabs): the second waits for the first, then gets 22023 and is told to reload.
+  - **Confirmed by the Boss (2026-12-07):** the 5-year typo guard, and that the date and theme start empty.
+
+---
+
+## [ADR-046] Flag export: our own stored-only ZIP writer, flags.js's rule for which files are the site's own, the client's public URL, and a blob: download link
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-037: the admin downloads every guest's flag for the current year in one go. SPEC § Admin Panel → Flag Export, approved by the Boss on 2026-12-07, sets the behaviour: its own **Flags** panel; every active guest with a flag, the admin included, whatever their RSVP; files named `<Country> - <Name>.<ext>`; a list of who's missing; progress; one bad flag doesn't stop the rest; no ZIP when nothing could be fetched; no third-party library.
+  - Browsers have no ZIP writer. `CompressionStream` makes deflate and gzip streams, not the ZIP container around them. A library such as JSZip is ruled out: the project takes no dependencies (SPEC § Design Principles).
+  - Flags are public URLs on Supabase Storage (ADR-018). An `<img>` needs no CORS header to show one; a `fetch()` from another origin does. Nobody had checked that Storage sends it. ISSUE-033 (in progress) moves every Supabase request, flags included, to the site's own `/api`, which is same-origin.
+  - `flags.js`'s `flagPathFromUrl(flagUrl, memberId)` already decides which files are the site's own, before the flag picker deletes anything (ADR-035). ISSUE-033 keeps it reading both URL forms.
+  - The production CSP (ADR-044) has no `blob:` or `data:`.
+- **Decision:**
+  - **`public/js/zip.js`, a ZIP writer of our own.** It follows PKWARE's APPNOTE and writes the plainest kind of ZIP:
+    - stored entries (method 0), not compressed: JPEG and PNG are compressed already, so deflate would gain almost nothing and need far more code;
+    - a CRC-32 per file, from a table worked out once;
+    - names in UTF-8, marked with general purpose bit 11;
+    - version 2.0, "made by MS-DOS" with no file attributes. A Unix "made by" with zero attributes makes macOS extract files nobody may read;
+    - one modification time for every file, as a local DOS date (from 1980, seconds halved);
+    - no folders, comments, extra fields or ZIP64. More than 65,535 files or 4 GiB is refused, never written wrongly.
+
+    `buildZip(entries, { modified })` returns a Blob built from the pieces, so the flags aren't copied into one big array first. It's checked three ways: the tests read it back with a reader written from APPNOTE, not from zip.js; `unzip -t` and Python's `zipfile.testzip()` accept it; and macOS's `ditto -x -k` (the engine behind Finder's Archive Utility) extracts it with the right UTF-8 names, dates and `rw-r--r--` permissions.
+  - **`public/js/admin-flags.js`, the panel** (ADR-041). Guests come from `admin_list_users()` with only the columns it needs (`id,name,country,flag_url,rsvp,is_active`, no addresses), and the year from `current_event_year()`.
+  - **"In the site's own flag storage" is `flags.js`'s rule.** `flagPathFromUrl(flag_url, id)` gives the bucket path, or null. Null means the flag is listed as "isn't in the site's own flag storage" and never fetched. There's no second prefix check in the panel, so ISSUE-033 changes the rule in one place.
+  - **The URL fetched is the client's `getPublicUrl(path)`, not the stored `flag_url`.** So the file always comes from wherever this client sends storage requests: Supabase directly on dev, `/api` once ISSUE-033 is in, for old and new URLs alike. A `flag_url` naming some other host with a matching path can't make the panel fetch from that host.
+  - **`fetch()` options:** `credentials: 'omit'`, because the files are public (and through `/api` the site's cookies stay out of the request); `cache: 'no-store'`, because a copy cached from an `<img>`, which asks without CORS, may lack the `Access-Control-Allow-Origin` header, and the browser could reuse it and fail the fetch.
+  - **One flag at a time**, in the guest list's order. Progress and duplicate numbering are then simple and the same every time. Fetching several at once was considered; 50 small files don't need it.
+  - **The type comes from the first bytes**, using the same signatures as `flags.js`'s upload check. `flags.js` keeps its `FLAG_FORMATS` private and this issue doesn't change `flags.js`, so the two signatures are repeated, with a comment saying where the others are.
+  - **File names** follow SPEC: unsafe and control characters become `_`, leading and trailing dots and spaces go, each part is cut to 50 characters (counted as Postgres counts them, so an emoji is never cut in half), and names that differ only in case get " (2)", " (3)". Also:
+    - names are normalized to composed accents (NFC), and duplicates are compared that way too, because macOS treats "ë" and "e + ¨" as one name;
+    - a number another file already has is skipped, so no two names end up the same;
+    - a part left empty (it was all dots) becomes `_`;
+    - **macOS's limit:** if the whole name would pass macOS's limit of 255 bytes of UTF-8, the longer part is cut further, with room left for " (999)". Only long names in Chinese, Japanese or emoji can get there. The Boss kept it (2026-12-07), and SPEC § Flag Export says so.
+  - **`missing-flags.txt`**, the ZIP's last file, is UTF-8 with a byte order mark and Windows line endings. Without the mark, Quick Look and older Notepads can misread accents.
+  - **Saving** makes an object URL for the Blob and clicks a hidden `<a download>` link to it. The URL is kept for **Save it again**, and revoked when the admin leaves the panel or presses the button again. A CSP doesn't govern following a link (browsers don't implement `navigate-to`), so the production CSP needs no change. Checked: headless Chrome, driven over the DevTools protocol with downloads allowed, loaded a page served with the production policy. Both the automatic click and a "Save it again" click saved the ZIP, with no violation reports.
+  - **No ZIP when nothing could be fetched.** The message says to check the internet connection only when at least one flag failed to download; when every flag was left out for another reason, it says the list says why.
+  - **Leaving partway** aborts the request in flight (an `AbortController`, through `onLeave`), fetches nothing more, and saves nothing.
+- **Consequences:**
+  - Every flag is held in memory while the ZIP is built: at most about 100 MB for 50 guests at the 2 MB limit, and far less in practice.
+  - The list is as it was when the panel opened. A flag uploaded since isn't included until the panel is opened again.
+  - Whether Storage allows the cross-origin `fetch()` on dev is checked by the Boss (`tests/manual/test_037_flag_export.md` step 3). If it doesn't, every flag "couldn't be downloaded" on dev until ISSUE-033's proxy makes the requests same-origin. Production will use the proxy if ISSUE-033 lands before ISSUE-030.
+  - Windows Explorer before Windows 10 version 1903 ignores the UTF-8 mark, so accented names come out garbled there. Apple's command-line `unzip` displays them garbled too (it's built without Unicode support); Finder is fine.
+  - `zip.js` knows nothing about flags, so anything else that needs a ZIP can use it, as long as stored files are acceptable.
+  - The JPEG and PNG signatures live in two files. If another format is ever allowed, change both, or export them from `flags.js` once ISSUE-033 has merged.
+  - A past year's flags can't be exported: Start New Year (ISSUE-028) clears `flag_url`, and the old files stay in the bucket with nothing pointing at them. Exporting them would need ISSUE-028 to record each year's URLs first.
+
+## [ADR-047] Responsive and accessible: the real app checked in an iframe at five widths, 44px targets, one focus ring, and a lighter dark palette
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:**
+  - ISSUE-029 asks for a layout that works from 320 px to desktop with no sideways scrolling, touch targets of at least 44 px, visible focus, keyboard-operable popovers, alt text and labels, and WCAG AA contrast in both themes, with failing colours **reported to the Boss with suggested values**, not changed quietly.
+  - Each feature issue had already built for phones as it went (44px buttons, breakpoints, focus rings), so this issue is mostly an audit. An audit by eye doesn't last: the project sits for up to a year between changes.
+  - The test harness runs in a real browser with no npm (ADR-001), so real layout can be measured. Every view's render function takes the document to build in (`doc`), and `startApp` takes its root, nav, window and client, so the whole app can run against fakes.
+  - The preliminary check in ISSUE-029's notes compared every token with every background. Most of those pairs never meet on the page.
+- **Decision:**
+  - **`tests/js/test_029_a11y.js` checks two things.**
+    - **Contrast from the tokens.** It lists the pairs the stylesheet really uses: each text colour on each background it sits on (4.5:1, or 3:1 for the landing page's large button label), and the focus ring, field borders and icons (3:1). It reads the hex values from `styles.css`, so a palette change is checked as soon as it's made. A coverage test fails on any `color: var(--…)` that isn't in the list or explained as an icon or a disabled control, which WCAG exempts.
+    - **Every view, rendered for real.** The real app runs in an iframe holding `index.html`'s markup (scripts removed, a `<base>` pointing at `public/`) and the real stylesheet, against a fake Supabase client whose data is long on purpose: long names, addresses, country names and an unbroken URL. It covers the signed-out, registration, "not on the guest list" and "can't reach" views, the dashboard (once more with the theme opened and the likers showing), Rules, Profile, and every admin panel. In each it checks alt text, labels and names, that click handlers sit only on buttons, links and form controls, sideways scrolling at 320, 375, 768, 1024 and 1280 px, 44 × 44 px targets at 320 px, and the focus ring on every control a keyboard reaches. The iframe is the viewport, so media queries respond to its width.
+  - **Its rules, written down:**
+    - A link inside a sentence is exempt from the target size, as WCAG 2.5.8 allows. A link that stands alone, such as a name in a list or a table, is not.
+    - A radio or checkbox counts its label as part of the target, but only where the browser confirms (`elementFromPoint`) that a tap anywhere in the rectangle around them reaches the box or a label.
+    - The focus ring must be the site's (an outline of at least 2px, or a box-shadow that appears on focus), not the browser's thin default, whose colour the site doesn't control.
+    - The frame has a classic scrollbar, so at 320 px the page has about 305 px: a little stricter than a phone.
+  - **Fixes:**
+    - the logo link is at least 44px square;
+    - an RSVP choice's label fills its 44px row and its `::after` covers the radio, so a tap anywhere on the row picks it;
+    - the Users table's and the Flags panel's name links are 44px tall;
+    - `:where(:focus-visible)` gives any control without its own ring the site's (2px `--text-link`), with no specificity, so a control's own rule still wins;
+    - the meeple likers' `max-width` is `min(18rem, 100vw - 7rem)`, leaving room for what's to their left on a 320px screen;
+    - `createInfiniteScroll` builds its status line in the sentinel's own document and checks `nodeType` rather than `instanceof Element`, so it works in any document, as the other views already did.
+  - **The palette.** Measured against real use, only three text colours fall short, all in the dark theme. The Boss approved the suggested values (2026-12-09), each a lighter shade of the same hue: `--text-link` `#528DE2`, `--btn-secondary` `#DF6767`, and `--btn-secondary-hover` `#E47F7F`, which brightens on hover instead of darkening. The meeple icons fall short of 3:1 (`--meeple-inactive` in both themes, light `--meeple-active` on the hover background), and the Boss kept them as they are (ADR-036). test_029 lists them as accepted shortfalls and fails if one ever passes, so the list can't go stale.
+  - **The preliminary check, corrected.** `--text-muted` is used as text only on disabled controls, which are exempt, and as field borders, which reach 3:1. White text on the dark buttons never occurs: those buttons are outlined, and the one filled button has large text.
+- **Consequences:**
+  - A new view or admin panel needs an entry in test_029's `VIEWS`, and a new table or RPC it reads needs data in the test's fake client (README § Phones, keyboards and screen readers). Without them, the view isn't checked, or the test fails saying what the view logged.
+  - Views must build with the `doc` they're given. One built with the global `document` fails test_029's click-handler check, because its handlers can't be seen.
+  - test_029 adds about 125 tests and a few seconds to each run.
+  - What a person must judge (how it looks at each size, a whole keyboard-only visit, what VoiceOver says) is in `tests/manual/test_029_responsive_a11y.md`. For now phones are checked in the browser's phone mode; the real-phone check waits for the acceptance test before production.
+  - The dark `--text-link` no longer matches the dark `--btn-primary` (`#3A7DDE`), which COLORS.md first had as the same blue. The landing page's filled button keeps the darker blue: its large label needs 3:1, which it has.
+  - ISSUE-009's Log out and Try again stay outlined: `--btn-primary` didn't change, so a filled button with normal-size text still wouldn't reach 4.5:1 in the dark theme.

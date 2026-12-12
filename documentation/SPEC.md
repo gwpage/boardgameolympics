@@ -157,6 +157,26 @@ The admin panel should have a dedicated section for sending bulk emails. All sen
 
 - View and **delete any message** from the message board.
 
+### Flag Export
+
+The admin can download every guest's flag for the current year in one go. It has its own **Flags** section in the admin panel, and only the admin can use it.
+
+- **Download all flags** saves one ZIP file named for the current event year, e.g. `board-game-olympics-flags-2026.zip`.
+- It holds the flag of every active guest who has one: everyone on the guest list who hasn't been removed, the admin included, whatever their RSVP.
+- Each file is named `<Country> - <Name>.<ext>`, e.g. `Genovia - Casey Jones.png`, so the admin can tell whose it is.
+  - A guest can have a flag and no country yet, because both are optional and set separately (§ Profile Rules). Their file is `No country - <Name>.<ext>`.
+  - The extension is the file's real type, read from its first bytes: `.jpg` for JPEG, `.png` for PNG.
+  - Names are made safe for Windows and macOS. `/ \ : * ? " < > |` and control characters become `_`, leading and trailing dots and spaces are dropped, and the country and the name are each cut to 50 characters. If a name in Chinese, Japanese or emoji would still be too long for macOS (255 bytes), the longer of the two is cut further, so Finder can still extract the file.
+  - Accented and other non-English letters are kept. The ZIP marks its file names as UTF-8.
+  - Names that differ only in upper and lower case count as the same name, as they do on Windows and macOS. The second file with a name gets " (2)", the third " (3)", and so on: `Genovia - Casey Jones (2).png`.
+- When the panel opens, it lists the active guests who have no flag, with their RSVP, so the admin knows who to chase. The ZIP holds the same list in `missing-flags.txt` (if no one is missing, it says so).
+- While it fetches the flags, the panel shows how far it has got ("12 of 30").
+- One bad flag doesn't stop the export. A flag that fails to download, isn't a JPEG or PNG, or isn't in the site's own flag storage is left out and listed, in the panel and in `missing-flags.txt`. The rest still export.
+  - If no one has a flag yet, there's nothing to download, and the panel says so.
+  - If no flag can be downloaded at all (no internet connection, say), no ZIP is saved, and the panel says what went wrong.
+- The files are stored in the ZIP as they are, not compressed. JPEG and PNG are already compressed, so compressing them again would gain almost nothing. The ZIP is built in the browser with no third-party library (§ Design Principles).
+- Download the flags before **Start New Year**. The reset clears every guest's flag (§ Yearly Lifecycle), so afterwards the export is empty until guests upload new ones. The old files stay in storage, but the app can't export a past year's flags.
+
 ---
 
 ## Data Model

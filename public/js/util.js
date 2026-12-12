@@ -407,9 +407,14 @@ export function createInfiniteScroll({
   root = null,
   createObserver = (callback, observerOptions) => new IntersectionObserver(callback, observerOptions),
 } = {}) {
-  if (!(sentinel instanceof Element)) {
+  // nodeType, not `instanceof Element`: an element from another document (an
+  // iframe's, as test_029 renders the views into) is an Element of a different
+  // window, which instanceof would refuse.
+  if (sentinel?.nodeType !== Node.ELEMENT_NODE) {
     throw new TypeError('createInfiniteScroll: sentinel must be an element');
   }
+  // The status line is built in the sentinel's own document, like the rest of the view.
+  const doc = sentinel.ownerDocument;
   if (typeof loadBatch !== 'function') {
     throw new TypeError('createInfiniteScroll: loadBatch must be a function');
   }
@@ -451,14 +456,14 @@ export function createInfiniteScroll({
   }
 
   function statusMessage(content) {
-    const paragraph = document.createElement('p');
+    const paragraph = doc.createElement('p');
     paragraph.className = MESSAGE_CLASS;
     paragraph.textContent = content;
     return paragraph;
   }
 
   function retryButton() {
-    const button = document.createElement('button');
+    const button = doc.createElement('button');
     button.type = 'button';
     button.className = RETRY_BUTTON_CLASS;
     button.textContent = messages.retry;

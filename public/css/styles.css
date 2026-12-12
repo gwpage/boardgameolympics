@@ -57,12 +57,12 @@
   --text-primary: #F2F2F2;
   --text-secondary: #C8C8C8;
   --text-muted: #9A9A9A;
-  --text-link: #3A7DDE;
+  --text-link: #528DE2;
 
   --btn-primary: #3A7DDE;
   --btn-primary-hover: #2C66B8;
-  --btn-secondary: #D94A4A;
-  --btn-secondary-hover: #B73737;
+  --btn-secondary: #DF6767;
+  --btn-secondary-hover: #E47F7F;
   --color-success: #4CAF50;
   --color-gold: #FFD23F;
   --meeple-inactive: #555555;
@@ -107,6 +107,18 @@ a {
   border: 0;
 }
 
+/*
+ * The site's focus ring, for every control a keyboard can reach (ISSUE-029,
+ * WCAG 2.4.7). Most controls also set it themselves; this catches any that
+ * don't, so none falls back to the browser's own thin ring. :where() gives it
+ * no specificity, so a control's own rule (a bigger offset, say) still wins.
+ * --text-link is 3:1 or better on every background (test_029).
+ */
+:where(:focus-visible) {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
 /* Headings that app.js focuses after navigation (tabindex="-1") don't need a focus ring: they aren't controls. */
 h1[tabindex="-1"]:focus {
   outline: none;
@@ -140,6 +152,10 @@ h1[tabindex="-1"]:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  /* 44px touch target: the 40px logo alone, as on a phone, is a little short of it. */
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
   /* Pushes the nav, toggle and Log out to the right when the nav is hidden. */
   margin-right: auto;
   color: var(--text-primary);
@@ -311,7 +327,7 @@ h1[tabindex="-1"]:focus {
   margin-top: 0.5rem;
   padding: 0;
   font: inherit;
-  /* Not --text-link: on the dark card it's about 4:1, under the 4.5:1 that normal-size text needs. */
+  /* Underlined body text rather than the link blue, chosen when the dark --text-link was under 4.5:1 on the card (ISSUE-013; it passes since ISSUE-029). */
   color: var(--text-primary);
   text-decoration: underline;
   background-color: transparent;
@@ -656,8 +672,8 @@ h1[tabindex="-1"]:focus {
  * - Buttons are outlined, like Log out: no filled-button text colour reaches
  *   4.5:1 on the dark theme's blue (see .app-message-button).
  * - Errors and confirmations keep the primary text colour, with a coloured bar
- *   to the left. Neither red nor green text reaches 4.5:1 on both themes'
- *   cards, so colour is never the only signal.
+ *   to the left, so colour is never the only signal. (Green text doesn't
+ *   reach 4.5:1 on the light theme's card.)
  * - The email field's border is --text-muted (3:1 or better on both cards), so
  *   the box itself is visible (WCAG 1.4.11); --border is too faint for that.
  */
@@ -830,11 +846,16 @@ h1[tabindex="-1"]:focus {
   padding: 0;
 }
 
-/* Each choice is a 44px row, and the whole row (radio and label) is the touch target. */
+/*
+ * Each choice is a 44px row, and the whole row (radio and label) is the touch
+ * target (ISSUE-029): the label stretches to the row's full height, and its
+ * ::after covers the rest of the row, radio included. A tap on a label picks
+ * its radio, so a tap anywhere on the row does.
+ */
 .registration-choice {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
   min-height: 2.75rem;
 }
 
@@ -847,8 +868,18 @@ h1[tabindex="-1"]:focus {
 
 .registration-choice label {
   flex: 1;
-  padding: 0.5rem 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  /* The space beside the radio, as part of the label rather than a dead gap. */
+  padding: 0.25rem 0 0.25rem 0.5rem;
   cursor: pointer;
+}
+
+.registration-choice label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .registration-choice input:focus-visible {
@@ -1402,8 +1433,12 @@ h1[tabindex="-1"]:focus {
   bottom: calc(100% + 0.375rem);
   box-sizing: border-box;
   width: max-content;
-  /* Within a phone screen from where the button sits (test_017 checks 360px). */
-  max-width: min(18rem, 70vw);
+  /*
+   * Within a phone screen from where the button sits: 7rem is the room to its
+   * left (the page margin, the card's padding, the avatar and its gap) plus a
+   * little to spare. test_017 checks 360px and test_029 320px (ISSUE-029).
+   */
+  max-width: min(18rem, 100vw - 7rem);
   margin: 0;
   padding: 0.375rem 0.625rem;
   font-size: 0.875rem;
@@ -2047,7 +2082,12 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+/* A whole cell's link, not one in a sentence, so it gets a 44px touch target (ISSUE-029). */
 .admin-users-table tbody th a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   color: var(--text-link);
 }
 
@@ -2154,6 +2194,167 @@ h1[tabindex="-1"]:focus {
 .admin-user-remove-button:hover {
   color: var(--btn-secondary-hover);
   border-color: var(--btn-secondary-hover);
+}
+
+/* === Admin: Flags panel (ISSUE-037) ===
+ *
+ * js/admin-flags.js renders the Flags panel's content inside the admin card:
+ * a line naming the year, a reminder to download before Start New Year, how
+ * many guests have a flag, the Download all flags button with its progress
+ * line and bar, what the last press ended with (saved, or nothing saved, and
+ * any flags left out), then the guests with no flag yet. The button and the
+ * feedback bars reuse the login panel's styles (Login & registration, above).
+ */
+
+.admin-flags,
+.admin-flags-content {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-flags-intro,
+.admin-flags-warning,
+.admin-flags-count,
+.admin-flags-status,
+.admin-flags-everyone {
+  margin: 0;
+}
+
+.admin-flags-status,
+.admin-flags-everyone {
+  color: var(--text-secondary);
+}
+
+.admin-flags-count {
+  font-weight: 600;
+}
+
+.admin-flags-load-error p {
+  margin-top: 0;
+}
+
+/* The button at its own width, with the progress line and bar under it. */
+.admin-flags-action {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+/* .login-submit's top margin is for forms; the grid gap spaces it here. */
+.admin-flags-download {
+  margin-top: 0;
+}
+
+/* Nothing to download: plainly unavailable, like the Emails panel's "Nobody to email". */
+.admin-flags-download:disabled {
+  color: var(--text-muted);
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+/*
+ * The progress line and the result stay displayed while empty: a live
+ * region hidden with display: none may not be read out when text arrives.
+ */
+.admin-flags-progress {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* The bar: as wide as the card allows, up to a readable length, in the link blue. */
+.admin-flags-meter {
+  width: 100%;
+  max-width: 24rem;
+  accent-color: var(--text-link);
+}
+
+.admin-flags-meter[hidden] {
+  display: none;
+}
+
+.admin-flags-result {
+  display: grid;
+  gap: 1rem;
+}
+
+/* .login-feedback's top margin is for forms; the grid gap spaces it here. */
+.admin-flags-result .login-feedback {
+  margin: 0;
+}
+
+.admin-flags-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  margin: 0;
+}
+
+.admin-flags-save-again {
+  display: inline-flex;
+  align-items: center;
+  /* 44px touch target. */
+  min-height: 2.75rem;
+  font-weight: 600;
+  color: var(--text-link);
+}
+
+.admin-flags-save-again:focus-visible,
+.admin-flags-person-name:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.admin-flags-missing,
+.admin-flags-failures {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.admin-flags-missing h3,
+.admin-flags-failures h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.0625rem;
+}
+
+.admin-flags-missing > .login-hint,
+.admin-flags-failures > .login-hint {
+  margin-bottom: 0.75rem;
+}
+
+/*
+ * As many columns of people as fit (one on a phone), as on the Emails
+ * panel. min(100%, …) keeps a column from being wider than a narrow card.
+ */
+.admin-flags-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* start: a person beside a taller one keeps their details right under their name. */
+.admin-flags-person {
+  display: grid;
+  align-content: start;
+}
+
+.admin-flags-person-name {
+  /*
+   * 44px touch target (ISSUE-029): a line of text (24px) plus this padding.
+   * Padding above, not a minimum height, so every person is spaced the same
+   * and each name stays right above its details, however many lines it takes.
+   */
+  padding-top: 1.25rem;
+  font-weight: 600;
+  color: var(--text-link);
+}
+
+.admin-flags-person-detail {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
 }
 
 /* === Admin: Emails panel (ISSUE-027) ===
@@ -2361,4 +2562,160 @@ h1[tabindex="-1"]:focus {
 
 .admin-emails-copy-status:empty {
   display: none;
+}
+
+/* === Admin: New Year panel (ISSUE-028) ===
+ *
+ * js/admin-new-year.js renders the New Year panel's content inside the
+ * admin card: the intro, "What happens", and the form (new year, date,
+ * theme, the typed confirmation, Start). Once the year has started, the
+ * form gives way to the "started" view. The form reuses the registration
+ * form's layout and the login panel's fields, hints, errors and button
+ * (Login & registration, above), as the Theme panel does; these rules add
+ * the short year boxes, the confirmation box and the started view.
+ */
+
+.admin-new-year {
+  display: grid;
+  gap: 1.25rem;
+  /* A form much wider than this is hard to read on a big screen, as on the Theme panel. */
+  max-width: 40rem;
+}
+
+.admin-new-year-intro,
+.admin-new-year-status {
+  margin: 0;
+}
+
+.admin-new-year-status {
+  color: var(--text-secondary);
+}
+
+.admin-new-year-load-error p {
+  margin-top: 0;
+}
+
+.admin-new-year h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.admin-new-year-effects ul,
+.admin-new-year-next {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+/* A year is four digits, and a date is short: full-width boxes would look like they want a sentence. */
+.admin-new-year-year,
+.admin-new-year-confirm-input {
+  max-width: 10rem;
+}
+
+.admin-new-year-date {
+  max-width: 16rem;
+}
+
+/* Several lines, like the Theme panel's description box. */
+.admin-new-year-description {
+  min-height: 8rem;
+  padding: 0.5rem 0.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/*
+ * The typed confirmation: set apart with the theme's red bar, because what
+ * follows can't be undone. The label names the year to type, so colour
+ * isn't the only signal.
+ */
+.admin-new-year-confirm {
+  padding: 0.75rem 1rem;
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--btn-secondary);
+  border-radius: 0.25rem;
+}
+
+/* Start: red text and outline, like Delete (ADR-039), and at its own width. */
+.admin-new-year-start {
+  justify-self: start;
+  color: var(--btn-secondary);
+  border-color: var(--btn-secondary);
+}
+
+.admin-new-year-start:hover:not(:disabled) {
+  color: var(--btn-secondary-hover);
+  border-color: var(--btn-secondary-hover);
+}
+
+/* Off until the typed year matches: plainly unavailable, like the Emails panel's Send with nobody to email. */
+.admin-new-year-start:disabled {
+  color: var(--text-muted);
+  border-color: var(--border);
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+.admin-new-year-start[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* "2027 has started": a confirmation, so the green bar, as on the login panel's success line. */
+.admin-new-year-done {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background-color: var(--bg-subtle);
+  border-left: 4px solid var(--color-success);
+  border-radius: 0.25rem;
+}
+
+.admin-new-year-done h3,
+.admin-new-year-done h4,
+.admin-new-year-done p {
+  margin: 0;
+}
+
+.admin-new-year-done h4 {
+  font-size: 1rem;
+}
+
+/* Focus lands on the heading after Start (it isn't a control), so no focus ring. */
+.admin-new-year-done h3[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The new date and theme: a label column and a value column. */
+.admin-new-year-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.admin-new-year-summary dt {
+  font-weight: 600;
+}
+
+.admin-new-year-summary dd {
+  margin: 0;
+}
+
+.admin-new-year-next p {
+  margin: 0;
+}
+
+/* Each next step's link is as easy to hit as a button: 44px tall. */
+.admin-new-year-next-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text-link);
+}
+
+.admin-new-year-next-link:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
 }
