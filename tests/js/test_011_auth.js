@@ -6,8 +6,9 @@
  *     redirect URL, checking an email address, and turning Supabase auth errors
  *     into friendly text.
  *  2. The two sign-in calls: the magic link (shouldCreateUser only with an
- *     invite token) and OAuth (Google, Facebook), each carrying the token in
- *     its redirect URL. Checked against a fake client that records every call.
+ *     invite token) and OAuth (Google; Facebook is off until its app is live,
+ *     ADR-048), each carrying the token in its redirect URL. Checked against a
+ *     fake client that records every call.
  *  3. The login options panel: buttons, the email form, its messages, and a
  *     failed sign-in's message coming back from the URL.
  *  4. Through startApp: the token from ?invite= reaches both calls, a failed
@@ -15,8 +16,8 @@
  *     real cookie storage (ISSUE-007) behind a stand-in supabase-js.
  *
  * Nothing here touches the network or the test page's own URL: the Supabase
- * client, the library and the window are fakes. The Google and Facebook round
- * trips can only be checked by hand: tests/manual/test_011_sign_in.md.
+ * client, the library and the window are fakes. The Google round trip can
+ * only be checked by hand: tests/manual/test_011_sign_in.md.
  */
 
 import { describe, it, assert, assertEqual, assertRejects, assertThrows } from '../harness.js';
@@ -540,10 +541,17 @@ describe('auth: sendMagicLink', () => {
 });
 
 describe('auth: startOAuthSignIn', () => {
-  it('offers Google and Facebook, in that order', () => {
-    assertEqual(LOGIN_PROVIDERS.map((provider) => provider.id), ['google', 'facebook']);
-    assertEqual(LOGIN_PROVIDERS.map((provider) => provider.label), ['Google', 'Facebook']);
+  it('offers Google only: Facebook stays off until its app is live (ADR-048)', () => {
+    assertEqual(LOGIN_PROVIDERS.map((provider) => provider.id), ['google']);
+    assertEqual(LOGIN_PROVIDERS.map((provider) => provider.label), ['Google']);
     assert(Object.isFrozen(LOGIN_PROVIDERS) && LOGIN_PROVIDERS.every(Object.isFrozen), 'frozen');
+  });
+
+  it('the messages that suggest another way in name only the ways the site offers', () => {
+    for (const [name, message] of Object.entries({ NO_ACCOUNT: AUTH_MESSAGE.NO_ACCOUNT, CANT_EMAIL: AUTH_MESSAGE.CANT_EMAIL })) {
+      for (const { label } of LOGIN_PROVIDERS) assert(message.includes(label), `${name} names ${label}: "${message}"`);
+      assert(!/facebook/i.test(message), `${name} doesn't suggest Facebook, which isn't offered: "${message}"`);
+    }
   });
 
   it('the OAuth redirect URL carries the invite token too', async () => {
@@ -561,10 +569,10 @@ describe('auth: startOAuthSignIn', () => {
   });
 
   it('a refusal before leaving the page becomes friendly text, with a warning; a thrown error is logged', async () => {
-    const refused = createAuthClient({ oauth: { data: { provider: 'facebook', url: null }, error: authApiError('provider_disabled') } });
+    const refused = createAuthClient({ oauth: { data: { provider: 'google', url: null }, error: authApiError('provider_disabled') } });
     let result;
     const warnings = await captureConsole('warn', async () => {
-      result = await startOAuthSignIn(refused, { provider: 'facebook', inviteToken: null, baseUrl: SITE_URL });
+      result = await startOAuthSignIn(refused, { provider: 'google', inviteToken: null, baseUrl: SITE_URL });
     });
     assertEqual(result, { ok: false, message: AUTH_MESSAGE.PROVIDER_ERROR });
     assertEqual(warnings.length, 1);
@@ -580,6 +588,8 @@ describe('auth: startOAuthSignIn', () => {
   it('a provider the site does not offer is a bug, and throws without calling Supabase', async () => {
     const client = createAuthClient();
     await assertRejects(() => startOAuthSignIn(client, { provider: 'github', inviteToken: null, baseUrl: SITE_URL }), TypeError);
+    // Facebook too, while it's off (ADR-048): no button can ask for it.
+    await assertRejects(() => startOAuthSignIn(client, { provider: 'facebook', inviteToken: null, baseUrl: SITE_URL }), TypeError);
     assertEqual(client.calls, []);
   });
 });
@@ -594,8 +604,8 @@ describe('auth: the login options', () => {
     const root = renderLoginOptions({ doc: document, client, inviteToken: null, baseUrl: SITE_URL });
     const { providerButtons, form, input, submit, feedback, callbackAlert } = loginParts(root);
 
-    assertEqual(providerButtons.map((button) => button.dataset.provider), ['google', 'facebook']);
-    assertEqual(providerButtons.map((button) => button.textContent), ['Continue with Google', 'Continue with Facebook']);
+    assertEqual(providerButtons.map((button) => button.dataset.provider), ['google']);
+    assertEqual(providerButtons.map((button) => button.textContent), ['Continue with Google']);
     assert(providerButtons.every((button) => button.type === 'button'), 'not submit buttons');
 
     assert(form, 'an email form');
@@ -671,14 +681,14 @@ describe('auth: the login options', () => {
   });
 
   it('a provider button starts that provider\'s sign-in with the token; a refusal is shown', async () => {
-    const client = createAuthClient({ oauth: { data: { provider: 'facebook', url: null }, error: authApiError('provider_disabled') } });
+    const client = createAuthClient({ oauth: { data: { provider: 'google', url: null }, error: authApiError('provider_disabled') } });
     const root = renderLoginOptions({ doc: document, client, inviteToken: TOKEN, baseUrl: SITE_URL });
     await attached(root, async () => {
       await captureConsole('warn', async () => {
-        loginParts(root).providerButtons[1].click();
+        loginParts(root).providerButtons[0].click();
         await settle();
       });
-      assertEqual(callsNamed(client, 'signInWithOAuth'), [['signInWithOAuth', { provider: 'facebook', options: { redirectTo: `${SITE_URL}?invite=${TOKEN}` } }]]);
+      assertEqual(callsNamed(client, 'signInWithOAuth'), [['signInWithOAuth', { provider: 'google', options: { redirectTo: `${SITE_URL}?invite=${TOKEN}` } }]]);
       assertEqual(loginParts(root).feedback.textContent, AUTH_MESSAGE.PROVIDER_ERROR);
       assertEqual(loginParts(root).feedback.dataset.tone, 'error');
     });
