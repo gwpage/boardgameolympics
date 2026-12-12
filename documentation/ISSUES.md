@@ -1935,7 +1935,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
   - A11 passed 2026-12-12 on `https://boardgameolympics.gwpage.workers.dev`, after master's build of `950d613` succeeded: test_030 URL mode 23/23 (placeholder warning only) and test_033 15/15. Through its `/api`, prod shows Google and email on and no event yet.
   - A12 (2026-12-12): the Boss switched the repo secrets `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to prod. No hand-run of the workflow showed in Actions that day, so the first ping with prod's secrets is the scheduled run on 2026-12-13 at 09:23 UTC. Check it went green. Dev gets no pings from now on.
   - A13 (2026-12-12): the Boss signed in as the admin on the `workers.dev` address, and the dashboard and the Admin link were there, so prod's sign-in, its redirect URLs and the admin seed work. No invitations and no event yet.
-- [ ] Phase 2: content done (ISSUE-040), domain attached, event set (rows A14–A18), then Part B
+- [ ] Phase 2: content done (ISSUE-040, PR #46 merged 2026-12-12; the placeholder images remain), domain attached, event set (rows A14–A18), then Part B
 - [ ] Update setup docs to match what the dashboards really showed
 
 ### Notes
@@ -2518,7 +2518,7 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-040] Fill in the placeholder content
 
 - **Type:** Enhancement
-- **Status:** In Progress (PR #46 open, 2026-12-12)
+- **Status:** Complete (PR #46 merged 2026-12-12)
 - **Branch:** `issue/040-placeholder-content`
 - **Spec Reference:** SPEC.md § Logged-Out View (Public Landing Page), § Page Structure, § Email Actions, § Email (Invitations, Magic Links & Reminders); CONTENT_CHECKLIST.md; DECISIONS.md ADR-024, ADR-049
 - **PR:** #46
