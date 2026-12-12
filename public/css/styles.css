@@ -57,12 +57,12 @@
   --text-primary: #F2F2F2;
   --text-secondary: #C8C8C8;
   --text-muted: #9A9A9A;
-  --text-link: #3A7DDE;
+  --text-link: #528DE2;
 
   --btn-primary: #3A7DDE;
   --btn-primary-hover: #2C66B8;
-  --btn-secondary: #D94A4A;
-  --btn-secondary-hover: #B73737;
+  --btn-secondary: #DF6767;
+  --btn-secondary-hover: #E47F7F;
   --color-success: #4CAF50;
   --color-gold: #FFD23F;
   --meeple-inactive: #555555;
@@ -107,6 +107,18 @@ a {
   border: 0;
 }
 
+/*
+ * The site's focus ring, for every control a keyboard can reach (ISSUE-029,
+ * WCAG 2.4.7). Most controls also set it themselves; this catches any that
+ * don't, so none falls back to the browser's own thin ring. :where() gives it
+ * no specificity, so a control's own rule (a bigger offset, say) still wins.
+ * --text-link is 3:1 or better on every background (test_029).
+ */
+:where(:focus-visible) {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
 /* Headings that app.js focuses after navigation (tabindex="-1") don't need a focus ring: they aren't controls. */
 h1[tabindex="-1"]:focus {
   outline: none;
@@ -140,6 +152,10 @@ h1[tabindex="-1"]:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  /* 44px touch target: the 40px logo alone, as on a phone, is a little short of it. */
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
   /* Pushes the nav, toggle and Log out to the right when the nav is hidden. */
   margin-right: auto;
   color: var(--text-primary);
@@ -311,7 +327,7 @@ h1[tabindex="-1"]:focus {
   margin-top: 0.5rem;
   padding: 0;
   font: inherit;
-  /* Not --text-link: on the dark card it's about 4:1, under the 4.5:1 that normal-size text needs. */
+  /* Underlined body text rather than the link blue, chosen when the dark --text-link was under 4.5:1 on the card (ISSUE-013; it passes since ISSUE-029). */
   color: var(--text-primary);
   text-decoration: underline;
   background-color: transparent;
@@ -655,8 +671,8 @@ h1[tabindex="-1"]:focus {
  * - Buttons are outlined, like Log out: no filled-button text colour reaches
  *   4.5:1 on the dark theme's blue (see .app-message-button).
  * - Errors and confirmations keep the primary text colour, with a coloured bar
- *   to the left. Neither red nor green text reaches 4.5:1 on both themes'
- *   cards, so colour is never the only signal.
+ *   to the left, so colour is never the only signal. (Green text doesn't
+ *   reach 4.5:1 on the light theme's card.)
  * - The email field's border is --text-muted (3:1 or better on both cards), so
  *   the box itself is visible (WCAG 1.4.11); --border is too faint for that.
  */
@@ -829,11 +845,16 @@ h1[tabindex="-1"]:focus {
   padding: 0;
 }
 
-/* Each choice is a 44px row, and the whole row (radio and label) is the touch target. */
+/*
+ * Each choice is a 44px row, and the whole row (radio and label) is the touch
+ * target (ISSUE-029): the label stretches to the row's full height, and its
+ * ::after covers the rest of the row, radio included. A tap on a label picks
+ * its radio, so a tap anywhere on the row does.
+ */
 .registration-choice {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
   min-height: 2.75rem;
 }
 
@@ -846,8 +867,18 @@ h1[tabindex="-1"]:focus {
 
 .registration-choice label {
   flex: 1;
-  padding: 0.5rem 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  /* The space beside the radio, as part of the label rather than a dead gap. */
+  padding: 0.25rem 0 0.25rem 0.5rem;
   cursor: pointer;
+}
+
+.registration-choice label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .registration-choice input:focus-visible {
@@ -1401,8 +1432,12 @@ h1[tabindex="-1"]:focus {
   bottom: calc(100% + 0.375rem);
   box-sizing: border-box;
   width: max-content;
-  /* Within a phone screen from where the button sits (test_017 checks 360px). */
-  max-width: min(18rem, 70vw);
+  /*
+   * Within a phone screen from where the button sits: 7rem is the room to its
+   * left (the page margin, the card's padding, the avatar and its gap) plus a
+   * little to spare. test_017 checks 360px and test_029 320px (ISSUE-029).
+   */
+  max-width: min(18rem, 100vw - 7rem);
   margin: 0;
   padding: 0.375rem 0.625rem;
   font-size: 0.875rem;
@@ -2046,7 +2081,12 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+/* A whole cell's link, not one in a sentence, so it gets a 44px touch target (ISSUE-029). */
 .admin-users-table tbody th a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   color: var(--text-link);
 }
 
@@ -2301,6 +2341,12 @@ h1[tabindex="-1"]:focus {
 }
 
 .admin-flags-person-name {
+  /*
+   * 44px touch target (ISSUE-029): a line of text (24px) plus this padding.
+   * Padding above, not a minimum height, so every person is spaced the same
+   * and each name stays right above its details, however many lines it takes.
+   */
+  padding-top: 1.25rem;
   font-weight: 600;
   color: var(--text-link);
 }

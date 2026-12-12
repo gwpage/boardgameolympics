@@ -1817,35 +1817,50 @@ One admin action that archives the past year and resets the site for the next ev
 ## [ISSUE-029] Responsive design & accessibility pass
 
 - **Type:** Enhancement
-- **Status:** Open
+- **Status:** In Progress — PR #44 open. Built, and all three suites pass. The Boss's manual checklist (`tests/manual/test_029_responsive_a11y.md`) is what's left.
 - **Branch:** `issue/029-responsive-a11y`
 - **Spec Reference:** SPEC.md § Responsive Design; COLORS.md
-- **PR:** —
+- **PR:** #44
 
 ### Description
 Make the whole site work well on phones and tablets, and be usable with a keyboard and screen reader.
 
 ### Acceptance Criteria
-- [ ] Layout works from 320 px to desktop with no horizontal scroll. Below 768 px the sidebar becomes a banner or expandable section, and the feed and board stack or tab.
-- [ ] Touch targets ≥44 px. Visible focus states. Popovers and menus are keyboard-operable. Every image has alt text and every input has a label.
-- [ ] Text and link contrast meets WCAG AA in both themes. Failing tokens are **reported to the Boss with suggested values**, not silently changed.
+- [x] Layout works from 320 px to desktop with no horizontal scroll. Below 768 px the sidebar becomes a banner or expandable section, and the feed and board stack or tab.
+- [x] Touch targets ≥44 px. Visible focus states. Popovers and menus are keyboard-operable. Every image has alt text and every input has a label.
+- [x] Text and link contrast meets WCAG AA in both themes. Failing tokens are **reported to the Boss with suggested values**, not silently changed. (Reported 2026-12-09; the Boss chose the values. See Notes.)
 
 ### Tests
-- **Test file(s):** `tests/js/test_029_a11y.js`
-- [ ] Contrast ratios computed from the CSS tokens are ≥4.5:1 for primary text, secondary text, links, and button labels.
-- [ ] Every `<img>` in the rendered views has `alt`; every input has an associated label.
-- [ ] No click handlers sit on non-interactive elements (scan of the rendered DOM).
-- [ ] Manual checklist: iPhone SE width, iPad, and desktop, in both themes.
+- **Test file(s):** `tests/js/test_029_a11y.js`, `tests/manual/test_029_responsive_a11y.md`
+- [x] Contrast ratios computed from the CSS tokens are ≥4.5:1 for primary text, secondary text, links, and button labels. (Also 3:1 for the focus ring, field borders and icons, apart from the meeple colours the Boss kept, and a check that every text colour in `styles.css` is one of those checked.)
+- [x] Every `<img>` in the rendered views has `alt`; every input has an associated label. (And every button and link a name.)
+- [x] No click handlers sit on non-interactive elements (scan of the rendered DOM). (And every `aria-expanded` disclosure is a button.)
+- [x] Added: no sideways scrolling at 320, 375, 768, 1024 and 1280 px; touch targets ≥44 × 44 px at 320 px; the site's focus ring on every control a keyboard reaches. In every view, run for real.
+- [ ] Manual checklist: iPhone SE width, iPad, and desktop, in both themes. (`tests/manual/test_029_responsive_a11y.md`: layout at five sizes in phone mode, keyboard only, VoiceOver, colours. The real-phone check waits for the acceptance test before production.)
 
 ### Tasks
-- [ ] Write tests
-- [ ] Responsive CSS pass
-- [ ] Accessibility fixes
-- [ ] Palette report
+- [x] Write tests
+- [x] Responsive CSS pass
+- [x] Accessibility fixes
+- [x] Palette report (the Boss's decisions, 2026-12-09)
 
 ### Notes
 - Depends on: 010, 013–019.
-- Preliminary contrast check of COLORS.md, as ratios against the 4.5:1 AA target:
+- **As built (2026-12-09, ADR-047):**
+  - **test_029** runs the real app (`startApp`) in an iframe holding `index.html`'s markup and the real stylesheet. The fake Supabase client is full of long names, addresses and an unbroken URL. It checks 17 views: the signed-out, registration, "not on the guest list" and "can't reach" views, the dashboard (again with the theme opened and the likers showing), Rules, Profile, and every admin panel, including a person's page and Register someone. 126 tests. README § Phones, keyboards and screen readers says what a new view needs.
+  - **Found and fixed:**
+    - the logo link was 40px, now at least 44px square;
+    - an RSVP choice's label was 40px tall with a dead gap beside the radio, so "the whole row is the target" wasn't true. The label now fills the row, and its `::after` covers the radio;
+    - the Users table's name links (18px) and the Flags panel's (24px) are now 44px tall;
+    - the Users table's links showed only the browser's thin focus ring. `:where(:focus-visible)` now gives any control without its own the site's ring;
+    - the meeple likers stuck out past a 320px screen (they fitted only by the width of the scrollbar). Their `max-width` is now `min(18rem, 100vw - 7rem)`;
+    - `createInfiniteScroll` built its status line with the global `document` and checked `instanceof Element`, so it failed in any other document. It now uses the sentinel's own document.
+  - **The palette report.** The preliminary table (below) compared every token with every background. Against real use, the text failures are three dark-theme colours: `--text-link` (4.10:1 on cards, 3.72:1 on `--bg-subtle`), `--btn-secondary` as a label (3.99:1), and `--btn-secondary-hover` (2.61:1, darker on hover). **The Boss approved** (2026-12-09) the suggested lighter shades: `#528DE2`, `#DF6767`, and `#E47F7F`, which brightens on hover. The meeple icons fall short of 3:1 (`--meeple-inactive` 1.74:1 light and 2.24:1 dark; light `--meeple-active` 2.59:1 hovered). **The Boss kept them as they are** (ADR-036); test_029 lists them as accepted shortfalls. COLORS.md § Contrast records all of this.
+  - **The preliminary table, corrected:** `--text-muted` is used as text only on disabled controls, which WCAG exempts. White text on the dark buttons never occurs: those buttons are outlined, and the one filled button (the landing page's) has large text, which needs 3:1.
+  - **Kept as they were:**
+    - ISSUE-009's outlined Log out and Try again: `--btn-primary` didn't change.
+    - ISSUE-026's Delete still asks with the browser's own `confirm()`, which keyboards and screen readers already handle. A site-styled dialog would be more code for no gain.
+- Preliminary contrast check of COLORS.md, as ratios against the 4.5:1 AA target (superseded by the palette report above):
 
   | Theme | Pair | Ratio |
   |-------|------|-------|
@@ -1855,17 +1870,15 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
   | Dark | white text on `--btn-primary` | 4.06:1 |
   | Dark | white text on `--btn-secondary` | 4.18:1 |
 
-  The Boss will need to pick adjusted values.
-
 - From ISSUE-009: because of the dark `--btn-primary` ratio above, ISSUE-009's buttons (Log out, Try again) are outlined rather than filled. Fill them if the palette changes. The header, nav and message views were checked at 360 px in both themes.
-- From ISSUE-010: in the dark theme, the logo's black ring nearly disappears against the background. That's the artwork, not the CSS; raise it with the Boss when the final logo is delivered.
-- From ISSUE-011: review the login panel with a screen reader:
+- From ISSUE-010: in the dark theme, the logo's black ring nearly disappears against the background. That's the artwork, not the CSS; raise it with the Boss when the final logo is delivered. (Still open: the final logo hasn't arrived.)
+- From ISSUE-011: review the login panel with a screen reader (manual checklist C5):
   - the feedback line is a `role="status"` region that's always present;
   - a failed sign-in from the URL is a `role="alert"` paragraph present on first render;
   - the email field's error uses `aria-invalid` plus `aria-describedby`.
   Checked visually at 360 px in both themes. Error and confirmation lines use a coloured bar, not coloured text.
-- From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`) and on a real phone (a tap opens it, a tap elsewhere closes it).
-- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`).
+- From ISSUE-017 (ADR-036): `--meeple-inactive` is faint against the cards (about 1.7:1 in light, 2.2:1 in dark), below WCAG 1.4.11's 3:1 for graphics; the count and the pill outline keep the button findable. Review with the palette. (Reviewed: kept.) Also check the meeple's likers tooltip with a screen reader (`role="tooltip"`, `aria-describedby`; manual checklist C3) and on a real phone (a tap opens it, a tap elsewhere closes it; phone mode in A2 for now).
+- From ISSUE-026 (ADR-039): the admin's Delete asks with the browser's own `confirm()`. If the pass wants a site-styled dialog instead, `renderDeleteControl()` takes `confirm` as an option, so a custom one can be passed in. After a delete, focus moves to the next message's Delete (`removeMessageFromList`). (Kept: see As built.)
 
 ---
 

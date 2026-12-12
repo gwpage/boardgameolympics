@@ -64,7 +64,7 @@ This document defines the color palette for both light and dark themes, and prov
 | `--text-primary` | `#F2F2F2` | Primary text |
 | `--text-secondary` | `#C8C8C8` | Secondary text |
 | `--text-muted` | `#9A9A9A` | Muted / metadata |
-| `--text-link` | `#3A7DDE` | Links |
+| `--text-link` | `#528DE2` | Links |
 
 ### Brand Colors (Buttons & Highlights)
 
@@ -72,12 +72,22 @@ This document defines the color palette for both light and dark themes, and prov
 |-------|-----|-------|
 | `--btn-primary` | `#3A7DDE` | Primary button (Register) |
 | `--btn-primary-hover` | `#2C66B8` | Primary button hover |
-| `--btn-secondary` | `#D94A4A` | Secondary button |
-| `--btn-secondary-hover` | `#B73737` | Secondary button hover |
+| `--btn-secondary` | `#DF6767` | Secondary button |
+| `--btn-secondary-hover` | `#E47F7F` | Secondary button hover (lighter: on a dark page, hover brightens) |
 | `--color-success` | `#4CAF50` | Confirmation states |
 | `--color-gold` | `#FFD23F` | Gold accent |
 | `--meeple-inactive` | `#555555` | Meeple like button (not yet liked) |
 | `--meeple-active` | `#F2960C` | Meeple like button (liked — warm orange, slightly brighter for dark bg) |
+
+---
+
+## Contrast (ISSUE-029, 2026-12-09)
+
+Text on these colours meets WCAG AA (4.5:1, or 3:1 for large text) in both themes, and focus rings, field borders and icons reach 3:1. `tests/js/test_029_a11y.js` computes it from `styles.css`, so a change that falls short fails the tests.
+
+- The Boss approved three dark-theme changes, each a lighter shade of the same hue: `--text-link` `#3A7DDE` → `#528DE2` (4.10:1 → 4.98:1 on cards), `--btn-secondary` `#D94A4A` → `#DF6767` (3.99:1 → 4.98:1), and `--btn-secondary-hover` `#B73737` → `#E47F7F`, so a hovered red label brightens instead of dropping to 2.61:1. `--btn-primary` stays `#3A7DDE`: only the landing page's large "Log in or register" label sits on it, and large text needs 3:1.
+- Kept as they are (the Boss, 2026-12-09; ADR-036, ADR-047): the meeple icon colours. `--meeple-inactive` is about 1.7:1 (light) and 2.2:1 (dark) on cards, and light `--meeple-active` is 2.6:1 on the hover background, under the 3:1 for icons. The count and the pill outline keep the button findable. test_029 lists them as accepted exceptions.
+- `--text-muted` is only used as text on disabled controls, which WCAG exempts, and as field borders (3:1 or better).
 
 ---
 
@@ -122,12 +132,12 @@ Define all colors as CSS custom properties (variables) on the `:root` selector. 
   --text-primary: #F2F2F2;
   --text-secondary: #C8C8C8;
   --text-muted: #9A9A9A;
-  --text-link: #3A7DDE;
+  --text-link: #528DE2;
 
   --btn-primary: #3A7DDE;
   --btn-primary-hover: #2C66B8;
-  --btn-secondary: #D94A4A;
-  --btn-secondary-hover: #B73737;
+  --btn-secondary: #DF6767;
+  --btn-secondary-hover: #E47F7F;
   --color-success: #4CAF50;
   --color-gold: #FFD23F;
   --meeple-inactive: #555555;
