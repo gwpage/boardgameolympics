@@ -2043,7 +2043,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** In Progress — PR pending. The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. Everything but the Boss's preview checks is built, and the local suites pass. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
+- **Status:** In Progress — PR #42 open. The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. Everything but the Boss's preview checks is built, and the local suites pass. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** #42
@@ -2080,6 +2080,7 @@ Two parts:
   - an upstream network failure gives 502.
 - [x] Config: in production mode the client's URL resolves to the site's own `/api`. `validateConfig` accepts both that and a direct `https://<ref>.supabase.co`.
 - [x] Blocked token: `loadAccount` with a session and a membership check answered 401 + 42501 returns the new state, and its view shows the message. A 403 + 42501, a network error and a signed-out visitor don't.
+- [x] The message passes ISSUE-029's checks (`tests/js/test_029_a11y.js`, added 2026-12-12 after PR #44 merged): no sideways scroll from 320 to 1280 px with dev's long `<ref>.supabase.co` address, a 44 px Try again button, the focus ring, and names and labels.
 - [ ] Deploy (`bash` and `curl` against a deployed URL):
   - `POST /api/rest/v1/rpc/get_public_event_info` returns 200;
   - `/api/elsewhere` returns 404;
@@ -2104,7 +2105,7 @@ Two parts:
   - **The build:** `config.js` always gets `SUPABASE_URL: '/api'`. `write-config.sh` keeps the `SUPABASE_URL` build variable, and stops the build unless it names the same project as `wrangler.jsonc`, or while `wrangler.jsonc` holds the placeholder. `_headers` is a plain copy of the template, whose CSP is `'self'` for `connect-src` and `img-src`.
   - **The client:** `supabase.js` resolves `'/api'` against the page's origin, `validateConfig` accepts exactly `/api` or an absolute URL, and `configuredSupabaseUrl()` says where requests go. `util.js`'s `avatarUrl` shows every stored public flag through that address, whatever host it was saved on. `flagPathFromUrl(flagUrl, memberId)` is unchanged and reads both forms.
   - **The message:** `ACCOUNT.TOKEN_BLOCKED`, set by `loadMembership` on 401 + `42501`. "Something on this device is blocking Board Game Olympics" names the address to allow (`apiHost`, from `config.js`) and AdGuard's option, and offers Try again. It reuses `.app-message`.
-  - **Tests:** test_033's two JS files (the script runs against a fake `fetch()` and `Response`, because a browser drops `Cookie`, `Host` and `Set-Cookie` from real ones), test_034's proxy settings, test_030's `/api` config, `'self'` CSP and `wrangler.jsonc` cross-check, `tests/deploy/test_033_api_proxy.sh` with an offline `--self-test`, and `tests/manual/test_033_ad_blocker.md`.
+  - **Tests:** test_033's two JS files (the script runs against a fake `fetch()` and `Response`, because a browser drops `Cookie`, `Host` and `Set-Cookie` from real ones), test_034's proxy settings, test_030's `/api` config, `'self'` CSP and `wrangler.jsonc` cross-check, `tests/deploy/test_033_api_proxy.sh` with an offline `--self-test`, and `tests/manual/test_033_ad_blocker.md`. Since 2026-12-12 test_029 also renders the message as one of its views.
   - **ADR-026** marks each change made while building it "(Code phase, 2026-12-07: …)". ADR-021, ADR-014 and ADR-044 are amended to match.
   - **Also changed:** `tests/manual/test_011_sign_in.md` (allowlist `*.supabase.co` on dev) and `tests/manual/test_030_launch.md` row A10 (set `wrangler.jsonc`'s URL at launch).
 - **The Boss's answers (2026-12-07):**
