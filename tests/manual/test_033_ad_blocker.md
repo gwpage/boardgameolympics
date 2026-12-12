@@ -12,7 +12,7 @@ The automated tests check the Worker script with a fake runtime (`tests/js/test_
 1. **AdGuard** (Mac, Windows or Android app; the browser extension can't do this) with **Stealth Mode → Block third-party Authorization header** switched **on**. Check that `*.supabase.co` and the site are **not** on AdGuard's allowlist. You'll switch the option off and on during the test.
 2. **Part A:** `public/config.js` points at dev, with dev's direct `https://<ref>.supabase.co`. From the repo root: `python3 -m http.server 8000`. Dev's redirect URLs are set up (README § Signing in).
 3. **Part B:** the branch is deployed to a preview, and `tests/deploy/test_033_api_proxy.sh <preview address>` ends with `PASS`. That needs:
-   - `vars.SUPABASE_URL` in `wrangler.jsonc` on the branch set to dev's Project URL, and the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` set to dev's values (SETUP_CLOUDFLARE.md Step 4);
+   - both `SUPABASE_URL` lines in `wrangler.jsonc` on the branch (`vars` and `previews.vars`) set to dev's Project URL, and the build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` set to dev's values (SETUP_CLOUDFLARE.md Step 4);
    - preview builds switched on (SETUP_CLOUDFLARE.md Step 3);
    - the preview's address added to dev's **Authentication → URL Configuration → Redirect URLs**, as `https://<preview address>/**`. Without it, sign-in comes back to dev's Site URL instead.
 4. An address with a profile on dev (the seeded admin's, say), with a Google account, and one whose mail you can read for the magic link. They can be the same.

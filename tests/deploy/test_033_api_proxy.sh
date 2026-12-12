@@ -172,7 +172,7 @@ check_site() {
     pass "rest/v1: POST /api/rest/v1/rpc/get_public_event_info returns $HTTP_OK and JSON"
   else
     fail "rest/v1: POST /api/rest/v1/rpc/get_public_event_info returns $HTTP_OK and JSON" \
-      "HTTP $status: $(one_line "$(cat "$WORK_DIR/body")") $(cat "$WORK_DIR/curl_error"). A 500 naming SUPABASE_URL: set vars.SUPABASE_URL in wrangler.jsonc. A 401: the build's key and wrangler.jsonc's project don't match."
+      "HTTP $status: $(one_line "$(cat "$WORK_DIR/body")") $(cat "$WORK_DIR/curl_error"). A 500 naming SUPABASE_URL: set vars.SUPABASE_URL in wrangler.jsonc (previews.vars.SUPABASE_URL for a preview). A 401: the build's key and wrangler.jsonc's project don't match."
   fi
 
   status="$(request GET "$base/api/auth/v1/settings" --header "apikey: $key")"
