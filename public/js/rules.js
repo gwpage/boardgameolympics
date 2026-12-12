@@ -2,22 +2,27 @@
  * rules.js: the Rules page at #/rules (ISSUE-019; SPEC § Page Structure).
  *
  * WHAT IT SHOWS
- *   The event rules, schedule, code of conduct and FAQ, plus a link to the
- *   Google Sheet with the game list and point values. Members only: app.js
+ *   The event rules and the schedule, plus a link to the Google Sheet with
+ *   the game list and point values. The Boss wrote them on 2026-12-12
+ *   (ISSUE-040). Members only: app.js
  *   shows the landing page to anyone signed out. The text ships in this file,
  *   which anyone can download, so don't put anything private in it.
  *
- * DELIVERING THE COPY (CONTENT_CHECKLIST.md § Copy — Rules Page)
- *   - Replace a section's `paragraphs` (and `questions`), then set its
- *     `placeholder` to false. While it's true, the text shows as
- *     "[Placeholder: …]" and the section carries data-placeholder, like the
- *     landing page's copy (ADR-024), so none can slip into production.
- *   - The code of conduct and FAQ are optional. To drop one, delete its entry
- *     here and its id from REQUIRED_SECTIONS in tests/js/test_019_rules.js.
- *   - Game list: put the sheet's address in GAME_LIST.url and set
- *     `placeholder` to false. Until then the page says "Game list coming soon"
- *     instead of showing a broken link. Share the sheet as "Anyone with the
- *     link can view".
+ * CHANGING THE COPY (CONTENT_CHECKLIST.md § Copy — Rules Page)
+ *   - A section has `paragraphs`, `items` (a bulleted list, shown after the
+ *     paragraphs) and `questions`, each optional. Edit them here.
+ *   - A new section that isn't written yet can say `placeholder: true`. Its
+ *     text then shows as "[Placeholder: …]" and the section carries
+ *     data-placeholder, like the landing page's copy (ADR-024), so none can
+ *     slip into production: tests/js/test_040_content.js fails until it's
+ *     false.
+ *   - The Boss dropped ISSUE-019's optional code of conduct and FAQ
+ *     (2026-12-12). To bring one back, add its entry here; an FAQ's
+ *     `questions` are { question, answer } pairs. A section that must always
+ *     be there goes in REQUIRED_SECTIONS in tests/js/test_019_rules.js.
+ *   - Game list: GAME_LIST.url is the sheet's address, shared as "Anyone with
+ *     the link can view". With `placeholder: true`, the page says "Game list
+ *     coming soon" instead of showing a link.
  *   - If the sheet starts changing every year, move its URL into
  *     event_settings so the admin can edit it.
  *
@@ -39,41 +44,33 @@ export const GAME_LIST = Object.freeze({
   heading: 'Game list',
   intro: "Every game we'll have, with its points for 1st, 2nd and 3rd place.",
   linkText: 'Open the game list',
-  url: 'https://docs.google.com/spreadsheets/d/your-sheet-id/edit',
-  placeholder: true,
+  url: 'https://docs.google.com/spreadsheets/d/1ab15YeOXP1Ue6UnrFAa3rZEsgjCI4AGq7TwQ6weYHag/edit?usp=sharing',
+  placeholder: false,
 });
 
 /**
- * The page's sections, in order. `questions` is optional: each has a question
- * and an answer, shown after the paragraphs.
+ * The page's sections, in order. Each shows its `paragraphs`, then its
+ * `items` as a bulleted list, then its `questions` (a question and an answer
+ * each). All three are optional. See CHANGING THE COPY in the header.
  */
 export const RULES_SECTIONS = Object.freeze([
   {
     id: 'rules',
     heading: 'Event rules',
-    placeholder: true,
-    paragraphs: ['How scoring works, how winners are decided, and the format: tournament, round-robin or free play.'],
+    placeholder: false,
+    items: [
+      'Games are proposed by participants throughout the day; anyone may join. There is no set gaming schedule.',
+      'Following the conclusion of a game, a representative will fill out an index card listing the name of the game, all players, the winner(s), and 2nd and 3rd place (if applicable).',
+      'Participants will also be able to play "Board Game Bingo", a meta-game about accomplishing certain in-game and out-of-game tasks for bonus points.',
+      'Standings will be updated throughout the day.',
+    ],
   },
   {
     id: 'schedule',
     heading: 'Schedule and format',
-    placeholder: true,
-    paragraphs: ['What happens on the day: start time, rounds, breaks and finals.'],
-  },
-  {
-    id: 'conduct',
-    heading: 'Code of conduct',
-    placeholder: true,
-    paragraphs: ['House rules, such as good sportsmanship and helping to clean up.'],
-  },
-  {
-    id: 'faq',
-    heading: 'FAQ',
-    placeholder: true,
-    paragraphs: ['Common questions from past years.'],
-    questions: [
-      { question: 'Can I bring my own games?', answer: 'Answer to come.' },
-      { question: 'Is food provided?', answer: 'Answer to come.' },
+    placeholder: false,
+    paragraphs: [
+      'The Games will last from 11am to 9pm. Last call to start a game will be 8pm, and the awards ceremony will occur immediately following the conclusion of the final game.',
     ],
   },
 ]);
@@ -111,9 +108,13 @@ function renderSection(doc, { id, heading, placeholder }, body) {
   );
 }
 
-function sectionBody(doc, { placeholder, paragraphs, questions = [] }) {
+/** A section's paragraphs, then its bulleted list (only if it has items), then its questions. */
+function sectionBody(doc, { placeholder, paragraphs = [], items = [], questions = [] }) {
+  const shown = (text) => (placeholder ? `[Placeholder: ${text}]` : text);
+  const list = items.length > 0 ? [create(doc, 'ul', {}, ...items.map((text) => create(doc, 'li', {}, shown(text))))] : [];
   return [
-    ...paragraphs.map((text) => create(doc, 'p', {}, placeholder ? `[Placeholder: ${text}]` : text)),
+    ...paragraphs.map((text) => create(doc, 'p', {}, shown(text))),
+    ...list,
     ...questions.flatMap(({ question, answer }) => [create(doc, 'h3', {}, question), create(doc, 'p', {}, answer)]),
   ];
 }
@@ -126,7 +127,7 @@ function gameListBody(doc, { intro, linkText, url, placeholder }) {
     doc,
     'a',
     // noopener: the sheet's tab can't reach back into this one. noreferrer: Google isn't told which page it came from.
-    { href: url, target: '_blank', rel: 'noopener noreferrer' },
+    { class: 'rules-game-list-link', href: url, target: '_blank', rel: 'noopener noreferrer' },
     linkText,
     create(doc, 'span', { class: 'visually-hidden' }, ' (opens in a new tab)')
   );
