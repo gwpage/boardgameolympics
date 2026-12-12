@@ -55,7 +55,9 @@
  *   - `vars.SUPABASE_URL` is the Project URL, https://<ref>.supabase.co. It's
  *     a runtime variable, read from `env`: the build variables that
  *     scripts/write-config.sh uses aren't visible to a running Worker. The
- *     build stops if the two name different projects.
+ *     build stops if the two name different projects. Previews read
+ *     `previews.vars.SUPABASE_URL` instead, a copy with the same value,
+ *     because Worker Previews don't inherit `vars`.
  *
  * COST
  *   Every /api request runs this script. The Workers Free plan allows 100,000

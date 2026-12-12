@@ -19,13 +19,17 @@
 #   Wrangler then uploads public/ and the Worker script (wrangler.jsonc). It
 #   reads _headers as settings and doesn't serve it.
 #
-# THE TWO SUPABASE_URLs
+# THE SUPABASE_URLs
 #   The Worker forwards to wrangler.jsonc's vars.SUPABASE_URL, a runtime
-#   variable: a running Worker can't see build variables. The key in
+#   variable: a running Worker can't see build variables. Previews (Worker
+#   Previews, for branches other than master) read their own copy,
+#   previews.vars.SUPABASE_URL, because they don't inherit vars. The key in
 #   config.js only works with its own project. So this script stops the build
 #   unless the SUPABASE_URL build variable, set beside the key, names the same
-#   project as wrangler.jsonc. Changing projects means changing both, and the
-#   build says so if one is missed.
+#   project as both of wrangler.jsonc's. It can't tell a preview build from a
+#   production one, and they share build variables, so both must match.
+#   Changing projects means changing all three, and the build says so if one
+#   is missed.
 #
 # WHO RUNS IT
 #   Cloudflare Workers Builds, on every push (production and previews), as the
@@ -56,8 +60,9 @@
 #     wrangler.jsonc's and printed in the build log, so nothing else may get
 #     through;
 #   - a space or control character (such as a pasted line break) in either;
-#   - wrangler.jsonc missing, without exactly one "SUPABASE_URL": "…" line,
-#     still holding the placeholder, or naming a different project.
+#   - wrangler.jsonc missing, without exactly two "SUPABASE_URL": "…" lines
+#     (vars, then previews.vars), or either one still holding the placeholder
+#     or naming a different project.
 #   The values the browser sees are checked again at start-up
 #   (validateConfig in public/js/supabase.js).
 #
@@ -96,12 +101,15 @@ readonly TEMPLATE_NAME='_headers.template'
 # to Supabase (ADR-026). public/js/supabase.js's SAME_ORIGIN_API_PATH.
 readonly SAME_ORIGIN_API_PATH='/api'
 # At the repo root, beside scripts/. Its vars.SUPABASE_URL is where the Worker
-# forwards. It's read with grep and sed, so the setting must stay on one line
-# of its own (tests/js/test_034_hosting_config.js checks it does).
+# forwards, and previews.vars.SUPABASE_URL where previews do. They're read
+# with grep and sed, so each must stay on one line of its own
+# (tests/js/test_034_hosting_config.js checks they do).
 readonly WRANGLER_NAME='wrangler.jsonc'
 # A line that sets "SUPABASE_URL": "…". Comment lines start with // instead.
 readonly WRANGLER_URL_LINE='^[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"'
-readonly WRANGLER_HELP="Set it in $WRANGLER_NAME (vars) and push (SETUP_CLOUDFLARE.md Step 4)."
+# How many such lines: vars, then previews.vars.
+readonly WRANGLER_URL_LINE_COUNT=2
+readonly WRANGLER_HELP="Set both in $WRANGLER_NAME (vars and previews.vars) and push (SETUP_CLOUDFLARE.md Step 4)."
 # Cloudflare skips a longer _headers line without failing the build.
 readonly MAX_HEADERS_LINE_LENGTH=2000
 readonly SETTINGS_HELP="Set it in the Worker's Settings → Build → Variables and secrets (SETUP_CLOUDFLARE.md)."
@@ -203,17 +211,27 @@ if [ ! -r "$wrangler_config" ]; then
   fail "$WRANGLER_NAME isn't beside scripts/, so the Worker's SUPABASE_URL can't be checked." "$EXIT_WRITE_FAILED"
 fi
 url_lines=$(grep -c "$WRANGLER_URL_LINE" "$wrangler_config" || true)
-if [ "$url_lines" != 1 ]; then
-  fail "$WRANGLER_NAME must set \"SUPABASE_URL\": \"…\" in vars on exactly one line of its own; found $url_lines." "$EXIT_WRITE_FAILED"
+if [ "$url_lines" != "$WRANGLER_URL_LINE_COUNT" ]; then
+  fail "$WRANGLER_NAME must set \"SUPABASE_URL\": \"…\" on exactly $WRANGLER_URL_LINE_COUNT lines of their own, one in vars and one in previews.vars (previews don't inherit vars); found $url_lines." "$EXIT_WRITE_FAILED"
 fi
-worker_url=$(sed -n 's/^[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$wrangler_config")
-worker_url="${worker_url%/}"
-if [ "$worker_url" = "$PLACEHOLDER_URL" ]; then
-  fail "$WRANGLER_NAME's vars.SUPABASE_URL, where the Worker sends requests, is still the placeholder. Make it $origin, the same as the SUPABASE_URL build variable. $WRANGLER_HELP"
-fi
-if [ "$worker_url" != "$origin" ]; then
-  fail "SUPABASE_URL is $origin, but $WRANGLER_NAME's vars.SUPABASE_URL, where the Worker sends requests, is $worker_url. The key only works with its own project, so make both the same Project URL. $WRANGLER_HELP"
-fi
+# One "<line number>:<URL>" per line, vars first. A here-document, not a pipe,
+# so fail() inside the loop ends the script itself.
+worker_urls=$(grep -n "$WRANGLER_URL_LINE" "$wrangler_config" |
+  sed 's/^\([0-9]*\):[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1:\2/')
+while IFS= read -r numbered_url; do
+  line_number="${numbered_url%%:*}"
+  worker_url="${numbered_url#*:}"
+  worker_url="${worker_url%/}"
+  where="$WRANGLER_NAME's SUPABASE_URL on line $line_number (vars for the live site, previews.vars for previews)"
+  if [ "$worker_url" = "$PLACEHOLDER_URL" ]; then
+    fail "$where, where the Worker sends requests, is still the placeholder. Make it $origin, the same as the SUPABASE_URL build variable. $WRANGLER_HELP"
+  fi
+  if [ "$worker_url" != "$origin" ]; then
+    fail "SUPABASE_URL is $origin, but $where, where the Worker sends requests, is $worker_url. The key only works with its own project, so make them all the same Project URL. $WRANGLER_HELP"
+  fi
+done <<URLS
+$worker_urls
+URLS
 
 # --- Writing -----------------------------------------------------------------
 

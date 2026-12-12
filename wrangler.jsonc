@@ -22,7 +22,8 @@
 //   JSON.parse after removing comments, and would fail.
 //
 // TESTS
-//   tests/js/test_034_hosting_config.js checks these settings.
+//   tests/js/test_034_hosting_config.js checks these settings, including that
+//   `previews` repeats `vars`.
 //   tests/deploy/test_034_workers_site.sh checks the deployed site from outside,
 //   and tests/deploy/test_033_api_proxy.sh checks the deployed /api.
 {
@@ -76,9 +77,29 @@
     // (Settings → Build). scripts/write-config.sh stops the build if they
     // differ, or if this is still the placeholder, because the key in
     // config.js only works with its own project. Every deploy of this commit,
-    // previews included, uses this project. Keep it on one line:
-    // write-config.sh reads it without a JSON parser.
+    // previews included, uses this project: change the copy in `previews`
+    // below with it. Keep it on one line: write-config.sh reads it without a
+    // JSON parser.
     "SUPABASE_URL": "https://jwusjlvxzppdabfpicwk.supabase.co"
+  },
+
+  // Worker Previews: builds of branches other than master, each at its own
+  // preview address, never touching the live site. Previews don't inherit
+  // `vars`, and Wrangler (4.135 and later) stops a preview build without this
+  // block. So it repeats vars with the same values: a preview is built with
+  // the same build variables as production, so one key for one project.
+  // write-config.sh stops the build if this SUPABASE_URL names another
+  // project. Keep it on one line, after the one above.
+  //
+  // Workers Logs is off here too. Preview logs are set up apart from
+  // production's, and would record OAuth's URL with the invite token.
+  "previews": {
+    "vars": {
+      "SUPABASE_URL": "https://jwusjlvxzppdabfpicwk.supabase.co"
+    },
+    "observability": {
+      "enabled": false
+    }
   },
 
   // Workers Logs off. Cloudflare turns it on for new Workers, and its logs
