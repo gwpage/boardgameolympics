@@ -18,8 +18,9 @@
   <!--
     Search results and link previews (ISSUE-010, ADR-024). Search engines and
     chat apps read these without running JavaScript, so they live here.
-    - data-placeholder marks what's still a placeholder, so it can be found
-      before launch: the description (CONTENT_CHECKLIST.md § Meta / SEO).
+    - The description is the Boss's, kept as first drafted (ISSUE-040,
+      2026-12-12; CONTENT_CHECKLIST.md § Meta / SEO). Copy still to be written
+      would carry data-placeholder, so it can be found before launch (ADR-024).
     - Open Graph needs absolute URLs, so og:url and og:image name the
       production site, https://boardgameolympics.net/. They're the only
       absolute URLs in the file; everything the page itself loads is relative
@@ -29,11 +30,11 @@
     - Twitter / X reads og:title, og:description and og:image when its own
       tags are missing, so only twitter:card is needed.
   -->
-  <meta name="description" content="Join the annual Board Game Olympics: an invite-only gathering of board game enthusiasts competing for glory." data-placeholder>
+  <meta name="description" content="Join the annual Board Game Olympics: an invite-only gathering of board game enthusiasts competing for glory.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Board Game Olympics">
   <meta property="og:title" content="Board Game Olympics">
-  <meta property="og:description" content="Join the annual Board Game Olympics: an invite-only gathering of board game enthusiasts competing for glory." data-placeholder>
+  <meta property="og:description" content="Join the annual Board Game Olympics: an invite-only gathering of board game enthusiasts competing for glory.">
   <meta property="og:url" content="https://boardgameolympics.net/">
   <meta property="og:image" content="https://boardgameolympics.net/assets/images/og-image.png">
   <meta property="og:image:width" content="1200">

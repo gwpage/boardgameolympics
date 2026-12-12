@@ -409,12 +409,11 @@ describe('landing: index.html <head>', () => {
     }
   });
 
-  it('placeholder tags are marked data-placeholder, so they can be found before launch', async () => {
+  it('no tag is still marked data-placeholder: the description was delivered in ISSUE-040', async () => {
     const doc = await parseIndexHead();
     const placeholders = [...doc.querySelectorAll('head [data-placeholder]')].map(
       (element) => element.getAttribute('name') ?? element.getAttribute('property')
     );
-    assert(placeholders.includes('description'), `the description is a placeholder until CONTENT_CHECKLIST § Meta / SEO arrives: ${placeholders}`);
-    assert(!placeholders.includes('og:url') && !placeholders.includes('og:image'), 'the domain is real, so its tags are not placeholders');
+    assertEqual(placeholders, []);
   });
 });
