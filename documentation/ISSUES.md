@@ -92,6 +92,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 | 037 | Admin — download all of this year's flags | 015, 020 |
 | 038 | `tests/run.sh` reports success when the test page hangs or Chrome dies | — |
 | 039 | test_008's escaping test could hang the test run instead of failing | — |
+| 040 | Fill in the placeholder content | 010, 019, 023, 027 |
 
 **Parallel waves**: each wave opens once the previous wave's PRs merge.
 1. **001, 002**
@@ -102,7 +103,7 @@ Each is recorded as an ADR in the issue that implements it. Override any of them
 6. 014, 016, 020
 7. 015, 017, 021, 025, 027
 8. 023, 024, 026, 028, 029, 036, 037, 038, 039
-9. 030
+9. 030 · 040 (030's Phase 2 waits on 040)
 
 ---
 
@@ -1934,7 +1935,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
   - A11 passed 2026-12-12 on `https://boardgameolympics.gwpage.workers.dev`, after master's build of `950d613` succeeded: test_030 URL mode 23/23 (placeholder warning only) and test_033 15/15. Through its `/api`, prod shows Google and email on and no event yet.
   - A12 (2026-12-12): the Boss switched the repo secrets `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to prod. No hand-run of the workflow showed in Actions that day, so the first ping with prod's secrets is the scheduled run on 2026-12-13 at 09:23 UTC. Check it went green. Dev gets no pings from now on.
   - A13 (2026-12-12): the Boss signed in as the admin on the `workers.dev` address, and the dashboard and the Admin link were there, so prod's sign-in, its redirect URLs and the admin seed work. No invitations and no event yet.
-- [ ] Phase 2: content done, domain attached, event set (rows A14–A18), then Part B
+- [ ] Phase 2: content done (ISSUE-040), domain attached, event set (rows A14–A18), then Part B
 - [ ] Update setup docs to match what the dashboards really showed
 
 ### Notes
@@ -2511,5 +2512,56 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
     - test_002's is SQL.
     - test_020's is fixed by ISSUE-038 (PR #37).
   - **A related, smaller risk, not fixed here:** the panels' `confirm` options default to the browser's `confirm()`. A future test that forgets to pass a fake would hang the same way. Once ISSUE-038 is merged, that shows as a failed run ("no test report"), not a pass.
+
+---
+
+## [ISSUE-040] Fill in the placeholder content
+
+- **Type:** Enhancement
+- **Status:** In Progress
+- **Branch:** `issue/040-placeholder-content`
+- **Spec Reference:** SPEC.md § Logged-Out View (Public Landing Page), § Page Structure, § Email Actions, § Email (Invitations, Magic Links & Reminders); CONTENT_CHECKLIST.md; DECISIONS.md ADR-024
+- **PR:** —
+
+### Description
+Replace every piece of placeholder copy with the Boss's own words, so ISSUE-030's Phase 2 can go ahead (row A14). The Boss writes the text. Claude proofreads it and doesn't suggest copy of its own (the Boss, 2026-12-12).
+
+The placeholder copy, as found on 2026-12-12:
+- `public/index.html`: the meta description and `og:description` (CONTENT_CHECKLIST § Meta / SEO).
+- `public/js/landing.js`, `LANDING_COPY`: the tagline, the location and the description (§ Copy — Landing Page). The location also fills in the event reminder email.
+- `public/js/rules.js`: `RULES_SECTIONS` (event rules, schedule and format, code of conduct, FAQ) and `GAME_LIST.url` (§ Copy — Rules Page).
+- `public/js/admin-emails.js`, `EMAIL_TEMPLATES`: the RSVP follow-up and event reminder emails (§ Copy — RSVP Follow-Up Email, § Copy — Event Reminder Email).
+- `documentation/email-templates/invite.html`: the Invite email's opening paragraph (§ Copy — Invitation Email).
+
+Not marked, but CONTENT_CHECKLIST asks the Boss to confirm them: the event name (`LANDING_COPY.eventName`, `SITE_NAME`) and the page title.
+
+### Acceptance Criteria
+- [ ] No `placeholder: true` is left in `LANDING_COPY`, `RULES_SECTIONS`, `GAME_LIST` or `EMAIL_TEMPLATES`, and no element in `index.html` carries `data-placeholder`.
+- [ ] No "[Placeholder: …]" text is left in what those render, or in `invite.html`.
+- [ ] `GAME_LIST.url` is the real Google Sheet, shared as "Anyone with the link can view".
+- [ ] Nothing private (a home address, a phone number) is in `public/`, which anyone can download.
+- [ ] CONTENT_CHECKLIST.md's delivered items are checked off.
+
+### Tests
+- **Test file(s):** `tests/js/test_040_content.js`
+- [ ] Every entry in `LANDING_COPY`, `RULES_SECTIONS`, `GAME_LIST` and `EMAIL_TEMPLATES` has `placeholder: false`.
+- [ ] The landing page, the Rules page and both bulk emails (with an event date set) render no "[Placeholder:" text and no `data-placeholder`.
+- [ ] `index.html` and `invite.html`, fetched, have no `data-placeholder` element and no "[Placeholder:" text.
+- [ ] test_010, test_019 and test_027 still pass with the real copy, and the full suite passes in all three time zones.
+
+### Tasks
+- [ ] Collect the copy from the Boss, one place at a time, and proofread it
+- [ ] Write test_040 (it fails until the copy is in)
+- [ ] Put the copy in and remove the marks
+- [ ] Update CONTENT_CHECKLIST.md, README § Placeholder content, and SETUP_SUPABASE.md Step 8 if the Invite subject changes
+
+### Notes
+- Depends on: 010, 019, 023, 027, all merged. ISSUE-030's Phase 2 (row A14) waits on this.
+- Not in the code, so not part of this issue unless the Boss adds them:
+  - the placeholder images (README § Placeholder content);
+  - the Magic Link and Confirm signup emails, which live only in the Supabase dashboard, with no reference copy in the repo;
+  - the event date and theme, which the admin enters in Admin → Theme (row A18);
+  - the legal pages, which only Facebook needs, and Facebook is off (ADR-048).
+- `app.js`'s `placeholder()` and `memberPage()` have been unused since every page landed. They show nothing, so they're left alone here.
 
 ---
