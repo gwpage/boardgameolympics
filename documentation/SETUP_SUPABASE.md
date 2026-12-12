@@ -99,7 +99,7 @@ Seeded and admin-created guests have a profile but no Supabase account yet. Thei
 
 In every template, **the link must be `{{ .ConfirmationURL }}`**. It carries the `redirect_to` the site asked for, and that is where the invite token travels. A link built from `{{ .SiteURL }}` sends the guest to the home page without their token. If you ever build the link by hand, use `{{ .RedirectTo }}`, never `{{ .SiteURL }}`.
 
-The wording to use is in [CONTENT_CHECKLIST.md](./CONTENT_CHECKLIST.md) § Copy — Magic Link Email.
+**Magic Link** and **Confirm signup** keep Supabase's default wording (the Boss, 2026-12-12, ISSUE-040; [CONTENT_CHECKLIST.md](./CONTENT_CHECKLIST.md) § Copy — Magic Link Email). Supabase's defaults link with `{{ .ConfirmationURL }}`: check they still do. The **Invite** wording is in Step 8.
 
 ### Configure Email (SMTP)
 
@@ -308,7 +308,7 @@ This small Edge Function sends email invitations ([ADR-002](./DECISIONS.md), [AD
 
 **Nothing else to set.** Supabase gives the function its URL and keys (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`). Never paste a key into the code. If the function has a JWT verification setting, leave it on, which is the default.
 
-**The Invite email.** In **Authentication** → email templates, open **Invite**. Set the subject to `You're invited to Board Game Olympics!` and the body to `documentation/email-templates/invite.html`. That file is the reference copy, so change it there first. Its link must stay `{{ .ConfirmationURL }}`: that's what carries the invite token. Replace the placeholder text before launch (CONTENT_CHECKLIST § Invitation Email).
+**The Invite email.** In **Authentication** → email templates, open **Invite**. Set the subject to `You're invited to the Board Game Olympics!` and the body to `documentation/email-templates/invite.html`. That file is the reference copy, so change it there first. Its link must stay `{{ .ConfirmationURL }}`: that's what carries the invite token. The body names the event date and the theme, so update it every year before inviting anyone (README § Admin: New Year panel).
 
 **To update the function later**, change `index.ts` in the repo, run `tests/run.sh`, then paste the file into the function's code editor and click **Deploy updates**. The dashboard keeps no history, so the repo copy is the only one.
 

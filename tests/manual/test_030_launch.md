@@ -16,7 +16,7 @@ Everything here happens on **prod**. It's the only checklist that does. Every ot
 
 1. **Every feature PR is merged,** and `tests/run.sh` on `master` shows `PASS — n/n` in all three time zones.
 2. **Facebook is off** (ADR-048): `LOGIN_PROVIDERS` in `public/js/auth.js` holds Google only, so there's nothing to set up for it. That's done in ISSUE-030's PR.
-3. **For Phase 2 only: the content.** CONTENT_CHECKLIST.md is done, and README § Placeholder content's `grep` finds nothing. Every `data-placeholder` and `placeholder: true` is replaced, and so are the placeholder images and the email templates' placeholder text. Phase 1 doesn't wait for this.
+3. **For Phase 2 only: the content.** CONTENT_CHECKLIST.md is done, and README § Placeholder content's `grep` finds only the event reminder's deliberate gap (ADR-049). The copy was delivered in ISSUE-040. The placeholder images still need replacing (README § Placeholder content). Phase 1 doesn't wait for this.
 4. **For Part B: two test addresses** you can read mail for, other than the admin's. One is for the magic link and one has a Google account. They become test guests in Part B and are removed at the end.
 5. **For Part B: a real phone** that can reach the internet. On the live site there's no home-network setup, unlike dev.
 
@@ -44,7 +44,7 @@ Phase 1 ends here. Prod runs behind `https://<worker>`, the keep-alive keeps it 
 
 | # | Do this | Details | Done when |
 |---|---------|---------|-----------|
-| A14 | The content is merged (Before you start, 3). In prod's dashboard, the three email templates have their final wording. | CONTENT_CHECKLIST.md; README § Placeholder content | `tests/deploy/test_030_deploy.sh https://<worker>` ends with `PASS` and **no** placeholder warnings. |
+| A14 | The content is merged (Before you start, 3). In prod's dashboard, the Invite template's subject and body match SETUP_SUPABASE.md Step 8 and `documentation/email-templates/invite.html`. Magic Link and Confirm signup keep Supabase's default wording, linking with `{{ .ConfirmationURL }}`. | CONTENT_CHECKLIST.md; README § Placeholder content | `tests/deploy/test_030_deploy.sh https://<worker>` ends with `PASS` and **no** placeholder warnings. |
 | A15 | Attach `boardgameolympics.net`. Then push any commit and check the domain survives that deploy. If it doesn't, declare it in `wrangler.jsonc` (`routes` with `custom_domain: true`) and set `workers_dev` explicitly. | SETUP_CLOUDFLARE.md Step 5; ISSUE-030 Notes (from ISSUE-034) | The domain still serves the site after the push. |
 | A16 | `tests/deploy/test_030_deploy.sh https://boardgameolympics.net` and `tests/deploy/test_033_api_proxy.sh https://boardgameolympics.net`. Open `https://boardgameolympics.net/assets/images/og-image.png`. | SETUP_CLOUDFLARE.md Step 5 | Both `PASS`, and the link-preview image loads. |
 | A17 | Decide `workers_dev` for launch, in `wrangler.jsonc`, not the dashboard. **Recommended: off.** Otherwise the site answers at two addresses, and sign-in on the second one would need its redirect URL kept. Turning it off doesn't turn off preview URLs. Either way, remove `https://<worker>/**` from prod's Redirect URLs (A7). | ISSUE-030 Notes (from ISSUE-034) | Decided: on / off. The redirect URL is removed. |

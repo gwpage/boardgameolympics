@@ -2520,7 +2520,7 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 - **Type:** Enhancement
 - **Status:** In Progress
 - **Branch:** `issue/040-placeholder-content`
-- **Spec Reference:** SPEC.md § Logged-Out View (Public Landing Page), § Page Structure, § Email Actions, § Email (Invitations, Magic Links & Reminders); CONTENT_CHECKLIST.md; DECISIONS.md ADR-024
+- **Spec Reference:** SPEC.md § Logged-Out View (Public Landing Page), § Page Structure, § Email Actions, § Email (Invitations, Magic Links & Reminders); CONTENT_CHECKLIST.md; DECISIONS.md ADR-024, ADR-049
 - **PR:** —
 
 ### Description
@@ -2536,24 +2536,27 @@ The placeholder copy, as found on 2026-12-12:
 Not marked, but CONTENT_CHECKLIST asks the Boss to confirm them: the event name (`LANDING_COPY.eventName`, `SITE_NAME`) and the page title.
 
 ### Acceptance Criteria
-- [ ] No `placeholder: true` is left in `LANDING_COPY`, `RULES_SECTIONS`, `GAME_LIST` or `EMAIL_TEMPLATES`, and no element in `index.html` carries `data-placeholder`.
-- [ ] No "[Placeholder: …]" text is left in what those render, or in `invite.html`.
-- [ ] `GAME_LIST.url` is the real Google Sheet, shared as "Anyone with the link can view".
-- [ ] Nothing private (a home address, a phone number) is in `public/`, which anyone can download.
-- [ ] CONTENT_CHECKLIST.md's delivered items are checked off.
+- [x] No `placeholder: true` is left in `LANDING_COPY`, `RULES_SECTIONS`, `GAME_LIST` or `EMAIL_TEMPLATES`, and no element in `index.html` carries `data-placeholder`. The one exception, on purpose: the event reminder's last-minute details (the Boss, 2026-12-12; ADR-049).
+- [x] No "[Placeholder: …]" text is left in what those render, or in `invite.html`.
+- [x] `GAME_LIST.url` is the real Google Sheet, shared as "Anyone with the link can view".
+- [x] Nothing private (a home address, a phone number) is in `public/`, which anyone can download.
+- [x] CONTENT_CHECKLIST.md's delivered items are checked off.
 
 ### Tests
-- **Test file(s):** `tests/js/test_040_content.js`
-- [ ] Every entry in `LANDING_COPY`, `RULES_SECTIONS`, `GAME_LIST` and `EMAIL_TEMPLATES` has `placeholder: false`.
-- [ ] The landing page, the Rules page and both bulk emails (with an event date set) render no "[Placeholder:" text and no `data-placeholder`.
-- [ ] `index.html` and `invite.html`, fetched, have no `data-placeholder` element and no "[Placeholder:" text.
-- [ ] test_010, test_019 and test_027 still pass with the real copy, and the full suite passes in all three time zones.
+- **Test file(s):** `tests/js/test_040_content.js`; also `tests/js/test_010_landing.js`, `tests/js/test_019_rules.js`, `tests/deploy/test_030_deploy.sh`
+- [x] Every entry in `LANDING_COPY`, `RULES_SECTIONS`, `GAME_LIST` and `EMAIL_TEMPLATES` has `placeholder: false`, except the event reminder, which has exactly one marked gap.
+- [x] The landing page, the Rules page and both bulk emails (with an event date set) render no "[Placeholder:" text and no `data-placeholder`, apart from that gap.
+- [x] `index.html` and `invite.html`, fetched, have no `data-placeholder` element and no "[Placeholder:" text.
+- [x] test_010 (no tagline; marking checked with made-up copy) and test_019 (bulleted lists; two required sections) pass.
+- [x] test_030 counts only real placeholder marks, reports none for `public/` as committed, and counts exactly two that were added to a copy.
+- [x] The full suite passes in all three time zones.
 
 ### Tasks
-- [ ] Collect the copy from the Boss, one place at a time, and proofread it
-- [ ] Write test_040 (it fails until the copy is in)
-- [ ] Put the copy in and remove the marks
-- [ ] Update CONTENT_CHECKLIST.md, README § Placeholder content, and SETUP_SUPABASE.md Step 8 if the Invite subject changes
+- [x] Collect the copy from the Boss, one place at a time, and proofread it
+- [x] Write test_040 (it fails until the copy is in)
+- [x] Put the copy in and remove the marks
+- [x] Make test_030's placeholder warning count only real marks
+- [x] Update CONTENT_CHECKLIST.md, README § Placeholder content, SETUP_SUPABASE.md, the launch checklist, and add ADR-049
 
 ### Notes
 - Depends on: 010, 019, 023, 027, all merged. ISSUE-030's Phase 2 (row A14) waits on this.
@@ -2563,5 +2566,22 @@ Not marked, but CONTENT_CHECKLIST asks the Boss to confirm them: the event name 
   - the event date and theme, which the admin enters in Admin → Theme (row A18);
   - the legal pages, which only Facebook needs, and Facebook is off (ADR-048).
 - `app.js`'s `placeholder()` and `memberPage()` have been unused since every page landed. They show nothing, so they're left alone here.
+- **Decided by the Boss, 2026-12-12:**
+  - Landing page: the event name stays "Board Game Olympics", with no year. There's **no tagline**, so it's removed from the page, not left blank.
+  - The page title and the meta description stay as drafted; only their marks were removed.
+  - Rules page: the event rules are a bulleted list. The **code of conduct and FAQ are dropped**. The intro and link text for the game list stay as drafted.
+  - RSVP follow-up: the Boss's opening line, then "BGO {year} is on {date}", and "It only takes a minute."
+  - **Event reminder: left with its last-minute details gap.** The Boss fills it in when sending (ADR-049).
+  - Invite email: the Boss's wording, already in prod's dashboard during setup. The subject is "You're invited to the Board Game Olympics!". The Boss kept "home land", "The Pride Lands" and "however for" as written, after proofreading.
+  - Magic Link and Confirm signup: Supabase's default wording.
+- **As built (2026-12-12):**
+  - The tests went first (commit `701adb5`) and failed 14 of 1129 before the change.
+  - `renderLanding` takes an optional `copy`, so test_010 can check the placeholder marking with made-up copy now that the real copy has none.
+  - Rules sections take `items`, shown as a `<ul>` after the paragraphs and marked like paragraphs while a placeholder.
+  - Once the sheet's address was in, test_029 found the game list link only 18 px tall. It's on a line of its own, so WCAG 2.5.8's in-sentence exemption doesn't apply. It's now a 44 px target (`.rules-game-list-link`).
+  - test_030's old count matched comments and the code that renders a mark, so it could never reach zero, even with all the copy delivered (on master it counted 3 + 6 + 7 = 16 lines for 2 + 3 + 5 = 10 real marks; on this branch, with every mark gone, it still counted 1 + 3 + 4 = 8). `count_placeholder_marks` counts only real ones, and section 6 checks it both ways.
+  - The location ("Wiley and Kim's house in Auburn") is public: it's on the landing page and in `landing.js`. The Boss chose it knowing that.
+  - The Invite email names February 20th and the theme Villains. When setting the event at launch row A18, use the same. README § Admin: New Year panel now says to update the Invite email each year.
+  - Results: `tests/run.sh` PASS 1129/1129 in America/Chicago, Pacific/Kiritimati and Etc/GMT+12. `tests/deploy/test_030_deploy.sh` local mode PASS 161/161. `tests/db/run_local.sh` PASS 12/12.
 
 ---
