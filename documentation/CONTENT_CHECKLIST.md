@@ -6,12 +6,14 @@ Everything you need to prepare before (or alongside) development. Check items of
 
 ## Graphics
 
-- [ ] **Site logo** — a Board Game Olympics logo for the header and browser favicon. Provide in at least two sizes: a full logo (for the header/landing page) and a small square version (for the favicon / browser tab icon).
-- [ ] **Favicon** — `favicon.ico` or `favicon.png`, ideally 32×32 and 180×180 (for Apple touch icon). Can be a simplified version of the logo.
-- [ ] **Default user icon** — a generic avatar/placeholder shown for users who haven't uploaded a flag image. Something neutral that fits the board game / Olympics theme.
+**Decided 2026-12-12 (the Boss):** the images made during development are the final ones (README § Placeholder content).
+
+- [x] **Site logo** — a Board Game Olympics logo for the header and browser favicon. Provide in at least two sizes: a full logo (for the header/landing page) and a small square version (for the favicon / browser tab icon). **Decided 2026-12-12:** keep the development images: `images/logo.png`, `images/logo-landing.png` and `logo-small.png`.
+- [x] **Favicon** — `favicon.ico` or `favicon.png`, ideally 32×32 and 180×180 (for Apple touch icon). Can be a simplified version of the logo. **Decided 2026-12-12:** keep the development image, `favicon.ico`.
+- [x] **Default user icon** — a generic avatar/placeholder shown for users who haven't uploaded a flag image. Something neutral that fits the board game / Olympics theme. **Decided 2026-12-12:** keep the development image, `default-avatar.png`.
 - [ ] **Landing page hero image or illustration** (optional) — a banner or background image for the logged-out landing page to make it visually appealing. Could be a photo from a past event, a themed illustration, or just a solid color/gradient with the logo.
-- [ ] **Meeple icon** — an SVG meeple silhouette used as the "like" button on message board posts. Should work at small sizes (~20px) and look good in both light and dark themes. Provide as `meeple.svg` so it can be colored via CSS. A simple, recognizable board game meeple shape is ideal.
-- [ ] **Open Graph / social sharing image** — a 1200×630 image shown when someone shares the site URL on social media or in a messaging app. Typically the logo + event name on a branded background.
+- [x] **Meeple icon** — an SVG meeple silhouette used as the "like" button on message board posts. Should work at small sizes (~20px) and look good in both light and dark themes. Provide as `meeple.svg` so it can be colored via CSS. A simple, recognizable board game meeple shape is ideal. **Decided 2026-12-12:** keep the development image, `meeple.svg`.
+- [x] **Open Graph / social sharing image** — a 1200×630 image shown when someone shares the site URL on social media or in a messaging app. Typically the logo + event name on a branded background. **Decided 2026-12-12:** keep the development image, `images/og-image.png`.
 
 ---
 

@@ -1393,6 +1393,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - `tests/js/test_040_content.js` requires every other entry to be delivered, and the reminder to have exactly that one mark.
   - test_030 counts only real marks: an element whose tag carries `data-placeholder`, or `placeholder: true` outside a comment. It leaves `admin-emails.js` out, because of the gap above. Its local mode proves both directions.
   - Also decided by the Boss: no tagline on the landing page (ADR-024 listed one), no code of conduct or FAQ on the Rules page, and Supabase's default wording for the Magic Link and Confirm signup emails. The Rules page gained bulleted lists (`items`) for the event rules.
+  - Later the same day, the Boss kept the images made during development as the final ones (CONTENT_CHECKLIST § Graphics). ADR-024's "until the final artwork arrives" no longer applies.
 - **Consequences:**
   - Sending the reminder with the gap still in it is possible, but the panel asks first and says why.
   - The Invite email names the date and the theme, so it needs editing every year (README § Admin: New Year panel).

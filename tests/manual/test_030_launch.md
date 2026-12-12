@@ -16,7 +16,7 @@ Everything here happens on **prod**. It's the only checklist that does. Every ot
 
 1. **Every feature PR is merged,** and `tests/run.sh` on `master` shows `PASS — n/n` in all three time zones.
 2. **Facebook is off** (ADR-048): `LOGIN_PROVIDERS` in `public/js/auth.js` holds Google only, so there's nothing to set up for it. That's done in ISSUE-030's PR.
-3. **For Phase 2 only: the content.** CONTENT_CHECKLIST.md is done, and README § Placeholder content's `grep` finds only the event reminder's deliberate gap (ADR-049). The copy was delivered in ISSUE-040. The placeholder images still need replacing (README § Placeholder content). Phase 1 doesn't wait for this.
+3. **For Phase 2 only: the content.** CONTENT_CHECKLIST.md is done, and README § Placeholder content's `grep` finds only the event reminder's deliberate gap (ADR-049). The copy was delivered in ISSUE-040, and the Boss kept the development images (2026-12-12). Phase 1 doesn't wait for this.
 4. **For Part B: two test addresses** you can read mail for, other than the admin's. One is for the magic link and one has a Google account. They become test guests in Part B and are removed at the end.
 5. **For Part B: a real phone** that can reach the internet. On the live site there's no home-network setup, unlike dev.
 

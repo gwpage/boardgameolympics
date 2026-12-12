@@ -701,12 +701,12 @@ Full setup is in [`SETUP_CLOUDFLARE.md`](./SETUP_CLOUDFLARE.md), with ADR-003, A
 
 ## Placeholder content
 
-These images in `public/assets/` are placeholders made for development:
+These images in `public/assets/` were made as placeholders during development. The Boss chose to keep them for launch (2026-12-12, CONTENT_CHECKLIST § Graphics):
 - `meeple.svg`, `default-avatar.png`, `logo-small.png` and `favicon.ico`;
 - `images/logo-landing.png`, a 960 px copy of `logo.png` for the landing page (ADR-024);
 - `images/og-image.png`, the 1200 × 630 link-preview image.
 
-Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./CONTENT_CHECKLIST.md) are delivered.
+To replace one later, keep its file name. For the logo, also regenerate the two derived images (below).
 
 **The copy was delivered in ISSUE-040** (2026-12-12). One gap stays on purpose: the event reminder email's last-minute details, which the admin writes each time it's sent (ADR-049). `tests/js/test_040_content.js` fails if any other placeholder comes back.
 
