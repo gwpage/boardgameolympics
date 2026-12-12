@@ -1885,7 +1885,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Part 2 started 2026-12-12: Facebook off for launch (ADR-048) and the launch checklist in two phases. Its PR also carries `wrangler.jsonc`'s switch to prod, and merges at `test_030_launch.md` row A10d. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Part 2 merged in PR #45 on 2026-12-12: Facebook off for launch (ADR-048), the launch checklist in two phases, and `wrangler.jsonc` pointing at prod. The `workers.dev` site now runs on the prod project. Phase 1 rows A12–A13 wait for the Boss; Phase 2 waits for the content.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
 - **PR:** #38 (part 1); #45 (part 2)
@@ -1928,9 +1928,10 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [x] Take Facebook out of `LOGIN_PROVIDERS` for launch, test first (ADR-048, the Boss, 2026-12-12)
 - [x] Launch checklist: two phases, ISSUE-033 folded in, real-phone rows
 - [x] Phase 1 (Boss): provision prod Supabase (rows A1–A9; done 2026-12-12, prod is `sogtspuqtxhhoqslbcou`)
-- [ ] Phase 1: `wrangler.jsonc`'s two `SUPABASE_URL` lines to prod (Claude, done 2026-12-12, A10a), and the Worker's build variables (Boss, done 2026-12-12, A10b), then the preview checks (A10c) and merging part 2 (A10d)
+- [x] Phase 1: `wrangler.jsonc`'s two `SUPABASE_URL` lines to prod (Claude, done 2026-12-12, A10a), and the Worker's build variables (Boss, done 2026-12-12, A10b), then the preview checks (A10c) and merging part 2 (A10d, PR #45 merged 2026-12-12)
   - A10c passed 2026-12-12 on `https://38fe437d-boardgameolympics.gwpage.workers.dev` (commit `01ddeee`). test_030 URL mode passed 23/23, warning only about placeholder copy, and test_033 passed 15/15. Through the preview's `/api` with its `config.js` key, prod has Google on, Facebook off, email on, sign-ups allowed and email confirmation on. `get_public_event_info()` returns no event, so there's no test data. Anon can't read `users` (42501). The first two preview builds failed with "name different projects": the Build → Variables and secrets list still held dev's values until the Boss fixed it.
 - [ ] Phase 1 (Boss): rows A11–A13 on the `workers.dev` address
+  - A11 passed 2026-12-12 on `https://boardgameolympics.gwpage.workers.dev`, after master's build of `950d613` succeeded: test_030 URL mode 23/23 (placeholder warning only) and test_033 15/15. Through its `/api`, prod shows Google and email on and no event yet.
 - [ ] Phase 2: content done, domain attached, event set (rows A14–A18), then Part B
 - [ ] Update setup docs to match what the dashboards really showed
 
