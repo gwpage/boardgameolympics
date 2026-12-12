@@ -8,8 +8,9 @@
 # SUPABASE_PUBLISHABLE_KEY it writes two files into public/:
 #   - config.js, the Supabase settings the browser loads. Its SUPABASE_URL is
 #     '/api', the site's own address: the Worker script forwards /api/* to the
-#     project named in wrangler.jsonc's vars.SUPABASE_URL (ISSUE-033). The
-#     build variable must name the same project, or the build stops;
+#     project named in wrangler.jsonc's vars.SUPABASE_URL (ISSUE-033), and
+#     previews to its copy in previews.vars. The build variable must name the
+#     same project as both, or the build stops;
 #   - _headers, the security headers (Content-Security-Policy and friends),
 #     copied from scripts/_headers.template. Every Supabase request goes to
 #     the site's own address, so the CSP names no Supabase origin.
@@ -19,15 +20,16 @@
 #   1. write-config.sh under every POSIX shell here (dash, sh, bash --posix),
 #      because Cloudflare's build image runs `sh`, which is dash on Ubuntu.
 #      It runs from a copy of scripts/ beside a copy of wrangler.jsonc whose
-#      vars.SUPABASE_URL is the test project, the way Cloudflare's checkout
-#      has them:
+#      vars.SUPABASE_URL and previews.vars.SUPABASE_URL are the test project,
+#      the way Cloudflare's checkout has them:
 #      - it writes config.js in config.example.js's exact shape, with '/api'
 #        as the URL, and the file runs as JavaScript (macOS's own engine,
 #        through osascript) with the same values, even when the key holds
 #        quotes and backslashes;
 #      - it refuses, writing nothing, when a variable is missing or empty, the
 #        key is a secret or legacy key, a value could break the files, or
-#        wrangler.jsonc names another project, the placeholder, or none;
+#        wrangler.jsonc names another project, the placeholder, or none, in
+#        either of its two SUPABASE_URL lines;
 #      - with no argument it writes into public/ beside scripts/, as on
 #        Cloudflare.
 #   2. The _headers it writes: the CSP allows the inline theme script by its
@@ -106,7 +108,8 @@ readonly PLACEHOLDER_URL="https://your-project.supabase.co"
 readonly PLACEHOLDER_KEY="your-publishable-key-here"
 # The token scripts/_headers.template had for the origin, before ISSUE-033.
 readonly ORIGIN_PLACEHOLDER="__SUPABASE_ORIGIN__"
-# The line in wrangler.jsonc that write-config.sh reads vars.SUPABASE_URL from.
+# The lines in wrangler.jsonc that write-config.sh reads vars.SUPABASE_URL and
+# previews.vars.SUPABASE_URL from: the first is vars, the second previews.vars.
 readonly WRANGLER_URL_LINE='^[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"'
 # Requested once the app has drawn the landing page (LANDING_LOGO_PATH in
 # public/js/landing.js), which means every script ran under the CSP.
@@ -408,8 +411,8 @@ fi
 SHELLS+=("sh" "bash --posix")
 
 # Builds a copy of the repo's layout in a folder: scripts/write-config.sh and
-# scripts/_headers.template, and wrangler.jsonc with vars.SUPABASE_URL set to
-# the given URL ("none" leaves wrangler.jsonc out). write-config.sh reads
+# scripts/_headers.template, and wrangler.jsonc with both SUPABASE_URLs (vars
+# and previews.vars) set to the given URL ("none" leaves wrangler.jsonc out). write-config.sh reads
 # wrangler.jsonc beside its own folder, so the real one, which may still hold
 # the placeholder, never decides a test.
 # Usage: make_fake_repo <folder> <URL for wrangler.jsonc | none>
@@ -423,6 +426,21 @@ make_fake_repo() {
   sed "s|^\([[:space:]]*\"SUPABASE_URL\"[[:space:]]*:[[:space:]]*\"\)[^\"]*\"|\1$url\"|" "$WRANGLER_CONFIG" >"$repo/wrangler.jsonc"
   grep -qE "$WRANGLER_URL_LINE${url//./\\.}\"" "$repo/wrangler.jsonc" ||
     setup_problem "couldn't set vars.SUPABASE_URL in a copy of wrangler.jsonc. Is its \"SUPABASE_URL\": \"…\" line still on one line?"
+}
+
+# In a copy of wrangler.jsonc, sets the nth "SUPABASE_URL": "…" line to the
+# given URL, or deletes it if the URL is "delete". 1 is vars, 2 previews.vars.
+# Usage: edit_url_line <wrangler.jsonc> <n> <URL | delete>
+edit_url_line() {
+  local file="$1" n="$2" url="$3"
+  awk -v n="$n" -v url="$url" -v pattern="$WRANGLER_URL_LINE" '
+    $0 ~ pattern && ++seen == n {
+      if (url == "delete") next
+      comma = ($0 ~ /,[[:space:]]*$/) ? "," : ""
+      sub(/"[^"]*"[[:space:]]*,?[[:space:]]*$/, "\"" url "\"" comma)
+    }
+    { print }
+  ' "$file" >"$file.edited" && mv "$file.edited" "$file" || setup_problem "couldn't edit line $n of $file"
 }
 
 # The copy of the repo most runs use: wrangler.jsonc names TEST_ORIGIN.
@@ -650,9 +668,28 @@ test_wrangler_cross_check_in() {
 
   repo="$(new_dir)"
   make_fake_repo "$repo" "$TEST_ORIGIN"
-  printf '%s\n' "  \"SUPABASE_URL\": \"$OTHER_ORIGIN\"" >>"$repo/wrangler.jsonc"
+  printf '%s\n' "  \"SUPABASE_URL\": \"$TEST_ORIGIN\"" >>"$repo/wrangler.jsonc"
   WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
-  expect_refusal "$shell" "wrangler.jsonc has two \"SUPABASE_URL\" lines" "SUPABASE_URL" "${settings[@]}"
+  expect_refusal "$shell" "wrangler.jsonc has a third \"SUPABASE_URL\" line, even one naming the same project" "SUPABASE_URL" "${settings[@]}"
+
+  # Worker Previews (branches other than master) read previews.vars, the second line.
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  edit_url_line "$repo/wrangler.jsonc" 2 "$OTHER_ORIGIN"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc's previews.vars.SUPABASE_URL names another project" "wrangler.jsonc" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  edit_url_line "$repo/wrangler.jsonc" 2 "$PLACEHOLDER_URL"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc's previews.vars.SUPABASE_URL is still the placeholder" "placeholder" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  edit_url_line "$repo/wrangler.jsonc" 2 delete
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc has only one \"SUPABASE_URL\" line, with no copy in previews.vars" "previews" "${settings[@]}"
 
   # A commented-out line is not a setting.
   repo="$(new_dir)"

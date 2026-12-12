@@ -14,6 +14,9 @@
  *     never served; it runs first only for /api/*; vars.SUPABASE_URL says where
  *     it forwards, on a line scripts/write-config.sh can read; Workers Logs is
  *     off. Every other request is a free static-asset request.
+ *     Previews (Cloudflare's Worker Previews, for branches other than master)
+ *     don't inherit `vars`, so the `previews` block repeats them, with the
+ *     same values, and keeps Workers Logs off too.
  *  4. `name` is a valid Worker name and is the one SETUP_CLOUDFLARE.md tells the
  *     Boss to type. Workers Builds fails the build if the two differ.
  *  5. compatibility_date and workers_dev are set and well-formed.
@@ -206,17 +209,33 @@ describe('hosting config: the API proxy script', () => {
 
   it("vars.SUPABASE_URL is where the script forwards: a Project URL with nothing after it, or the placeholder until it's set", async () => {
     const config = await readHostingConfig();
-    const url = config.vars?.SUPABASE_URL;
-    assert(typeof url === 'string', 'vars.SUPABASE_URL is set');
-    assert(url === PLACEHOLDER_SUPABASE_URL || PROJECT_URL_PATTERN.test(url), `"${url}" is https://<host> and nothing more`);
-    assert(!url.includes('sb_'), 'no key in it');
+    for (const [where, url] of [
+      ['vars', config.vars?.SUPABASE_URL],
+      ['previews.vars', config.previews?.vars?.SUPABASE_URL],
+    ]) {
+      assert(typeof url === 'string', `${where}.SUPABASE_URL is set`);
+      assert(url === PLACEHOLDER_SUPABASE_URL || PROJECT_URL_PATTERN.test(url), `${where}: "${url}" is https://<host> and nothing more`);
+      assert(!url.includes('sb_'), `${where}: no key in it`);
+    }
   });
 
-  it('vars.SUPABASE_URL sits on one line of its own, the way scripts/write-config.sh reads it', async () => {
+  it("previews repeat vars, with the same values: Worker Previews don't inherit vars, and the build has one key, for one project", async () => {
+    const config = await readHostingConfig();
+    assert(config.previews && typeof config.previews === 'object', 'a previews block (Wrangler stops a preview build without one)');
+    assertEqual(config.previews.vars, config.vars, 'previews.vars is a copy of vars');
+  });
+
+  it('previews keep Workers Logs off too: their logs are configured apart from production', async () => {
+    const config = await readHostingConfig();
+    assertEqual(config.previews?.observability?.enabled, false);
+  });
+
+  it('each SUPABASE_URL sits on one line of its own, the way scripts/write-config.sh reads them', async () => {
     const config = await readHostingConfig();
     const lines = (await readRepoFile(CONFIG_PATH)).split('\n').filter((line) => SUPABASE_URL_LINE_PATTERN.test(line));
-    assertEqual(lines.length, 1, 'exactly one "SUPABASE_URL": "…" line outside comments');
-    assertEqual(lines[0].match(SUPABASE_URL_LINE_PATTERN)[1], config.vars.SUPABASE_URL, 'and it holds the value Cloudflare reads');
+    assertEqual(lines.length, 2, 'exactly two "SUPABASE_URL": "…" lines outside comments, in vars and in previews.vars');
+    const values = lines.map((line) => line.match(SUPABASE_URL_LINE_PATTERN)[1]);
+    assertEqual(values, [config.vars.SUPABASE_URL, config.previews.vars.SUPABASE_URL], 'and they hold the values Cloudflare reads');
   });
 
   it('variables come only from this file: keep_vars is not set, so a deploy removes any set in the dashboard', async () => {
