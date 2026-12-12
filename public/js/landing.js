@@ -7,7 +7,7 @@
  * button, so it gets its own file, as the spec allows.
  *
  * WHAT IT SHOWS
- *   The logo, event name, tagline, event date, location, description, and a
+ *   The logo, event name, event date, location, description, and a
  *   "Log in or register" button that opens the login options (auth.js,
  *   ISSUE-011). Nothing else: no feed, no messages, no member data.
  *   After a failed sign-in (an expired magic link, say), the options start
@@ -21,12 +21,16 @@
  *   date, or no row before any event exists. That is the page's only query.
  *   No row, no date, or a failed call all show "Date TBA".
  *
- * PLACEHOLDER COPY
- *   LANDING_COPY holds the text. Entries with `placeholder: true` are waiting
- *   for CONTENT_CHECKLIST.md § Copy — Landing Page. They show in square
- *   brackets ("[Placeholder: …]") and carry data-placeholder, so none can slip
- *   into production unnoticed. To deliver copy, replace the text and set
- *   `placeholder: false`.
+ * THE COPY (CONTENT_CHECKLIST.md § Copy — Landing Page)
+ *   LANDING_COPY holds the text, delivered by the Boss on 2026-12-12
+ *   (ISSUE-040). There is no tagline: the Boss chose none.
+ *   - The page and this file are public, so keep private details (a street
+ *     address, a phone number) out of it.
+ *   - The location also fills in the event reminder email (admin-emails.js).
+ *   - An entry with `placeholder: true` shows in square brackets
+ *     ("[Placeholder: …]") and carries data-placeholder, so new copy that
+ *     isn't written yet can't slip into production unnoticed (ADR-024).
+ *     tests/js/test_040_content.js fails while any entry is still one.
  *
  * HOW IT FITS
  *   app.js's VIEWS table calls renderLanding() with the view context
@@ -60,17 +64,16 @@ const LOGIN_OPTIONS_ID = 'login-options';
 export const INVITED_NOTE = "You've been invited! Sign in below to accept, and you'll be asked a couple of questions to finish joining.";
 
 /**
- * The landing page's words. See PLACEHOLDER COPY in the header.
- * eventName is the site name already used everywhere; CONTENT_CHECKLIST asks
- * the Boss to confirm it, and whether to add the year.
+ * The landing page's words. See THE COPY in the header.
+ * eventName is the site name used everywhere (app.js's SITE_NAME); the Boss
+ * confirmed it, without the year.
  */
 export const LANDING_COPY = deepFreeze({
   eventName: { text: 'Board Game Olympics', placeholder: false },
-  tagline: { text: 'An annual showdown of strategy, luck, and glory.', placeholder: true },
-  location: { text: 'Where the event is held: an address, a city, or just the area', placeholder: true },
+  location: { text: "Wiley and Kim's house in Auburn", placeholder: false },
   description: {
-    text: "Two or three sentences on what Board Game Olympics is, who it's for, and why it's fun. Uninvited visitors see this too.",
-    placeholder: true,
+    text: 'The Board Game Olympics is a 10-hour board gaming party. Participants will be scored based on their prowess across a variety of games, and awards will be given to the overall points winner as well as for best costume.',
+    placeholder: false,
   },
 });
 
@@ -113,9 +116,17 @@ export async function loadPublicEventDate(client) {
  * @param {object|null} [context.callbackError]  A failed sign-in from the URL: opens the login options with the reason.
  * @param {string|null} [context.inviteToken]  The invite token, carried through sign-in. Opens the login options with a note.
  * @param {string} [context.baseUrl]  Where sign-ins come back to (default: this page).
+ * @param {object} [context.copy]  The words, shaped like LANDING_COPY. Tests pass their own; the default is the real page.
  * @returns {HTMLElement}  A <section data-view="landing">.
  */
-export function renderLanding({ doc, client, callbackError = null, inviteToken = null, baseUrl = siteBaseUrl(globalThis.location.href) }) {
+export function renderLanding({
+  doc,
+  client,
+  callbackError = null,
+  inviteToken = null,
+  baseUrl = siteBaseUrl(globalThis.location.href),
+  copy = LANDING_COPY,
+}) {
   const dateLine = create(doc, 'p', { class: 'landing-date', 'aria-busy': 'true' }, DATE_LOADING);
   loadPublicEventDate(client).then(({ date, text }) => {
     dateLine.replaceChildren(date ? create(doc, 'time', { datetime: date }, text) : text);
@@ -135,18 +146,17 @@ export function renderLanding({ doc, client, callbackError = null, inviteToken =
       height: LANDING_LOGO_HEIGHT,
     }),
     // tabindex="-1": app.js moves focus to a view's heading after navigation.
-    copyElement(doc, 'h1', 'eventName', { id: 'landing-title', class: 'landing-title', tabindex: '-1' }),
-    copyElement(doc, 'p', 'tagline', { class: 'landing-tagline' }),
+    copyElement(doc, copy, 'h1', 'eventName', { id: 'landing-title', class: 'landing-title', tabindex: '-1' }),
     dateLine,
-    copyElement(doc, 'p', 'location', { class: 'landing-location' }),
-    copyElement(doc, 'p', 'description', { class: 'landing-description' }),
+    copyElement(doc, copy, 'p', 'location', { class: 'landing-location' }),
+    copyElement(doc, copy, 'p', 'description', { class: 'landing-description' }),
     renderLogin(doc, { client, callbackError, inviteToken, baseUrl })
   );
 }
 
-/** An element holding one LANDING_COPY entry, marked as a placeholder while it is one. */
-function copyElement(doc, tag, name, attributes) {
-  const { text, placeholder } = LANDING_COPY[name];
+/** An element holding one entry of `copy` (LANDING_COPY's shape), marked as a placeholder while it is one. */
+function copyElement(doc, copy, tag, name, attributes) {
+  const { text, placeholder } = copy[name];
   return create(
     doc,
     tag,

@@ -33,6 +33,13 @@ const OG_IMAGE_HEIGHT = 630;
 /** The production site (the Boss, 2026-11-16). Link previews must point here. */
 const PRODUCTION_ORIGIN = 'https://boardgameolympics.net';
 
+/** Made-up copy with one entry still a placeholder, so the marking is checked whatever the real copy is. */
+const TEST_COPY = Object.freeze({
+  eventName: Object.freeze({ text: 'Test Olympics', placeholder: false }),
+  location: Object.freeze({ text: 'Where it is <b>held</b>', placeholder: true }),
+  description: Object.freeze({ text: 'What it is.', placeholder: false }),
+});
+
 /** The landing logo must stay small: logo.png itself is 2.4 MB, far too much for a phone. */
 const MAX_LANDING_LOGO_BYTES = 400 * 1024;
 
@@ -119,10 +126,10 @@ function createRecordingClient({ eventInfo = { data: null, error: null } } = {})
   return { client: recorder(''), calls };
 }
 
-/** Renders the landing view with a recording client and waits for the date to arrive. */
-async function renderWith(eventInfo) {
+/** Renders the landing view with a recording client and waits for the date to arrive. `copy` defaults to the real copy. */
+async function renderWith(eventInfo, { copy } = {}) {
   const { client, calls } = createRecordingClient({ eventInfo });
-  const view = renderLanding({ doc: document, client });
+  const view = renderLanding({ doc: document, client, ...(copy ? { copy } : {}) });
   await settle();
   return { view, calls };
 }
@@ -267,7 +274,7 @@ describe('landing: queries', () => {
 });
 
 describe('landing: content', () => {
-  it('shows the logo, event name, tagline, date, location, description and a login/register button', async () => {
+  it('shows the logo, event name, date, location, description and a login/register button, and no tagline', async () => {
     const { view } = await renderWith({ data: EVENT_2025, error: null });
     assertEqual(view.dataset.view, VIEW.LANDING);
 
@@ -277,10 +284,12 @@ describe('landing: content', () => {
     assert(logo.hasAttribute('width') && logo.hasAttribute('height'), 'with its size, so the page does not jump when it loads');
 
     assertEqual(view.querySelector('h1')?.textContent, LANDING_COPY.eventName.text, 'the event name is the page heading');
-    for (const part of ['tagline', 'location', 'description']) {
+    for (const part of ['location', 'description']) {
       const element = view.querySelector(`.landing-${part}`);
       assert(element && element.textContent.trim() !== '', `has a ${part}`);
     }
+    // The Boss chose no tagline (ISSUE-040, 2026-12-12).
+    assertEqual(view.querySelector('.landing-tagline'), null, 'no tagline');
     assertEqual(dateText(view), 'Saturday, February 15, 2025');
     const button = view.querySelector('button.landing-login-button');
     assert(button, 'a login/register button');
@@ -288,9 +297,10 @@ describe('landing: content', () => {
   });
 
   it('copy waiting for CONTENT_CHECKLIST is visibly marked as a placeholder, and tagged data-placeholder', async () => {
-    const { view } = await renderWith({ data: null, error: null });
-    const entries = Object.entries(LANDING_COPY);
-    assert(entries.some(([, entry]) => entry.placeholder), 'some copy is still a placeholder (tagline, description, location)');
+    const { view } = await renderWith({ data: null, error: null }, { copy: TEST_COPY });
+    const entries = Object.entries(TEST_COPY);
+    assert(entries.some(([, entry]) => entry.placeholder), 'the made-up copy has a placeholder to check');
+    assertEqual(view.querySelectorAll('b').length, 0, 'copy goes in as text, never as HTML');
     for (const [name, entry] of entries) {
       const element = view.querySelector(`[data-copy="${name}"]`);
       assert(element, `${name} is rendered`);
@@ -399,12 +409,11 @@ describe('landing: index.html <head>', () => {
     }
   });
 
-  it('placeholder tags are marked data-placeholder, so they can be found before launch', async () => {
+  it('no tag is still marked data-placeholder: the description was delivered in ISSUE-040', async () => {
     const doc = await parseIndexHead();
     const placeholders = [...doc.querySelectorAll('head [data-placeholder]')].map(
       (element) => element.getAttribute('name') ?? element.getAttribute('property')
     );
-    assert(placeholders.includes('description'), `the description is a placeholder until CONTENT_CHECKLIST § Meta / SEO arrives: ${placeholders}`);
-    assert(!placeholders.includes('og:url') && !placeholders.includes('og:image'), 'the domain is real, so its tags are not placeholders');
+    assertEqual(placeholders, []);
   });
 });

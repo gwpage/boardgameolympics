@@ -49,11 +49,14 @@
  *   - The data model has no location. The event's location is the landing
  *     page's (LANDING_COPY.location in landing.js, CONTENT_CHECKLIST § Copy —
  *     Landing Page), so delivering it there fills it in here too.
- *   - The wording is a working draft until the Boss delivers it. Each
- *     template says `placeholder: true`, and the parts still to write read
- *     "[Placeholder: …]" (README § Placeholder content). To deliver one,
- *     rewrite its subject and body and set `placeholder` to false; a test
- *     checks that no "[Placeholder: …]" is left once it is.
+ *   - The RSVP follow-up is the Boss's wording (ISSUE-040, 2026-12-12).
+ *   - The event reminder keeps one marked gap on purpose: its last-minute
+ *     details, which the Boss writes each time it's sent (2026-12-12). So it
+ *     still says `placeholder: true`. tests/js/test_040_content.js allows
+ *     that one gap and no other.
+ *   - A template with text still to write says `placeholder: true`, and that
+ *     text reads "[Placeholder: …]" (README § Placeholder content). test_027
+ *     checks the two always go together.
  *   - With no event date set yet, the date's place reads "[Placeholder: …]"
  *     too, and the panel says to set it in the Theme panel.
  *   - While the subject or message still has "[Placeholder: …]" in it, the
@@ -251,24 +254,26 @@ const DATE_NOT_SET = placeholder("the event date, which isn't set yet: set it in
  *             2027"), or null when it isn't set
  *   siteUrl   the site's address
  *   location  where the event is
- * `placeholder: true` until the Boss delivers the copy (see THE TEMPLATES in
- * the header). Lines are joined with "\n"; buildBulkEmail makes them CRLF.
+ * `placeholder: true` while a template has text still to write (see THE
+ * TEMPLATES in the header). Lines are joined with "\n"; buildBulkEmail makes
+ * them CRLF.
  */
 export const EMAIL_TEMPLATES = Object.freeze({
   [EMAIL_KIND.RSVP_FOLLOWUP]: Object.freeze({
-    placeholder: true,
+    placeholder: false,
     subject: ({ year }) => `Are you coming to Board Game Olympics ${year}?`,
     body: ({ year, date, siteUrl }) =>
       [
         'Hi,',
         '',
-        placeholder("a friendly nudge in your own words: they're invited, and you'd love to know whether they're coming."),
+        "Just wanted to see if you were going to be able to make it to this year's Board Game Olympics.",
         '',
-        `Board Game Olympics ${year} is on ${date ?? DATE_NOT_SET}.`,
+        `BGO ${year} is on ${date ?? DATE_NOT_SET}.`,
         '',
-        `Let us know whether you can make it: sign in at ${siteUrl} and answer "Are you coming?" on your Profile page. It takes a minute.`,
+        `Let us know whether you can make it: sign in at ${siteUrl} and answer "Are you coming?" on your Profile page. It only takes a minute.`,
       ].join('\n'),
   }),
+  // The last-minute details stay a marked gap on purpose: see THE TEMPLATES in the header.
   [EMAIL_KIND.EVENT_REMINDER]: Object.freeze({
     placeholder: true,
     subject: ({ year, date }) => (date ? `Reminder: Board Game Olympics ${year} is on ${date}` : `Reminder: Board Game Olympics ${year}`),

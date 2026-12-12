@@ -614,6 +614,7 @@ The round trip on dev is [`tests/manual/test_027_bulk_email.md`](../tests/manual
   - It clears every profile's country and flag and sets every RSVP to "no response". Accounts, roles, removed people and sign-in links stay, so returning guests sign in as before. No claims are logged, and flag files stay in storage.
   - Last year's pending invitations stop working, because `claim_membership` accepts only this year's. They keep their status in the database.
 - **Afterwards:** the form gives way to "2027 has started", and the sidebar beside it is redrawn. Next steps link to the Emails panel, the Invitations panel and the Theme panel. The Emails panel's RSVP follow-up now goes to every active guest: that's how returning guests hear about the new year. Everyone else sees the new year the next time they open or reload the site.
+- **Before inviting anyone to the new year,** update the Invite email. It names the event date and the theme: edit `documentation/email-templates/invite.html`, then paste it into prod's dashboard (SETUP_SUPABASE.md Step 8). Also check that the Rules page (`RULES_SECTIONS` in `public/js/rules.js`) and the game list sheet still hold.
 - **The database is the guard:** only an active admin may call it, and a year that isn't after the current one is refused (`tests/db/test_028_new_year.sql`).
 - **On dev it's for good.** Once dev has a 2026 event, `db/seed/002_test_data_2025.sql` refuses to run (ADR-019), and `test_005_seed.sql` fails because the seeded people's countries and RSVPs are cleared. There's no script to put dev back yet.
 
@@ -707,13 +708,15 @@ These images in `public/assets/` are placeholders made for development:
 
 Replace them, and the placeholder copy, as items in [`CONTENT_CHECKLIST.md`](./CONTENT_CHECKLIST.md) are delivered.
 
+**The copy was delivered in ISSUE-040** (2026-12-12). One gap stays on purpose: the event reminder email's last-minute details, which the admin writes each time it's sent (ADR-049). `tests/js/test_040_content.js` fails if any other placeholder comes back.
+
 **Placeholder copy is marked** so none reaches production by accident (ADR-024):
 - On the page it reads "[Placeholder: …]".
-- In the source it carries `data-placeholder` (the meta tags in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`; `EMAIL_TEMPLATES` in `public/js/admin-emails.js`, the bulk emails' wording).
+- In the source it carries `data-placeholder` (an element in `index.html`), or `placeholder: true` (`LANDING_COPY` in `public/js/landing.js`; `RULES_SECTIONS` and `GAME_LIST` in `public/js/rules.js`; `EMAIL_TEMPLATES` in `public/js/admin-emails.js`, the bulk emails' wording).
 - To deliver a piece, replace the text and remove the mark.
-- To list what's left:
+- To list what's left, leaving out the comments that mention the marks (today it shows only the event reminder's line in `admin-emails.js`):
   ```sh
-  grep -rn 'data-placeholder\|placeholder: true' public/
+  grep -rnE 'placeholder: true|<[A-Za-z][^>]*[[:space:]]data-placeholder' public/ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(\*|//)'
   ```
 
 **If the logo changes**, regenerate the two derived images:

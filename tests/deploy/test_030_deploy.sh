@@ -47,6 +47,8 @@
 #      any commit; no config.js or public/_headers tracked.
 #   6. URL mode itself, against two local servers: one serving a correct build
 #      must pass, one serving public/ without config.js or headers must fail.
+#      The first must report no placeholder marks (public/ has none since
+#      ISSUE-040); the second, with two marks added, must count exactly two.
 #   Every write goes to a temporary folder. A developer's own public/config.js
 #   and public/_headers are never touched; the last check proves it.
 #
@@ -59,7 +61,9 @@
 #     hash of the deployed inline script, and 'self' only for requests and
 #     pictures. tests/deploy/test_033_api_proxy.sh checks /api itself;
 #   - /_headers is not served;
-#   - a warning, not a failure, if placeholder copy is still deployed.
+#   - a warning, not a failure, if placeholder copy is still deployed. Only
+#     real marks count (count_placeholder_marks), not the comments and code
+#     that describe or render one, so a finished site reports none (row A14).
 #
 # Usage (from anywhere):
 #   tests/deploy/test_030_deploy.sh
@@ -207,6 +211,20 @@ one_line() {
 # Prints a file's checksum, or "absent".
 fingerprint() {
   if [[ -e "$1" ]]; then cksum <"$1"; else echo "absent"; fi
+}
+
+# Prints how many lines of a file carry a real placeholder mark (README §
+# Placeholder content): in HTML, an element whose tag has data-placeholder;
+# in JavaScript, `placeholder: true` on a line that isn't a comment. The
+# comments that explain the marks, and the code that renders one
+# ('data-placeholder': placeholder), don't count. $2 says which: html or js.
+count_placeholder_marks() {
+  local file="$1" kind="$2"
+  if [[ "$kind" == "js" ]]; then
+    { grep -E 'placeholder: true' "$file" || true; } | { grep -cvE '^[[:space:]]*(\*|//)' || true; }
+  else
+    { grep -cE '<[A-Za-z][^>]*[[:space:]]data-placeholder([[:space:]=>]|$)' "$file" || true; }
+  fi
 }
 
 # Prints the HTTP status for a URL and saves the body to $2 (and the response
@@ -968,11 +986,21 @@ test_url_mode_itself() {
     fail "passes against a correct build: config.js, and public/ with its _headers" "exit $status: $(one_line "$output")"
   fi
 
+  # Every placeholder was delivered in ISSUE-040, so launch row A14 expects this.
+  if grep -qF "No placeholder marks deployed." <<<"$output"; then
+    pass "reports no placeholder marks for public/ as committed"
+  else
+    fail "reports no placeholder marks for public/ as committed" "$(one_line "$(grep -A1 'placeholder marks' <<<"$output")")"
+  fi
+
   # public/ as committed: no config.js and no _headers, as if the build
-  # command had never run.
+  # command had never run. Plus one real mark in index.html and one in
+  # landing.js, which the placeholder warning must count, and nothing else.
   mkdir -p "$bare"
   cp -R "$PUBLIC_DIR/." "$bare/"
   rm -f "$bare/config.js" "$bare/_headers"
+  printf '%s\n' '<p data-placeholder>[Placeholder: a test mark]</p>' >>"$bare/index.html"
+  printf '%s\n' "export const TEST_MARK = { text: 'a test mark', placeholder: true };" >>"$bare/js/landing.js"
   start_headers_server "$bare"
   output="$(bash "$THIS_SCRIPT" "http://127.0.0.1:$SERVER_PORT" 2>&1)"
   status=$?
@@ -989,6 +1017,11 @@ test_url_mode_itself() {
       fail "names the failure: ${expected#✗ }" "not in: $(one_line "$output")"
     fi
   done
+  if grep -qF "! 2 lines with placeholder marks are deployed" <<<"$output"; then
+    pass "counts the two placeholder marks added to it, and nothing else"
+  else
+    fail "counts the two placeholder marks added to it, and nothing else" "$(one_line "$(grep -A1 'placeholder marks' <<<"$output")")"
+  fi
 }
 
 local_mode() {
@@ -1087,9 +1120,11 @@ url_mode() {
   section "Placeholder copy (warning only)"
   count=0
   local path
+  # admin-emails.js isn't here: the event reminder keeps one marked gap on
+  # purpose (ISSUE-040), and only the admin sees it, with a warning.
   for path in / /js/landing.js /js/rules.js; do
     if [[ "$(http_get "$base$path" "$WORK_DIR/placeholder-check")" == "$HTTP_OK" ]]; then
-      count=$((count + $(grep -cE 'data-placeholder|placeholder: true' "$WORK_DIR/placeholder-check")))
+      count=$((count + $(count_placeholder_marks "$WORK_DIR/placeholder-check" "$([[ "$path" == *.js ]] && echo js || echo html)")))
     fi
   done
   if [[ "$count" -eq 0 ]]; then

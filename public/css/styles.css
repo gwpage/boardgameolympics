@@ -561,7 +561,7 @@ h1[tabindex="-1"]:focus {
 /* === Landing page (ISSUE-010) ===
  *
  * js/landing.js renders it into #app for logged-out visitors: a centred
- * column of logo, name, tagline, date (the most prominent line), location,
+ * column of logo, name, date (the most prominent line), location,
  * description, and the login button with the options it opens.
  */
 
@@ -587,12 +587,6 @@ h1[tabindex="-1"]:focus {
   margin: 0.25rem 0 0;
   font-size: clamp(2rem, 7vw, 3rem);
   line-height: 1.15;
-}
-
-.landing-tagline {
-  margin: 0.5rem 0 0;
-  font-size: 1.25rem;
-  color: var(--text-secondary);
 }
 
 .landing-date {
@@ -1194,8 +1188,23 @@ h1[tabindex="-1"]:focus {
   margin-bottom: 0;
 }
 
+/*
+ * The game list link sits on a line of its own, not inside a sentence, so it
+ * needs the 44px touch target (WCAG 2.5.8 exempts only links in running text).
+ */
+.rules-game-list-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+/* The event rules are a bulleted list: a little air between the longer items. */
+.rules-section li + li {
+  margin-top: 0.5rem;
+}
+
 /* Copy still waiting for CONTENT_CHECKLIST.md (it also reads "[Placeholder: …]"). */
-.rules-section[data-placeholder] p {
+.rules-section[data-placeholder] :is(p, li) {
   color: var(--text-secondary);
   font-style: italic;
 }

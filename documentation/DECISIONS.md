@@ -1380,3 +1380,20 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - To add Facebook later: write the legal pages, set up the Facebook app and switch it to Live, switch the provider on in prod's Supabase, then add `{ id: 'facebook', label: 'Facebook' }` back to `LOGIN_PROVIDERS` and update test_011's provider tests. The messages follow by themselves.
   - Guests who only use Facebook sign in with the magic link instead.
   - `tests/manual/test_011_sign_in.md` row 6 (Facebook) is "n/a" until then.
+
+## [ADR-049] The copy is delivered; the event reminder keeps one marked gap on purpose
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:**
+  - ADR-024 marks undelivered copy so none reaches production by accident. ISSUE-040 collected the Boss's own words for every marked place; Claude proofread them and suggested no copy of its own.
+  - The Boss chose to leave the event reminder's last-minute details unwritten: they change every time, and the Boss writes them in the mail app before sending.
+  - Before this, test_030's URL mode counted every line that mentioned `data-placeholder` or `placeholder: true`, comments and rendering code included, so its warning could never go quiet. Launch row A14 needs it quiet.
+- **Decision:**
+  - Every mark is gone except `EMAIL_TEMPLATES.event_reminder`, which keeps `placeholder: true` and its one "[Placeholder: any last-minute details …]" line. The Emails panel already warns, beside the button and in the confirmation question, while a draft has a mark in it.
+  - `tests/js/test_040_content.js` requires every other entry to be delivered, and the reminder to have exactly that one mark.
+  - test_030 counts only real marks: an element whose tag carries `data-placeholder`, or `placeholder: true` outside a comment. It leaves `admin-emails.js` out, because of the gap above. Its local mode proves both directions.
+  - Also decided by the Boss: no tagline on the landing page (ADR-024 listed one), no code of conduct or FAQ on the Rules page, and Supabase's default wording for the Magic Link and Confirm signup emails. The Rules page gained bulleted lists (`items`) for the event rules.
+- **Consequences:**
+  - Sending the reminder with the gap still in it is possible, but the panel asks first and says why.
+  - The Invite email names the date and the theme, so it needs editing every year (README § Admin: New Year panel).
+  - A new section or entry that isn't written yet can still say `placeholder: true`. test_040 then fails until it's written, which is the point.
