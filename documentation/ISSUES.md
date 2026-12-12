@@ -1929,6 +1929,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [x] Launch checklist: two phases, ISSUE-033 folded in, real-phone rows
 - [x] Phase 1 (Boss): provision prod Supabase (rows A1–A9; done 2026-12-12, prod is `sogtspuqtxhhoqslbcou`)
 - [ ] Phase 1: `wrangler.jsonc`'s two `SUPABASE_URL` lines to prod (Claude, done 2026-12-12, A10a), and the Worker's build variables (Boss, done 2026-12-12, A10b), then the preview checks (A10c) and merging part 2 (A10d)
+  - A10c passed 2026-12-12 on `https://38fe437d-boardgameolympics.gwpage.workers.dev` (commit `01ddeee`). test_030 URL mode passed 23/23, warning only about placeholder copy, and test_033 passed 15/15. Through the preview's `/api` with its `config.js` key, prod has Google on, Facebook off, email on, sign-ups allowed and email confirmation on. `get_public_event_info()` returns no event, so there's no test data. Anon can't read `users` (42501). The first two preview builds failed with "name different projects": the Build → Variables and secrets list still held dev's values until the Boss fixed it.
 - [ ] Phase 1 (Boss): rows A11–A13 on the `workers.dev` address
 - [ ] Phase 2: content done, domain attached, event set (rows A14–A18), then Part B
 - [ ] Update setup docs to match what the dashboards really showed
