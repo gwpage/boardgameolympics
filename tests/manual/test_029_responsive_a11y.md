@@ -17,7 +17,7 @@ Run it on the **dev** project, never prod, after any change to the layout (`styl
 ## Before you start
 
 1. The sign-in setup from [`test_011_sign_in.md`](./test_011_sign_in.md) § Before you start: redirect URLs, `public/config.js` pointing at dev, `python3 -m http.server 8000` from the repo root.
-2. **If you run AdGuard** (or another HTTPS-filtering ad blocker), allow `*.supabase.co` first. It strips the sign-in header, and every signed-in page then says "Can't reach…" (ISSUE-033).
+2. **If you run AdGuard** (or another HTTPS-filtering ad blocker), allow `*.supabase.co` first. It strips the sign-in header from local calls to Supabase, and every signed-in page then says "Something on this device is blocking…" (ISSUE-033).
 3. Chrome, with DevTools open. The device toolbar is the phone-and-tablet icon (⌘⇧M). The theme toggle is the moon or sun in the header.
 4. Have a second browser (or a private window) for the signed-out pages, so the admin can stay signed in.
 

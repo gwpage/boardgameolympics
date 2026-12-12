@@ -42,7 +42,7 @@ Supabase is retiring the legacy JWT-based `anon` and `service_role` keys **by th
    - **Publishable key**: starts with `sb_publishable_`.
 3. Put them where they're needed:
    - **Local development (dev project):** copy `public/config.example.js` to `public/config.js` and fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. See the [developer guide](./README.md#local-development).
-   - **Production:** set the Cloudflare build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Worker, under **Settings → Build → Build variables and secrets** (ISSUE-030, ADR-030).
+   - **Production:** set the Cloudflare build variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Worker, under **Settings → Build → Build variables and secrets** (ISSUE-030, ADR-030). Put the same Project URL in `wrangler.jsonc`'s `vars.SUPABASE_URL` too: it's where the site's API proxy sends requests, and the build stops if the two differ (SETUP_CLOUDFLARE.md Step 4, ADR-026).
 
 The app creates its Supabase client from these values in `public/js/supabase.js`. You don't need to paste any code.
 
@@ -62,8 +62,8 @@ Creating new keys does **not** turn off the old ones. This project never uses th
 
 - **The publishable key is safe to expose.** Row Level Security protects the data, not the key. Requests made with it run as the Postgres role `anon` when nobody is signed in, and as `authenticated` when a user is. The RLS policies are written for those two roles, and the role names haven't changed.
 - **The secret key is never exposed.** It runs as `service_role`, which bypasses RLS completely. Never put it in `public/`, `config.js`, a Cloudflare build variable, a GitHub secret, a chat or a screenshot. Supabase rejects a secret key sent from a browser with HTTP 401, but a leaked key is still dangerous from anywhere else. If it leaks, create a new secret key on the **API Keys** page, then delete the leaked one. Revoking a secret key doesn't sign anybody out.
-- **Send keys in the `apikey` header only.** `Authorization: Bearer …` is reserved for a signed-in user's access token. Supabase rejects a new-style key there as "Invalid JWT". supabase-js does this for you; it matters for hand-written `curl` calls such as the keep-alive ping (ISSUE-031).
-- **JWT signing keys are a separate migration.** Your users' sessions are still signed with the project's legacy JWT secret. Switching to JWT signing keys is a separate migration from the API key change and isn't needed for this guide.
+- **Send keys in the `apikey` header only.** `Authorization: Bearer …` is reserved for a signed-in user's access token. A publishable key sent there isn't refused: Supabase treats the request as signed out (`anon`), so anything that needs a signed-in user fails with `42501` ("permission denied"). supabase-js does this for you; it matters for hand-written `curl` calls such as the keep-alive ping (ISSUE-031).
+- **Which key signs sessions doesn't matter here.** Recently created projects, dev included, sign users' sessions with the newer JWT signing keys (ES256, **Project Settings → JWT Keys**), not the legacy JWT secret. Nothing in the site depends on which one does, so there's nothing to change for this guide. (Corrected 2026-12-07, ISSUE-033: this used to say sessions were still signed with the legacy secret.)
 
 ---
 
@@ -169,9 +169,19 @@ After signing in, Supabase sends the visitor back to the address the site asks f
 - `**` matches anything, including `/public/` and `?invite=…`. A single `*` stops at `/` and `.`, so it isn't enough.
 - Supabase also accepts addresses on the Site URL's own host, but its docs don't promise it, so prod lists its own domain anyway.
 - If the site also answers at `www.boardgameolympics.net`, either redirect `www` to the bare domain (ISSUE-030) or add `https://www.boardgameolympics.net/**`.
-- Supabase's own callback (`https://<project-ref>.supabase.co/auth/v1/callback`) goes in the Google and Facebook consoles, not here.
+- Supabase's own callback (`https://<project-ref>.supabase.co/auth/v1/callback`) goes in the Google and Facebook consoles, not here. It stays the same behind the site's `/api` proxy, because Google sends the browser straight to Supabase (ADR-026).
+- To test sign-in on a Cloudflare preview of a branch, add that preview's address to the project the preview uses: `https://<preview address>/**`. Remove it afterwards.
 
 To check it works: follow the manual sign-in checklist (`tests/manual/test_011_sign_in.md`). The invite token must still be in the address bar after signing in.
+
+### Rate limits
+
+**Authentication → Rate Limits.** Supabase limits sign-ins, sign-in links and session refreshes per IP address, every 5 minutes. On the live site, sign-ins and refreshes go through the site's `/api` proxy, a Cloudflare Worker, and Supabase may see Cloudflare's address for every guest instead of each guest's own (ADR-026). Then all the guests share one allowance. A refresh refused for that reason can sign a guest out.
+
+On **prod**, before launch:
+- Raise **token refreshes** and **sign-ups and sign-ins** to several times the number of guests (for 60 guests, a few hundred every 5 minutes each).
+- Check which address Supabase records: sign in on a preview, then look at **Logs → Auth**. ISSUE-033's manual checklist (`tests/manual/test_033_ad_blocker.md`, row B9) has a box for it. If it's each guest's own, the defaults are fine.
+- The email limit is covered in Configure Email (SMTP), above.
 
 ---
 

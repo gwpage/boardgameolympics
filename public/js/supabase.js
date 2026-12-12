@@ -9,13 +9,29 @@
  *     key, a malformed URL, or a secret key pasted in by mistake throws a
  *     SetupError. app.js shows its problems on the page with renderSetupError(),
  *     so a broken setup is never a blank page.
+ *   - configuredSupabaseUrl() says where the client sends its requests, for
+ *     the "something is blocking" message (app.js) and for showing flags
+ *     (util.js's avatarUrl).
  *   - createCookieStorage() is the storage supabase-js saves the session
  *     through. It uses cookies instead of localStorage (SPEC § Session
  *     Management), split into numbered chunks when the session is too big
  *     for one cookie.
  *
+ * WHERE REQUESTS GO (ISSUE-033, ADR-026)
+ *   config.js's SUPABASE_URL means "where the browser sends Supabase requests":
+ *   - In production it's '/api', the site's own address. A Worker script
+ *     (worker/api-proxy.js) forwards /api/* to the real project, so an ad
+ *     blocker that strips the sign-in token from requests to another site has
+ *     nothing to strip. supabase-js accepts only an absolute http(s) URL, and
+ *     every preview has its own host name, so '/api' is resolved against the
+ *     page's own origin here, at start-up: https://boardgameolympics.net/api.
+ *   - On dev (and locally) it's the project's own https://<ref>.supabase.co.
+ *     `python3 -m http.server` can't run a Worker script.
+ *
  * SESSION COOKIES (ADR-021)
- *   - Name: the supabase-js storage key, `sb-<project-ref>-auth-token`. A
+ *   - Name: the supabase-js storage key, `sb-<first label of the client URL's
+ *     host>-auth-token`: `sb-<project-ref>-auth-token` on dev, and
+ *     `sb-boardgameolympics-auth-token` behind the proxy on the live site. A
  *     session too big for one cookie is stored as `…-auth-token.0`, `.1`, …
  *     instead (a real session is usually 2 or 3 chunks).
  *   - Attributes: Path=/; Max-Age=31536000 (one year); SameSite=Lax; plus
@@ -28,9 +44,10 @@
  *   - JavaScript can read them. HttpOnly cookies need a server to set them,
  *     and this site has none. So this is no more exposed to a cross-site
  *     scripting bug than localStorage would be. Never insert untrusted HTML.
- *   - The browser sends them with every request to this site (Cloudflare's
- *     static files, a few KB each time). Nothing reads them there. They are
- *     never sent to Supabase, which is a different site.
+ *   - The browser sends them with every request to this site, a few KB each
+ *     time: Cloudflare's static files, and in production the /api requests
+ *     too. Nothing reads them there, and the API proxy drops them, so they
+ *     never reach Supabase.
  *   - If cookies are blocked, or the browser drops one, the session is kept
  *     in memory for the rest of the visit and a warning is logged. Signing in
  *     still works, but it ends when the page is closed or reloaded.
@@ -67,6 +84,14 @@ const COOKIE_SAME_SITE = 'Lax';
 
 /** Chunk cookies are named `<key>.0`, `<key>.1`, … */
 const CHUNK_SEPARATOR = '.';
+
+/**
+ * config.js's SUPABASE_URL in production: the site's own address, where the
+ * Worker script (worker/api-proxy.js) forwards to Supabase. scripts/write-config.sh
+ * writes exactly this. The one root-absolute address in site code (ADR-003's
+ * exception, ADR-026): production serves the site at "/".
+ */
+export const SAME_ORIGIN_API_PATH = '/api';
 
 /** The placeholder values in config.example.js. A config still using them was copied but never filled in. */
 const PLACEHOLDER_URL = 'https://your-project.supabase.co';
@@ -310,6 +335,9 @@ function checkUrl(url) {
   if (url.trim() === PLACEHOLDER_URL) {
     return 'SUPABASE_URL is still the placeholder from config.example.js. Replace it with your project URL.';
   }
+  if (url.trim() === SAME_ORIGIN_API_PATH) {
+    return null; // Production: the site's own API proxy (see WHERE REQUESTS GO).
+  }
   let parsed;
   try {
     parsed = new URL(url.trim());
@@ -319,9 +347,48 @@ function checkUrl(url) {
   const isHttps = parsed?.protocol === 'https:';
   const isLocalHttp = parsed?.protocol === 'http:' && LOCAL_HOSTNAMES.has(parsed.hostname);
   if (!isHttps && !isLocalHttp) {
-    return 'SUPABASE_URL must be a web address starting with https://, like https://abcdefghijklmnop.supabase.co.';
+    return (
+      'SUPABASE_URL must be a web address starting with https://, like https://abcdefghijklmnop.supabase.co, ' +
+      `or exactly ${SAME_ORIGIN_API_PATH} on a site with the API proxy (scripts/write-config.sh writes that).`
+    );
   }
   return null;
+}
+
+/**
+ * The absolute URL the client sends requests to: config.js's '/api' resolved
+ * against the page's origin, or a Project URL as it is.
+ *
+ * @param {string} configUrl  CONFIG.SUPABASE_URL, already checked by validateConfig().
+ * @param {string|undefined} origin  The page's origin, e.g. https://boardgameolympics.net.
+ * @returns {string}  No trailing slash.
+ * @throws {TypeError} If '/api' can't be resolved: a page with no origin, such as one opened from file://.
+ */
+export function resolveSupabaseUrl(configUrl, origin) {
+  const url = configUrl.trim();
+  const absolute = url === SAME_ORIGIN_API_PATH ? new URL(url, origin).href : url;
+  return absolute.replace(/\/+$/, '');
+}
+
+/**
+ * Where the app's client sends its requests, worked out from config.js the
+ * same way createSupabaseClient() does. null when there's no usable config
+ * (it's missing or wrong, which the setup error explains), or on the test page.
+ *
+ * @param {object} [options]
+ * @param {*} [options.config]  Settings (default: the CONFIG global from config.js).
+ * @param {string} [options.origin]  The page's origin (default: location.origin).
+ * @returns {string|null}  e.g. 'https://boardgameolympics.net/api' or 'https://<ref>.supabase.co'.
+ */
+export function configuredSupabaseUrl({ config = globalConfig(), origin = globalThis.location?.origin } = {}) {
+  if (config === null || typeof config !== 'object' || checkUrl(config.SUPABASE_URL) !== null) {
+    return null;
+  }
+  try {
+    return resolveSupabaseUrl(config.SUPABASE_URL, origin);
+  } catch {
+    return null; // '/api' on a page with no origin.
+  }
 }
 
 /** A problem with SUPABASE_PUBLISHABLE_KEY, or null if it's fine. Secret keys are caught before this. */
@@ -377,6 +444,7 @@ export class SetupError extends Error {
  * @param {*} [options.config]           Settings (default: the CONFIG global from config.js).
  * @param {*} [options.supabaseLibrary]  supabase-js (default: the `supabase` global from the CDN bundle).
  * @param {object} [options.storage]     Where the session is saved (default: cookies).
+ * @param {string} [options.origin]      The page's origin, which '/api' is resolved against (default: location.origin).
  * @returns {object} The client.
  * @throws {SetupError} If the config is invalid, the library didn't load, or supabase-js refuses the settings.
  */
@@ -384,6 +452,7 @@ export function createSupabaseClient({
   config = globalConfig(),
   supabaseLibrary = globalSupabaseLibrary(),
   storage = createCookieStorage(),
+  origin = globalThis.location?.origin,
 } = {}) {
   const problems = validateConfig(config);
   if (typeof supabaseLibrary?.createClient !== 'function') {
@@ -397,7 +466,8 @@ export function createSupabaseClient({
   }
 
   try {
-    return supabaseLibrary.createClient(config.SUPABASE_URL.trim(), config.SUPABASE_PUBLISHABLE_KEY.trim(), {
+    // Inside the try: resolving '/api' throws on a page with no origin, which is a setup problem too.
+    return supabaseLibrary.createClient(resolveSupabaseUrl(config.SUPABASE_URL, origin), config.SUPABASE_PUBLISHABLE_KEY.trim(), {
       auth: {
         persistSession: true, // Save the session (through `storage`) so it outlives the page.
         autoRefreshToken: true, // Renew the hour-long access token before it expires; each renewal rewrites the cookies.

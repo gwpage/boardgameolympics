@@ -1937,7 +1937,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
   - `tests/deploy/test_030_deploy.sh` local mode (123 checks, needs macOS and Chrome): write-config under dash, sh and `bash --posix`; the generated CSP against `index.html`'s hash and CDN URL; a grep of `public/` for anything the CSP would block; the landing page in headless Chrome under the CSP (via `tests/deploy/headers_server.py`, with 0 violations); and a secret scan of the working tree and all git history. URL mode (`test_030_deploy.sh https://…`) runs test_034, then checks `/config.js`, the headers and that `/_headers` is a 404. Leftover placeholder copy only warns.
   - Not yet checked: URL mode against real Cloudflare, and signed-in pages under the CSP. For the smoke checklist: keep DevTools' console open on every signed-in page (dashboard, profile with a flag upload and replace, rules, each admin panel) and look for "Content Security Policy" errors.
   - Decisions to confirm at launch: HSTS (none yet; suggested `max-age=31536000` once HTTPS on the domain is stable), and whether previews use dev's build variables (recommended, so a preview never writes to the production database).
-  - For ISSUE-033: with the `/api` proxy, `connect-src` and `img-src` become `'self'`. Remove `__SUPABASE_ORIGIN__` from the template, `write-config.sh`'s check that it's there, and test_030's expectation of the origin in both directives. Cloudflare doesn't apply `_headers` to responses the Worker script makes.
+  - For ISSUE-033: with the `/api` proxy, `connect-src` and `img-src` become `'self'`. Remove `__SUPABASE_ORIGIN__` from the template, `write-config.sh`'s check that it's there, and test_030's expectation of the origin in both directives. Cloudflare doesn't apply `_headers` to responses the Worker script makes. (Done in ISSUE-033's PR. It also makes previews use the project in `wrangler.jsonc`'s `vars.SUPABASE_URL`, the same as production, which settles the previews question below. The Boss accepted previews on prod for now, 2026-12-07; a Wrangler environment for previews can come later.)
 - From ISSUE-006 (ADR-020): the CSP must allow the inline theme script in `index.html` by its `sha256-…` hash, not `'unsafe-inline'`. Hash the exact text between `<script>` and `</script>`, whitespace included. Consider a test that recomputes the hash and checks `_headers` contains it, so an edit to the script can't silently break the theme on prod.
 - From ISSUE-007 (ADR-021): the CSP's `connect-src` must allow the Supabase project origin (`https://<ref>.supabase.co`). A bad `config.js` on prod shows "Board Game Olympics can't start", not a blank page. The deploy test that fetches `/config.js` could also check it contains `sb_publishable_` and no `sb_secret_`.
 
@@ -2043,7 +2043,7 @@ Supabase is deprecating the legacy JWT-based `anon` and `service_role` API keys 
 ## [ISSUE-033] Same-origin Supabase proxy & ad-blocker message
 
 - **Type:** Enhancement
-- **Status:** In Progress — PR pending. The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. Everything but the Boss's preview checks is built, and the local suites pass. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
+- **Status:** Complete (dev acceptance passed 2026-12-12: both deploy tests passed against the branch's preview, and the Boss ran `tests/manual/test_033_ad_blocker.md` with AdGuard's option on, Part A on dev and Part B on the preview; all passed. No migration. PR #42.) The Boss approved the SPEC § Design Principles amendment and ADR-026 as written on 2026-12-07. (It was Blocked on ISSUE-012's PR, because both change how `app.js` loads the membership.)
 - **Branch:** `issue/033-same-origin-api-proxy`
 - **Spec Reference:** SPEC.md § Design Principles ("No custom backend", amended by this issue), § Configuration, § Project Structure; DECISIONS.md ADR-003, ADR-021
 - **PR:** #42
@@ -2056,14 +2056,14 @@ Two parts:
 2. **Message.** If a signed-in visitor's request still comes back as signed out, the site says that something on their device, probably an ad blocker, is the likely cause, and how to fix it. Today it just says "Can't reach…".
 
 ### Acceptance Criteria
-- [ ] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations. (Built: `config.js` gets `'/api'`, and the CSP's `connect-src` is `'self'`. Checked on a preview by the Boss: manual checklist row B3.)
+- [x] On the deployed site, the page sends every Supabase request (auth, database, storage, Edge Functions) to its own origin under `/api/`. The only trips to `*.supabase.co` are OAuth's redirects, which are page navigations. (Built: `config.js` gets `'/api'`, and the CSP's `connect-src` is `'self'`. Checked on a preview by the Boss: manual checklist row B3.)
 - [x] The proxy:
   - forwards only Supabase's API paths (`auth/v1`, `rest/v1`, `storage/v1`, `functions/v1`), to the project named in the Worker's runtime variable `SUPABASE_URL`. Anything else gets a 404 without Supabase being contacted, so it is not an open proxy;
   - keeps the method, path, query string, body and request headers. The exceptions are `Cookie`, because the site's own session cookies must never leave it, and hop-by-hop headers;
   - returns Supabase's status, headers and body unchanged, including redirects (OAuth's 302 to Google), and caches nothing;
   - never logs request headers or bodies;
   - has no dependencies and no build step of ours.
-- [ ] With AdGuard's **Block third-party Authorization header** on, Google and magic-link sign-ins on the deployed site end on the right view: "not on the guest list", or the dashboard for a linked profile.
+- [x] With AdGuard's **Block third-party Authorization header** on, Google and magic-link sign-ins on the deployed site end on the right view: "not on the guest list", or the dashboard for a linked profile.
 - [x] A signed-in visitor whose membership check is answered with HTTP 401 and code `42501` sees a dedicated message. It says something on this device, probably an ad blocker, is stopping the site from working, says what to allow, and offers Try again. A 403, a network failure or any other error still shows "Can't reach…".
 - [x] Docs:
   - SPEC: § Design Principles, § Configuration, and § Project Structure, which gains the Worker script;
@@ -2080,13 +2080,14 @@ Two parts:
   - an upstream network failure gives 502.
 - [x] Config: in production mode the client's URL resolves to the site's own `/api`. `validateConfig` accepts both that and a direct `https://<ref>.supabase.co`.
 - [x] Blocked token: `loadAccount` with a session and a membership check answered 401 + 42501 returns the new state, and its view shows the message. A 403 + 42501, a network error and a signed-out visitor don't.
-- [ ] Deploy (`bash` and `curl` against a deployed URL):
+- [x] The message passes ISSUE-029's checks (`tests/js/test_029_a11y.js`, added 2026-12-12 after PR #44 merged): no sideways scroll from 320 to 1280 px with dev's long `<ref>.supabase.co` address, a 44 px Try again button, the focus ring, and names and labels.
+- [x] Deploy (`bash` and `curl` against a deployed URL):
   - `POST /api/rest/v1/rpc/get_public_event_info` returns 200;
   - `/api/elsewhere` returns 404;
   - no response carries `Set-Cookie`.
 
-  (Written, and its `--self-test` passes offline. The Boss runs it against the preview.)
-- [ ] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears. (Written; the Boss runs it.)
+  (Written, and its `--self-test` passes offline. 2026-12-12, against the preview `https://issue-033-same-origin-api-proxy-boardgameolympics.gwpage.workers.dev`: `test_033_api_proxy.sh` PASS 15/15, and `test_030_deploy.sh` PASS 23/23, warning only about the placeholder copy still deployed.)
+- [x] Manual, with AdGuard's option on: signing in on the deployed site reaches the right view, and on dev (direct to Supabase) the new message appears. (The Boss ran it 2026-12-12: all passed.)
 
 ### Tasks
 - [x] Amend SPEC § Design Principles and write ADR-026, for the Boss to approve before any code (approved as written, 2026-12-07)
@@ -2095,16 +2096,18 @@ Two parts:
 - [x] Worker script for `/api/*`: `main` in `wrangler.jsonc`, with `assets.run_worker_first` covering `/api/*`
 - [x] Client URL and config (`supabase.js`, `config.example.js`, and `scripts/write-config.sh` if ISSUE-030 hasn't written it yet)
 - [x] Docs: SPEC, ADR-021, README, SETUP_CLOUDFLARE.md, and the SETUP_SUPABASE.md Step 3 fixes in the Notes
-- [ ] Deploy to a preview URL and run the deploy and manual tests (Boss). First set `vars.SUPABASE_URL` in `wrangler.jsonc` on this branch to dev's Project URL: the build stops while it's the placeholder.
+- [x] Deploy to a preview URL and run the deploy and manual tests (Boss). First set `vars.SUPABASE_URL` in `wrangler.jsonc` on this branch to dev's Project URL: the build stops while it's the placeholder. (Set to dev, with its `previews.vars` copy, 2026-12-12.)
 
 ### Notes
 - **As built (2026-12-07):**
   - **The script:** `worker/api-proxy.js`, outside `public/`, exporting only its default handler. It forwards `/api/{auth,rest,storage,functions}/v1/…` to `vars.SUPABASE_URL` and answers anything else with its own 404, JSON saying "API proxy". It drops `Cookie`, `Host` and hop-by-hop headers, and `Set-Cookie` on the way back. It refuses encoded slashes (`%2F`, `%5C`) as well as dot segments, fetches with `redirect: 'manual'`, streams bodies, and answers 500 without a usable `SUPABASE_URL` and 502 when Supabase can't be reached. It logs only "couldn't reach Supabase" and the error's name.
   - **`wrangler.jsonc`:** `main`, `assets.run_worker_first: ["/api/*"]`, `vars.SUPABASE_URL` (committed as the placeholder) and `observability.enabled: false`. No `keep_vars`.
+  - **Previews (2026-12-12):** the first preview build failed at Wrangler's deploy step with "Your Wrangler configuration is missing a `previews` block". Cloudflare's Worker Previews (Wrangler 4.135 or later) don't inherit `vars`. `wrangler.jsonc` now has `previews.vars.SUPABASE_URL`, a copy with the same value, and `previews.observability.enabled: false`. `write-config.sh` requires exactly two `SUPABASE_URL` lines and checks each against the build variable. test_034 checks that `previews.vars` equals `vars`, and test_030 covers a preview line naming another project, the placeholder, or missing. ADR-026 has the note.
+  - **Preview setup notes (2026-12-12):** Cloudflare's dashboard keeps a preview's build command and build variables under **Previews Base**, apart from production's. Until the Boss set them there, a preview build deployed without running `write-config.sh` (no `config.js`, no security headers). After that, a new push rebuilt it correctly. A preview's address is `<branch, with / as ->-boardgameolympics.gwpage.workers.dev`, and Cloudflare's comment on the PR lists each build's own address too. Production's build settings are separate, so the live site needs the same command and variables there too, with prod's values at launch (ISSUE-030).
   - **The build:** `config.js` always gets `SUPABASE_URL: '/api'`. `write-config.sh` keeps the `SUPABASE_URL` build variable, and stops the build unless it names the same project as `wrangler.jsonc`, or while `wrangler.jsonc` holds the placeholder. `_headers` is a plain copy of the template, whose CSP is `'self'` for `connect-src` and `img-src`.
   - **The client:** `supabase.js` resolves `'/api'` against the page's origin, `validateConfig` accepts exactly `/api` or an absolute URL, and `configuredSupabaseUrl()` says where requests go. `util.js`'s `avatarUrl` shows every stored public flag through that address, whatever host it was saved on. `flagPathFromUrl(flagUrl, memberId)` is unchanged and reads both forms.
   - **The message:** `ACCOUNT.TOKEN_BLOCKED`, set by `loadMembership` on 401 + `42501`. "Something on this device is blocking Board Game Olympics" names the address to allow (`apiHost`, from `config.js`) and AdGuard's option, and offers Try again. It reuses `.app-message`.
-  - **Tests:** test_033's two JS files (the script runs against a fake `fetch()` and `Response`, because a browser drops `Cookie`, `Host` and `Set-Cookie` from real ones), test_034's proxy settings, test_030's `/api` config, `'self'` CSP and `wrangler.jsonc` cross-check, `tests/deploy/test_033_api_proxy.sh` with an offline `--self-test`, and `tests/manual/test_033_ad_blocker.md`.
+  - **Tests:** test_033's two JS files (the script runs against a fake `fetch()` and `Response`, because a browser drops `Cookie`, `Host` and `Set-Cookie` from real ones), test_034's proxy settings, test_030's `/api` config, `'self'` CSP and `wrangler.jsonc` cross-check, `tests/deploy/test_033_api_proxy.sh` with an offline `--self-test`, and `tests/manual/test_033_ad_blocker.md`. Since 2026-12-12 test_029 also renders the message as one of its views.
   - **ADR-026** marks each change made while building it "(Code phase, 2026-12-07: …)". ADR-021, ADR-014 and ADR-044 are amended to match.
   - **Also changed:** `tests/manual/test_011_sign_in.md` (allowlist `*.supabase.co` on dev) and `tests/manual/test_030_launch.md` row A10 (set `wrangler.jsonc`'s URL at launch).
 - **The Boss's answers (2026-12-07):**

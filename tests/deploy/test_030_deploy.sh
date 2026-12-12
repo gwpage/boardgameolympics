@@ -1,29 +1,41 @@
 #!/usr/bin/env bash
 #
 # tests/deploy/test_030_deploy.sh: the production deploy (ISSUE-030, ADR-003,
-# ADR-030, ADR-044).
+# ADR-030, ADR-044, ADR-026).
 #
 # On every push, Cloudflare runs `sh scripts/write-config.sh` as the Worker's
-# build command. It writes two files into public/ from the build variables
-# SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY:
-#   - config.js, the Supabase settings the browser loads;
+# build command. From the build variables SUPABASE_URL and
+# SUPABASE_PUBLISHABLE_KEY it writes two files into public/:
+#   - config.js, the Supabase settings the browser loads. Its SUPABASE_URL is
+#     '/api', the site's own address: the Worker script forwards /api/* to the
+#     project named in wrangler.jsonc's vars.SUPABASE_URL (ISSUE-033), and
+#     previews to its copy in previews.vars. The build variable must name the
+#     same project as both, or the build stops;
 #   - _headers, the security headers (Content-Security-Policy and friends),
-#     made from scripts/_headers.template with the project's origin filled in.
+#     copied from scripts/_headers.template. Every Supabase request goes to
+#     the site's own address, so the CSP names no Supabase origin.
 # Then Wrangler uploads public/. This script checks all of that, in two modes.
 #
 # LOCAL MODE (no arguments): everything that can be checked before a deploy.
 #   1. write-config.sh under every POSIX shell here (dash, sh, bash --posix),
-#      because Cloudflare's build image runs `sh`, which is dash on Ubuntu:
-#      - it writes config.js in config.example.js's exact shape, and the file
-#        runs as JavaScript (macOS's own engine, through osascript) with the
-#        same values, even when they hold quotes and backslashes;
+#      because Cloudflare's build image runs `sh`, which is dash on Ubuntu.
+#      It runs from a copy of scripts/ beside a copy of wrangler.jsonc whose
+#      vars.SUPABASE_URL and previews.vars.SUPABASE_URL are the test project,
+#      the way Cloudflare's checkout has them:
+#      - it writes config.js in config.example.js's exact shape, with '/api'
+#        as the URL, and the file runs as JavaScript (macOS's own engine,
+#        through osascript) with the same values, even when the key holds
+#        quotes and backslashes;
 #      - it refuses, writing nothing, when a variable is missing or empty, the
-#        key is a secret or legacy key, or a value could break the files;
+#        key is a secret or legacy key, a value could break the files, or
+#        wrangler.jsonc names another project, the placeholder, or none, in
+#        either of its two SUPABASE_URL lines;
 #      - with no argument it writes into public/ beside scripts/, as on
 #        Cloudflare.
 #   2. The _headers it writes: the CSP allows the inline theme script by its
-#      current hash, the pinned CDN script by its exact URL, and the Supabase
-#      origin; nothing unsafe; Cloudflare's line and rule limits.
+#      current hash and the pinned CDN script by its exact URL, and sends
+#      requests and loads pictures from the site itself only; nothing unsafe;
+#      Cloudflare's line and rule limits.
 #   3. public/ has no inline style attributes or event handlers, which the CSP
 #      would block.
 #   4. The CSP in a real browser: headless Chrome loads index.html from a local
@@ -42,10 +54,10 @@
 #   - tests/deploy/test_034_workers_site.sh: / is the site, and wrangler.jsonc,
 #     documentation/, db/, tests/ and scripts/ are not served;
 #   - /config.js returns 200 with a publishable key, no secret or legacy key,
-#     and not the placeholders;
+#     not the placeholders, and '/api' as the URL;
 #   - / carries the security headers, and its CSP fits the deployed page: the
-#     hash of the deployed inline script, and the Supabase origin from the
-#     deployed config.js;
+#     hash of the deployed inline script, and 'self' only for requests and
+#     pictures. tests/deploy/test_033_api_proxy.sh checks /api itself;
 #   - /_headers is not served;
 #   - a warning, not a failure, if placeholder copy is still deployed.
 #
@@ -66,6 +78,7 @@ readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly THIS_SCRIPT="$REPO_ROOT/tests/deploy/test_030_deploy.sh"
 readonly WRITE_CONFIG="$REPO_ROOT/scripts/write-config.sh"
 readonly HEADERS_TEMPLATE="$REPO_ROOT/scripts/_headers.template"
+readonly WRANGLER_CONFIG="$REPO_ROOT/wrangler.jsonc"
 readonly PUBLIC_DIR="$REPO_ROOT/public"
 readonly INDEX_HTML="$PUBLIC_DIR/index.html"
 readonly CONFIG_EXAMPLE="$PUBLIC_DIR/config.example.js"
@@ -81,9 +94,11 @@ readonly TEST_KEY="sb_publishable_test_030_key"
 # A quote, a double quote and backslashes, one at the very end, where a
 # missed escape would swallow the closing quote.
 readonly TRICKY_KEY="sb_publishable_it's\"a\\b\\"
-# The browser check's project. .invalid never resolves (RFC 2606), so the
-# page's calls to it fail on this machine without reaching anyone.
-readonly BROWSER_CHECK_ORIGIN="https://csp-check.invalid"
+# Another made-up project, for wrangler.jsonc naming a different one.
+readonly OTHER_ORIGIN="https://zyxwvutsrqponmlkjihg.supabase.co"
+# What config.js's SUPABASE_URL is in production: the site's own address,
+# where the Worker script forwards to Supabase (ISSUE-033, ADR-026).
+readonly SAME_ORIGIN_API_PATH="/api"
 # Deliberately too short to look like real keys, so the secret scan in
 # section 5 doesn't flag this file. The script refuses them on their prefixes.
 readonly FAKE_SECRET_KEY="sb_secret_fake"
@@ -91,8 +106,11 @@ readonly FAKE_LEGACY_KEY="eyJhbGciOiJIUzI1NiJ9.e30.fake"
 # config.example.js's placeholders.
 readonly PLACEHOLDER_URL="https://your-project.supabase.co"
 readonly PLACEHOLDER_KEY="your-publishable-key-here"
-# The token scripts/_headers.template has where the origin goes.
+# The token scripts/_headers.template had for the origin, before ISSUE-033.
 readonly ORIGIN_PLACEHOLDER="__SUPABASE_ORIGIN__"
+# The lines in wrangler.jsonc that write-config.sh reads vars.SUPABASE_URL and
+# previews.vars.SUPABASE_URL from: the first is vars, the second previews.vars.
+readonly WRANGLER_URL_LINE='^[[:space:]]*"SUPABASE_URL"[[:space:]]*:[[:space:]]*"'
 # Requested once the app has drawn the landing page (LANDING_LOGO_PATH in
 # public/js/landing.js), which means every script ran under the CSP.
 readonly LANDING_LOGO_REQUEST="/assets/images/logo-landing.png"
@@ -207,13 +225,12 @@ http_get() {
 # Checks security headers against the page they protect. Prints one line per
 # check: PASS or FAIL, a tab, the check's name, a tab, the detail.
 # Arguments: file|response, the _headers file or a curl header dump, the page's
-# HTML, the Supabase origin the CSP must allow, and tests/deploy (for
-# headers_server.py's parser, so this reads _headers exactly as the local
-# server does).
+# HTML, and tests/deploy (for headers_server.py's parser, so this reads
+# _headers exactly as the local server does).
 read -r -d '' CHECK_HEADERS_PY <<'PY' || true
 import base64, hashlib, re, sys
 
-mode, source, index_path, origin, tests_dir = sys.argv[1:6]
+mode, source, index_path, tests_dir = sys.argv[1:5]
 # Cloudflare skips a longer _headers line, without failing the build.
 MAX_LINE_LENGTH = 2000
 MAX_RULES = 100
@@ -306,13 +323,13 @@ report("'self'" in script and not extra,
 style = sources("style-src")
 report("'self'" in style and "'unsafe-inline'" not in style,
        "style-src allows the stylesheet ('self') and no 'unsafe-inline'", f"style-src: {' '.join(style)}")
-for directive, why in (("connect-src", "the database, sign-in, Storage and Edge Functions"),
-                       ("img-src", "flag pictures in Supabase Storage (ADR-035)")):
+# Every Supabase request, and every flag picture, goes through the site's own
+# /api (ISSUE-033, ADR-026), so no other site is needed for either.
+for directive, why in (("connect-src", "the database, sign-in, Storage and Edge Functions, all through /api"),
+                       ("img-src", "flag pictures, shown through /api (ADR-026)")):
     allowed_here = sources(directive)
-    extra = [s for s in allowed_here if s not in ("'self'", origin)]
-    report(bool(origin) and origin in allowed_here and not extra,
-           f"{directive} allows the Supabase origin, for {why}, and no other site",
-           f"expected 'self' and {origin or '(no origin found)'}; got: {' '.join(allowed_here)}")
+    report(allowed_here == ["'self'"], f"{directive} is 'self' only: {why}, and no other site",
+           f"got: {' '.join(allowed_here)}")
 report(directives.get("default-src") == ["'self'"], "default-src is 'self'", f"got {directives.get('default-src')}")
 report(directives.get("object-src") == ["'none'"], "object-src is 'none' (no plugins)", f"got {directives.get('object-src')}")
 report(directives.get("base-uri") in (["'none'"], ["'self'"]), "base-uri is 'none' or 'self'", f"got {directives.get('base-uri')}")
@@ -393,6 +410,46 @@ if command -v dash >/dev/null; then
 fi
 SHELLS+=("sh" "bash --posix")
 
+# Builds a copy of the repo's layout in a folder: scripts/write-config.sh and
+# scripts/_headers.template, and wrangler.jsonc with both SUPABASE_URLs (vars
+# and previews.vars) set to the given URL ("none" leaves wrangler.jsonc out). write-config.sh reads
+# wrangler.jsonc beside its own folder, so the real one, which may still hold
+# the placeholder, never decides a test.
+# Usage: make_fake_repo <folder> <URL for wrangler.jsonc | none>
+make_fake_repo() {
+  local repo="$1" url="$2"
+  mkdir -p "$repo/scripts" "$repo/public"
+  cp "$WRITE_CONFIG" "$HEADERS_TEMPLATE" "$repo/scripts/" || setup_problem "can't copy scripts/ into $repo"
+  if [[ "$url" == "none" ]]; then
+    return
+  fi
+  sed "s|^\([[:space:]]*\"SUPABASE_URL\"[[:space:]]*:[[:space:]]*\"\)[^\"]*\"|\1$url\"|" "$WRANGLER_CONFIG" >"$repo/wrangler.jsonc"
+  grep -qE "$WRANGLER_URL_LINE${url//./\\.}\"" "$repo/wrangler.jsonc" ||
+    setup_problem "couldn't set vars.SUPABASE_URL in a copy of wrangler.jsonc. Is its \"SUPABASE_URL\": \"…\" line still on one line?"
+}
+
+# In a copy of wrangler.jsonc, sets the nth "SUPABASE_URL": "…" line to the
+# given URL, or deletes it if the URL is "delete". 1 is vars, 2 previews.vars.
+# Usage: edit_url_line <wrangler.jsonc> <n> <URL | delete>
+edit_url_line() {
+  local file="$1" n="$2" url="$3"
+  awk -v n="$n" -v url="$url" -v pattern="$WRANGLER_URL_LINE" '
+    $0 ~ pattern && ++seen == n {
+      if (url == "delete") next
+      comma = ($0 ~ /,[[:space:]]*$/) ? "," : ""
+      sub(/"[^"]*"[[:space:]]*,?[[:space:]]*$/, "\"" url "\"" comma)
+    }
+    { print }
+  ' "$file" >"$file.edited" && mv "$file.edited" "$file" || setup_problem "couldn't edit line $n of $file"
+}
+
+# The copy of the repo most runs use: wrangler.jsonc names TEST_ORIGIN.
+# local_mode() builds it.
+readonly FAKE_REPO="$WORK_DIR/repo"
+# Which copy of write-config.sh run_write_config runs. Tests about
+# wrangler.jsonc point it at another copy, then back.
+WRITE_CONFIG_IN_USE="$FAKE_REPO/scripts/write-config.sh"
+
 # Runs write-config.sh in an empty environment (env -i), so a developer's own
 # SUPABASE_* variables can't leak in.
 # Usage: run_write_config <shell> [NAME=value ...] -- [script arguments ...]
@@ -415,7 +472,7 @@ run_write_config() {
     *) setup_problem "unknown shell: $shell" ;;
   esac
   WC_OUTPUT="$(env -i PATH="$PATH" "${assignments[@]+"${assignments[@]}"}" \
-    "${shell_command[@]}" "$WRITE_CONFIG" "$@" 2>&1)"
+    "${shell_command[@]}" "$WRITE_CONFIG_IN_USE" "$@" 2>&1)"
   WC_STATUS=$?
 }
 
@@ -442,11 +499,12 @@ eval_config_js() {
 [Object.keys(CONFIG).join(','), CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY].join('\n')" 2>&1
 }
 
-# Checks a run that should have succeeded: the files, config.js as JavaScript,
-# its shape, and the origin in _headers.
-# Usage: check_written <label> <out dir> <expected URL> <expected key>
+# Checks a run that should have succeeded: the files, config.js as JavaScript
+# (its URL is always '/api'), its shape, and that _headers names no Supabase
+# origin.
+# Usage: check_written <label> <out dir> <the build's SUPABASE_URL> <expected key>
 check_written() {
-  local label="$1" out="$2" url="$3" key="$4" result expected
+  local label="$1" out="$2" origin="${3%/}" key="$4" url="$SAME_ORIGIN_API_PATH" result expected
 
   if [[ "$WC_STATUS" -eq 0 && -f "$out/config.js" && -f "$out/_headers" ]] && printed_only_its_message "wrote "; then
     pass "$label: writes config.js and _headers, and prints only its one-line summary"
@@ -458,9 +516,9 @@ check_written() {
   result="$(eval_config_js "$out/config.js")"
   expected="SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY"$'\n'"$url"$'\n'"$key"
   if [[ "$result" == "$expected" ]]; then
-    pass "$label: config.js runs as JavaScript and CONFIG holds exactly those two values"
+    pass "$label: config.js runs as JavaScript, and CONFIG holds '$url' (the site's own proxy) and the key"
   else
-    fail "$label: config.js runs as JavaScript and CONFIG holds exactly those two values" "got: $(one_line "$result")"
+    fail "$label: config.js runs as JavaScript, and CONFIG holds '$url' (the site's own proxy) and the key" "got: $(one_line "$result")"
   fi
 
   if result="$(python3 -I -c "$SAME_SHAPE_PY" "$CONFIG_EXAMPLE" "$out/config.js" "$url" "$key" 2>&1)"; then
@@ -469,15 +527,14 @@ check_written() {
     fail "$label: config.js has config.example.js's exact CONFIG shape" "$result"
   fi
 
-  # Section 2 checks the CSP's directives one by one. Here: the origin went in
-  # exactly as config.js has it (no trailing slash), and no placeholder is left
-  # on a line Cloudflare reads.
+  # Section 2 checks the CSP's directives one by one. Here: neither the
+  # project's origin nor the old placeholder for it is on a line Cloudflare reads.
   local settings
   settings="$(grep -v '^[[:space:]]*#' "$out/_headers")"
-  if [[ "$settings" == *" $url;"* && "$settings" != *"$url/"* && "$settings" != *"$ORIGIN_PLACEHOLDER"* ]]; then
-    pass "$label: _headers has the Supabase origin in place of $ORIGIN_PLACEHOLDER"
+  if [[ "$settings" != *"$origin"* && "$settings" != *"supabase.co"* && "$settings" != *"$ORIGIN_PLACEHOLDER"* ]]; then
+    pass "$label: _headers names no Supabase origin: every request goes through /api"
   else
-    fail "$label: _headers has the Supabase origin in place of $ORIGIN_PLACEHOLDER" \
+    fail "$label: _headers names no Supabase origin: every request goes through /api" \
       "$(grep -i 'content-security-policy' "$out/_headers" 2>/dev/null)"
   fi
 }
@@ -559,6 +616,8 @@ test_write_config_in() {
   expect_refusal "$shell" "SUPABASE_URL is config.example.js's placeholder" "placeholder" \
     SUPABASE_URL="$PLACEHOLDER_URL" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY"
 
+  test_wrangler_cross_check_in "$shell"
+
   local missing_dir="$WORK_DIR/does-not-exist-$RANDOM"
   run_write_config "$shell" SUPABASE_URL="$TEST_ORIGIN" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY" -- "$missing_dir"
   if [[ "$WC_STATUS" -ne 0 && ! -e "$missing_dir" && "$WC_OUTPUT" == *"doesn't exist"* ]] && printed_only_its_message ""; then
@@ -579,12 +638,76 @@ test_write_config_in() {
   fi
 }
 
+# The build variable SUPABASE_URL and wrangler.jsonc's vars.SUPABASE_URL (where
+# the Worker script forwards, ISSUE-033) must name the same project. Each case
+# runs a copy of write-config.sh beside its own copy of wrangler.jsonc.
+test_wrangler_cross_check_in() {
+  local shell="$1" repo out
+  local -a settings=(SUPABASE_URL="$TEST_ORIGIN" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY")
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$OTHER_ORIGIN"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc's vars.SUPABASE_URL names another project" "wrangler.jsonc" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$PLACEHOLDER_URL"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc's vars.SUPABASE_URL is still the placeholder" "placeholder" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "none"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "there's no wrangler.jsonc beside scripts/" "wrangler.jsonc" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  grep -vE "$WRANGLER_URL_LINE" "$repo/wrangler.jsonc" >"$repo/wrangler.edited" && mv "$repo/wrangler.edited" "$repo/wrangler.jsonc"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc has no \"SUPABASE_URL\" line" "SUPABASE_URL" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  printf '%s\n' "  \"SUPABASE_URL\": \"$TEST_ORIGIN\"" >>"$repo/wrangler.jsonc"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc has a third \"SUPABASE_URL\" line, even one naming the same project" "SUPABASE_URL" "${settings[@]}"
+
+  # Worker Previews (branches other than master) read previews.vars, the second line.
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  edit_url_line "$repo/wrangler.jsonc" 2 "$OTHER_ORIGIN"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc's previews.vars.SUPABASE_URL names another project" "wrangler.jsonc" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  edit_url_line "$repo/wrangler.jsonc" 2 "$PLACEHOLDER_URL"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc's previews.vars.SUPABASE_URL is still the placeholder" "placeholder" "${settings[@]}"
+
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  edit_url_line "$repo/wrangler.jsonc" 2 delete
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  expect_refusal "$shell" "wrangler.jsonc has only one \"SUPABASE_URL\" line, with no copy in previews.vars" "previews" "${settings[@]}"
+
+  # A commented-out line is not a setting.
+  repo="$(new_dir)"
+  make_fake_repo "$repo" "$TEST_ORIGIN"
+  printf '%s\n' "  // \"SUPABASE_URL\": \"$OTHER_ORIGIN\"," >>"$repo/wrangler.jsonc"
+  WRITE_CONFIG_IN_USE="$repo/scripts/write-config.sh"
+  out="$(new_dir)"
+  run_write_config "$shell" "${settings[@]}" -- "$out"
+  check_written "[$shell] with a commented-out \"SUPABASE_URL\" line in wrangler.jsonc, which is ignored" "$out" "$TEST_ORIGIN" "$TEST_KEY"
+
+  WRITE_CONFIG_IN_USE="$FAKE_REPO/scripts/write-config.sh"
+}
+
 test_default_output_dir() {
   section "1. write-config.sh with no argument, as Cloudflare runs it"
   # A copy of the repo's layout, so the real public/ is never written to.
   local fake_repo="$WORK_DIR/fake-repo" output status
-  mkdir -p "$fake_repo/scripts" "$fake_repo/public"
-  cp "$WRITE_CONFIG" "$HEADERS_TEMPLATE" "$fake_repo/scripts/" 2>/dev/null
+  make_fake_repo "$fake_repo" "$TEST_ORIGIN"
 
   output="$(cd "$fake_repo" && env -i PATH="$PATH" SUPABASE_URL="$TEST_ORIGIN" SUPABASE_PUBLISHABLE_KEY="$TEST_KEY" \
     sh scripts/write-config.sh 2>&1)"
@@ -624,7 +747,7 @@ test_headers_file() {
     fail "write-config.sh writes _headers to check" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
     return
   fi
-  if ! output="$(python3 -I -c "$CHECK_HEADERS_PY" file "$out/_headers" "$INDEX_HTML" "$TEST_ORIGIN" "$DEPLOY_TESTS_DIR" 2>&1)"; then
+  if ! output="$(python3 -I -c "$CHECK_HEADERS_PY" file "$out/_headers" "$INDEX_HTML" "$DEPLOY_TESTS_DIR" 2>&1)"; then
     fail "the header checks ran" "$(one_line "$output")"
     return
   fi
@@ -739,7 +862,7 @@ test_csp_in_browser() {
   section "4. The CSP in headless Chrome (needs cdn.jsdelivr.net)"
   local good="$WORK_DIR/site-good" broken="$WORK_DIR/site-wrong-hash" count
 
-  if ! make_site "$good" "$BROWSER_CHECK_ORIGIN"; then
+  if ! make_site "$good" "$TEST_ORIGIN"; then
     fail "builds a copy of the site to load" "exit $WC_STATUS: $(one_line "$WC_OUTPUT")"
     return
   fi
@@ -752,9 +875,9 @@ test_csp_in_browser() {
       "no request for $LANDING_LOGO_REQUEST within ${PAGE_LOAD_TIMEOUT_S}s. Offline? jsDelivr must be reachable."
   fi
   if [[ "$count" -eq 0 ]]; then
-    pass "Chrome reports no CSP violations, including the call to the Supabase origin"
+    pass "Chrome reports no CSP violations, including the landing page's call to /api"
   else
-    fail "Chrome reports no CSP violations, including the call to the Supabase origin" \
+    fail "Chrome reports no CSP violations, including the landing page's call to /api" \
       "$count report(s): $(one_line "$(cat "$REPORTS_FILE")")"
   fi
 
@@ -878,6 +1001,7 @@ local_mode() {
   local config_before headers_before shell
   config_before="$(fingerprint "$PUBLIC_DIR/config.js")"
   headers_before="$(fingerprint "$PUBLIC_DIR/_headers")"
+  make_fake_repo "$FAKE_REPO" "$TEST_ORIGIN"
 
   if [[ "${SHELLS[0]}" != "dash" ]]; then
     echo "Note: dash isn't installed, so write-config.sh is tested with sh and bash --posix only."
@@ -906,7 +1030,7 @@ local_mode() {
 # ------------------------------------------------------------------------------
 
 url_mode() {
-  local base="${1%/}" output status origin count
+  local base="${1%/}" output status url count
 
   command -v python3 >/dev/null || setup_problem "URL mode needs python3."
 
@@ -935,13 +1059,15 @@ url_mode() {
   check $? "it holds no legacy anon or service_role key (a JWT)"
   ! grep -qF -e "$PLACEHOLDER_URL" -e "$PLACEHOLDER_KEY" "$config"
   check $? "it isn't config.example.js's placeholders"
-  origin="$(sed -n "s/^[[:space:]]*SUPABASE_URL:[[:space:]]*'\([^']*\)'.*/\1/p" "$config" | head -n 1)"
+  url="$(sed -n "s/^[[:space:]]*SUPABASE_URL:[[:space:]]*'\([^']*\)'.*/\1/p" "$config" | head -n 1)"
+  [[ "$url" == "$SAME_ORIGIN_API_PATH" ]]
+  check $? "its SUPABASE_URL is '$SAME_ORIGIN_API_PATH', so the browser sends Supabase requests to the site itself (ISSUE-033)" "got '$url'"
 
   section "Security headers on /"
   local page="$WORK_DIR/index.html" headers="$WORK_DIR/headers.txt"
   status="$(http_get "$base/" "$page" "$headers")"
   if [[ "$status" == "$HTTP_OK" ]]; then
-    output="$(python3 -I -c "$CHECK_HEADERS_PY" response "$headers" "$page" "$origin" "$DEPLOY_TESTS_DIR" 2>&1)"
+    output="$(python3 -I -c "$CHECK_HEADERS_PY" response "$headers" "$page" "$DEPLOY_TESTS_DIR" 2>&1)"
     if [[ $? -eq 0 ]]; then
       report_header_checks <<<"$output"
     else

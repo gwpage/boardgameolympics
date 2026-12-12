@@ -17,6 +17,8 @@
  *        - not invited:  signed in, but not a member (or deactivated), with
  *                        a Log out button;
  *        - unavailable:  Supabase couldn't be reached, with Try again;
+ *        - blocked:      signed in, but the sign-in token never reached the
+ *                        database, with Try again (BLOCKED TOKEN, below);
  *        - member pages: home (#/), rules, profile and admin, inside one
  *                        layout with the sidebar (ISSUE-013).
  *      The header (static in index.html, outside #app) gets the nav links for
@@ -43,6 +45,18 @@
  *   account state: member, needs registration (a new profile whose owner
  *   hasn't sent the form yet), not invited, or deactivated.
  *
+ * BLOCKED TOKEN (ISSUE-033, ADR-026)
+ *   Some ad blockers (AdGuard's "Block third-party Authorization header")
+ *   strip the sign-in token from requests to another site. The visitor is
+ *   signed in, but the database sees them as signed out. claim_membership may
+ *   be run by signed-in callers only, so PostgREST refuses it, with HTTP 401
+ *   and code 42501 when the request carried no token at all. (A signed-in
+ *   caller who is refused gets 403, and an expired token another code.) So a
+ *   401 + 42501 for a visitor with a session is the telltale, and the view
+ *   says what's likely wrong and what to allow, instead of "Can't reach…".
+ *   In production the site's /api proxy keeps this from happening; the
+ *   message is the fallback, and what dev shows (it talks to Supabase directly).
+ *
  * THE INVITE TOKEN
  *   An invite link is the site's address plus ?invite=<token>. At start-up
  *   the token is saved (registration.js), because sign-in can come back
@@ -67,7 +81,7 @@
  */
 
 import { initTheme } from './theme.js';
-import { SetupError, getSupabase, renderSetupError } from './supabase.js';
+import { SetupError, configuredSupabaseUrl, getSupabase, renderSetupError } from './supabase.js';
 import { ACCOUNT, VIEW, isAuthCallback, navLinks, parseRoute, readAuthCallbackError, resolveView } from './router.js';
 import { renderLanding } from './landing.js';
 import { INVITE_PARAM, logOut as logOutThisBrowser, parseInviteToken, siteBaseUrl } from './auth.js';
@@ -109,6 +123,13 @@ const RETRYABLE_AUTH_ERROR_NAME = 'AuthRetryableFetchError';
 
 /** The database function that decides who's in (db/migrations/005_membership.sql). */
 const CLAIM_MEMBERSHIP_RPC = 'claim_membership';
+
+/**
+ * PostgREST's answer to a call that arrived with no sign-in token: HTTP 401
+ * and SQLSTATE 42501, insufficient privilege. See BLOCKED TOKEN in the header.
+ */
+const HTTP_UNAUTHORIZED = 401;
+const INSUFFICIENT_PRIVILEGE = '42501';
 
 /** claim_membership's outcomes. The first three mean the caller has a profile. */
 const CLAIM_OUTCOME = Object.freeze({
@@ -172,13 +193,22 @@ export function boot({
  * @param {object} [session]  Unused: the database knows who's calling from the token.
  * @param {{inviteToken?: string|null}} [options]  The invite link's token, if any.
  * @returns {Promise<{state: string, profile: {id: string, name: string, role: string}|null}>}
- *   MEMBER or NEEDS_REGISTRATION with their profile; NOT_INVITED or DEACTIVATED with none.
+ *   MEMBER or NEEDS_REGISTRATION with their profile; NOT_INVITED or DEACTIVATED with none;
+ *   TOKEN_BLOCKED with none when the call arrived without the sign-in token (BLOCKED TOKEN, in the header).
  * @throws The PostgREST error, if the database couldn't be asked. That's
  *   "unavailable", never "not invited". Also an Error for an answer it doesn't
  *   recognise, which means the database and this file don't match.
  */
 export async function loadMembership(client, session, { inviteToken = null } = {}) {
-  const { data, error } = await client.rpc(CLAIM_MEMBERSHIP_RPC, { invite_token: inviteToken }).single();
+  const { data, error, status } = await client.rpc(CLAIM_MEMBERSHIP_RPC, { invite_token: inviteToken }).single();
+  if (error && status === HTTP_UNAUTHORIZED && error.code === INSUFFICIENT_PRIVILEGE) {
+    console.warn(
+      'Account: signed in, but the membership check reached the database without the sign-in token ' +
+        '(HTTP 401, 42501). Something on this device, probably an ad blocker, removed the Authorization header.',
+      error
+    );
+    return { state: ACCOUNT.TOKEN_BLOCKED, profile: null };
+  }
   if (error) {
     throw error;
   }
@@ -254,6 +284,8 @@ export async function loadAccount(client, { loadMembership: membershipLoader = l
  * @param {{title: string}} [options.doc]       Whose title to set (default: document).
  * @param {Storage|null} [options.storage]     Where the invite token is saved (default: localStorage, or null if blocked).
  * @param {Function} [options.loadMembership]   See loadAccount() (default: loadMembership, with the invite token).
+ * @param {string|null} [options.apiHost]       The host Supabase requests go to, named in the "something is
+ *   blocking" message: the site's own in production, <ref>.supabase.co on dev (default: from config.js).
  * @returns {Promise<{refresh(): Promise<void>, stop(): void, readonly account: object, readonly callbackError: object|null}>}
  *   Resolves once the first view is showing.
  *   `callbackError` is the error from a failed sign-in's #error=… fragment, if
@@ -268,6 +300,7 @@ export async function startApp({
   doc = document,
   storage = browserStorage(),
   loadMembership: membershipLoader = null,
+  apiHost = hostOf(configuredSupabaseUrl()),
 }) {
   let account = null;
   let loading = false;
@@ -369,7 +402,7 @@ export async function startApp({
     const onLeave = (callback) => {
       leaveCallbacks.push(callback);
     };
-    const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh, onLeave, logOut, ...signIn });
+    const content = details.render({ doc: appRoot.ownerDocument, client, account, route, retry: refresh, onLeave, logOut, apiHost, ...signIn });
     if (details.memberLayout) {
       showInMemberLayout(appRoot, content, client);
     } else {
@@ -514,8 +547,9 @@ export function renderNav(nav, route, account) {
 
 /*
  * Each view's render function gets { doc, client, account, route, retry, onLeave,
- * logOut } and returns one element marked with data-view. logOut() does what the
- * header's Log out button does. Views drawn after the visitor is known also get
+ * logOut, apiHost } and returns one element marked with data-view. logOut() does
+ * what the header's Log out button does. apiHost is where Supabase requests go
+ * (startApp), or null. Views drawn after the visitor is known also get
  * { callbackError, inviteToken, baseUrl } for signing in (takeSignInContext in
  * startApp); inviteToken is the address's, or the one saved before sign-in.
  * Text always goes in as text nodes, never as HTML (util.js's createElement).
@@ -600,6 +634,48 @@ function renderUnavailable({ doc, retry }) {
   );
 }
 
+/**
+ * Signed in, but the sign-in token never reached the database (BLOCKED TOKEN,
+ * in the header). Says it's probably an ad blocker on this device, what to
+ * allow or switch off, and offers Try again. The header keeps Log out.
+ * `apiHost` goes in as text.
+ */
+function renderTokenBlocked({ doc, retry, apiHost }) {
+  const tryAgain = create(doc, 'button', { type: 'button', class: 'app-message-button' }, 'Try again');
+  tryAgain.addEventListener('click', () => {
+    retry();
+  });
+  const address = apiHost ? create(doc, 'strong', {}, apiHost) : "this site's address";
+  return create(
+    doc,
+    'section',
+    { class: 'app-message', role: 'alert', 'data-view': VIEW.TOKEN_BLOCKED },
+    pageHeading(doc, `Something on this device is blocking ${SITE_NAME}`),
+    create(
+      doc,
+      'p',
+      {},
+      "You're signed in, but your sign-in isn't reaching the site. Something on this device removed it, " +
+        'probably an ad blocker or privacy app, such as AdGuard.'
+    ),
+    create(
+      doc,
+      'p',
+      {},
+      'To fix it, allow ',
+      address,
+      ' in that app, or turn off its option that blocks Authorization headers. In AdGuard it\'s ' +
+        'Stealth Mode → Block third-party Authorization header. Then try again.'
+    ),
+    tryAgain
+  );
+}
+
+/** The host name in a URL, or null. For apiHost: where Supabase requests go. */
+function hostOf(url) {
+  return url && URL.canParse(url) ? new URL(url).host : null;
+}
+
 /** The dashboard: activity feed, then message board (SPEC § Logged-In View). */
 function renderHome({ doc, client, account, onLeave }) {
   const section = (id, heading, body) =>
@@ -636,6 +712,7 @@ const VIEWS = Object.freeze({
   [VIEW.REGISTRATION]: { title: 'Welcome', memberLayout: false, render: renderRegistration }, // registration.js (ISSUE-012)
   [VIEW.NOT_INVITED]: { title: 'Not invited', memberLayout: false, render: renderNotInvited },
   [VIEW.UNAVAILABLE]: { title: "Can't connect", memberLayout: false, render: renderUnavailable },
+  [VIEW.TOKEN_BLOCKED]: { title: 'Sign-in blocked', memberLayout: false, render: renderTokenBlocked },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
   [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
   [VIEW.PROFILE]: { title: 'Profile', memberLayout: true, render: renderProfile }, // profile.js (ISSUE-014; the flag upload is ISSUE-015)

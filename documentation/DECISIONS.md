@@ -267,7 +267,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - A leaked secret key can be revoked on its own. Rotating the legacy `service_role` key meant rotating the JWT secret, which signed every user out.
   - Supabase's gateway check, `verify_jwt`, doesn't understand the new keys, and Supabase now recommends checking callers inside the function. (Amended 2026-12-02: that has changed, see ADR-029.) The `invite-user` function has to verify the caller's access token and admin role itself anyway (ADR-002). ISSUE-022 decides the `verify_jwt` setting.
   - Supabase's docs suggest an `@supabase/server` helper for Edge Functions. It would be a new dependency, so it is adopted only if ISSUE-022 justifies it.
-  - User access tokens are still signed by the legacy JWT secret. Moving to JWT signing keys is a separate migration and isn't part of this decision.
+  - Which key signs users' access tokens isn't part of this decision. (Corrected 2026-12-07, ISSUE-033: this said they were still signed by the legacy JWT secret. Dev signs them with the newer JWT signing keys, ES256, as recently created projects do. Nothing in the site depends on which one signs them.)
 
 ---
 
@@ -442,7 +442,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 - **Decision:**
   - **Cookie storage** (`createCookieStorage()` in `public/js/supabase.js`):
     - Values are percent-encoded, so `;`, `=`, spaces and unicode are safe. They are then split into chunks of at most 3000 characters, which leaves room under 4096 bytes for the name and attributes.
-    - A value that fits one cookie is stored under the storage key, `sb-<project-ref>-auth-token`. A bigger one is stored as `….0`, `….1`, ….
+    - A value that fits one cookie is stored under the storage key, `sb-<project-ref>-auth-token`. A bigger one is stored as `….0`, `….1`, …. (Amended 2026-12-07, ADR-026: supabase-js names the key after the first label of the client URL's host, so behind the `/api` proxy it's `sb-boardgameolympics-auth-token` on the live site.)
     - Every write deletes whichever of that key's cookies the new value doesn't use, so a shrinking session leaves no stale chunks. Chunks are joined before decoding.
     - Attributes: `Path=/; Max-Age=31536000; SameSite=Lax`, plus `Secure` on https. No `Domain`, so the cookies stay on this exact host. No `__Host-` prefix: it requires `Secure`, which doesn't work on `http://localhost`.
     - Every write is read back, because browsers drop refused cookies without an error. If the read-back fails (cookies blocked, or a chunk dropped), the partly written cookies are deleted, the value is kept in memory for the rest of the visit, and a warning is logged. A corrupted cookie reads as signed out, with a warning. Nothing throws into supabase-js.
@@ -459,7 +459,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 - **Consequences:**
   - Sessions survive browser restarts. supabase-js refreshes the session on every visit and rewrites the cookies, so anyone who visits at least once every 7 days stays signed in on every browser. A Safari user away longer signs in again. Safari applies the same 7-day limit to localStorage, so cookies lose nothing there.
   - Session tokens are readable by JavaScript, exactly as they would be in localStorage, so a cross-site scripting bug could steal them. Never render untrusted HTML. Use `textContent`, or ISSUE-008's `escapeHtml`.
-  - The cookies, a few KB, ride along on every request to the site's own origin, which serves only static files. Nothing reads them there, and they're never sent to Supabase, which is a different site.
+  - The cookies, a few KB, ride along on every request to the site's own origin. Nothing reads them there, and they're never sent to Supabase. (Amended 2026-12-07, ADR-026: the site's own origin now also runs the API proxy for `/api/*`, so in production the cookies reach that Worker script with every Supabase request. It drops `Cookie` before forwarding, so they still never reach Supabase.)
   - With the implicit flow, tokens arrive in the URL fragment (`#access_token=…`). Browsers never send fragments to servers, and supabase-js clears it from the address bar after reading it. ISSUE-009 must let Supabase consume it before routing.
   - Logout (ISSUE-011) calls `signOut()`, which calls `removeItem()`, which deletes every chunk.
   - Someone with cookies blocked can sign in, but is signed out when the page reloads.
@@ -595,6 +595,87 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
     - `redirect_to` carries `?invite=<token>`;
     - logout calls `/logout?scope=local` and leaves no `sb-` cookies in `document.cookie`;
     - real `otp_disabled`, 429, `email_address_not_authorized`, network and 502 responses produce the expected messages.
+
+---
+
+## [ADR-026] Same-origin API proxy: a Worker script that only forwards Supabase's API paths, and a message when the sign-in token goes missing
+- **Date:** 2026-12-06
+- **Status:** Accepted (the Boss approved it as written on 2026-12-07)
+- **Context:**
+  - **The finding (2026-11-17, ISSUE-011's manual test).** Some ad blockers filter traffic for the whole device. AdGuard for Windows, Mac and Android has a Stealth Mode option, **Block third-party Authorization header**. With it on, the browser's requests to `<ref>.supabase.co` lose their `Authorization` header, because that's a different site from the page. Sign-in still works, but every request after it reaches the database as signed out (`anon`). The guest sees "Can't reach Board Game Olympics", and Try again can't help. ISSUE-033's Notes have the investigation.
+  - **The cost of doing nothing.** Guests are likely to run blockers like this. Those who do can't use the site until they find and change that setting, and nothing tells them to.
+  - **The telltale.** PostgREST answers SQLSTATE `42501` (insufficient privilege) with **401** when the request carried no token, and **403** when a signed-in caller is refused. `claim_membership` may be run by `authenticated` only (`005_membership.sql`). So a visitor with a session whose membership check comes back 401 + `42501` sent it without a token.
+  - **What stood in the way.** SPEC's "No custom backend" principle allowed no Worker code (ADR-030). ADR-021 relied on session cookies never reaching Supabase, which is a different site.
+  - **What makes it possible.** Since ADR-030 the site is a Workers static-assets Worker. It can run a script for chosen paths (`assets.run_worker_first`) and serve files for the rest.
+- **Decision:**
+  - **A Worker script on `/api/*`.** `wrangler.jsonc` gains `main`, one plain JavaScript file with no imports, no dependencies and no build step of ours, and `assets.run_worker_first: ["/api/*"]`. Files in `public/` are served as before, without running the script. (Code phase, 2026-12-07: the file is `worker/api-proxy.js`, outside `public/`. It exports only its default handler, because Cloudflare treats a Worker's other exports as entry points. Its tests run it against a fake `fetch()` and `Response`.)
+  - **The browser talks only to its own origin.**
+    - In production, `config.js`'s `SUPABASE_URL` is `/api`. `supabase.js` resolves it against `location.origin` before creating the client. supabase-js 2.118 refuses anything but an absolute `http(s)://` URL, and preview deployments have their own hostnames, so the full address can't be written at build time. (Code phase: `validateConfig` accepts exactly `/api`, or an absolute URL as before. Any other path is refused, since no Worker answers it.)
+    - Local development keeps the dev project's direct `https://<ref>.supabase.co`.
+  - **Only Supabase's API paths.**
+    - After `/api/`, the path must start with `auth/v1/`, `rest/v1/`, `storage/v1/` or `functions/v1/`. It's checked after the URL parser has resolved `..` and `%2e%2e`. (Code phase: a path holding an encoded slash or backslash, `%2F` or `%5C`, is refused too. The parser leaves those alone, and a server further along could decode them into a path the check never saw. Nothing the app requests has one.)
+    - Anything else gets a 404, and so does any path outside `/api/` that reaches the script. Supabase isn't contacted. `realtime/v1` is outside the list too, because the app doesn't use Realtime.
+    - The upstream origin comes only from `SUPABASE_URL`, never from the request, so this is not an open proxy. If the variable is missing, the script answers 500 and contacts nobody. (Code phase: so does a value that isn't `https://<host>` alone, or is still the placeholder. The script's own 404, 500 and 502 answers are JSON with a `message` that says "API proxy", and `Cache-Control: no-store`.)
+  - **Requests are forwarded as they are.** The method, the path after `/api`, the query string, the body (streamed, never buffered) and the request headers all go to `SUPABASE_URL`. Two kinds of header are dropped:
+    - `Cookie`. The session cookies (ADR-021) now ride on every same-origin request, and they must never leave the site.
+    - Hop-by-hop headers: `Connection` and the headers it names, `Keep-Alive`, `Proxy-Connection`, `TE`, `Transfer-Encoding` and `Upgrade` (RFC 9110 § 7.6.1).
+    - (Code phase: `Host` is dropped too. It names this site, and `fetch()` sets Supabase's from the URL. GET and HEAD send no body, because Workers' `fetch()` refuses one for them.)
+  - **Responses come back as they are,** streamed: Supabase's status, headers and body. The one exception is `Set-Cookie`, which is dropped. Supabase's Cloudflare front adds a `__cf_bm` cookie for `Domain=supabase.co` to its responses. On dev on 2026-12-06 it came with every response tried: an RPC, a storage request and OAuth's redirect. The browser would refuse it on this host anyway, and nothing the site uses needs a cookie from Supabase.
+  - **Redirects are passed back, not followed.** The script fetches with `redirect: 'manual'`. Workers' `fetch()` follows redirects by default, which would fetch Google's sign-in page from inside the proxy. OAuth's 302 to Google must reach the browser with its `Location` untouched.
+  - **No logging, no caching.**
+    - The script logs no headers, bodies or URLs.
+    - `wrangler.jsonc` turns Workers Logs off (`observability`). Cloudflare turns it on by default for new Workers, and its invocation logs record each request's URL and headers (it redacts `Authorization` and `Cookie`). OAuth's `/authorize` URL carries the invite token in `redirect_to`.
+    - Nothing is cached: no Cache API and no KV. Browsers still cache what Supabase's own `Cache-Control` allows (flags, for a year, ADR-035).
+  - **`SUPABASE_URL` is a runtime variable** of the Worker, read from `env`. Build variables aren't visible to a running Worker. It's set in `wrangler.jsonc`'s `vars`: Wrangler deletes variables set in the dashboard on every deploy unless `keep_vars` is set, and `vars` keeps the setting versioned with the code.
+    - (Code phase: the build variable `SUPABASE_URL` stays, beside the key. `scripts/write-config.sh` stops the build unless it names the same project as `vars.SUPABASE_URL`, and also while `vars.SUPABASE_URL` is still `config.example.js`'s placeholder, which is what's committed until the Boss sets it. The key in `config.js` only works with its own project, so a forgotten half of a project change would otherwise deploy a site where every call fails. `write-config.sh` reads the value with `grep` and `sed`, so it must stay on one line of its own; `test_034_hosting_config.js` checks it is.)
+    - (Code phase: every deploy of a commit, previews included, forwards to the project in that commit's `wrangler.jsonc`. So once production names the prod project, previews use prod too, and a preview built with dev's build variables stops at the build. Previews on dev would need a Wrangler environment of their own. The Boss accepted previews on prod for now (2026-12-07): only the Boss uses them. Revisit if anyone else starts using previews.) (Code phase: the proxy passes `Referer` on. Same-origin requests send the page's full address, which can hold `?invite=`, but Supabase already gets that token in the membership call. The Boss chose to keep it, 2026-12-07.)
+    - (Code phase, 2026-12-12: Cloudflare's Worker Previews, which need Wrangler 4.135 or later, don't inherit `vars`. Wrangler stops a preview build that has no `previews` block, and the first preview build failed that way. So `wrangler.jsonc` repeats `SUPABASE_URL` in `previews.vars`, and sets Workers Logs off there too, because preview logs are configured apart from production's. `write-config.sh` requires exactly two `SUPABASE_URL` lines and checks each against the build variable. A build can't tell a preview from production, and both use the same build variables. A separate `previews.vars` could in principle point previews at dev after launch, but only if Cloudflare also gave previews their own build variables (dev's key). Until then, both name the same project, and the 2026-12-07 decision stands.)
+  - **A message for a missing token.**
+    - Trigger: `claim_membership` comes back with HTTP 401 and code `42501` for a visitor who has a session. supabase-js returns the status next to the error.
+    - The view says that something on this device, probably an ad blocker or privacy app, is stopping the site from working. It says to allow the address the site sends its requests to (the site itself in production, `<ref>.supabase.co` on dev), or to turn off the blocker's option that blocks Authorization headers. It offers Try again.
+    - A 403, a network failure or any other error still shows "Can't reach…".
+    - (Code phase: the state is `ACCOUNT.TOKEN_BLOCKED`, set by `loadMembership` in `app.js`, and its heading is "Something on this device is blocking Board Game Olympics". It names AdGuard's option, and the address to allow comes from `config.js`. The header keeps Log out. The invite token stays in the address bar for the Try again that works.)
+- **Consequences:**
+  - **Cost.**
+    - The Workers Free plan allows 100,000 script requests a day (the count resets at midnight UTC) and 10 ms of CPU per request. Waiting on `fetch()` doesn't count as CPU. Requests for static files stay free and unlimited.
+    - Each Supabase call is now one script request, and so is each flag image the browser hasn't cached yet.
+    - A page load makes about five calls: a session refresh when one is due, the membership check, the sidebar, the feed and the board. 60 guests loading 20 pages a day is about 6,000 requests, plus a few thousand flag images the first time each guest sees them. Even a very busy event day stays far below 100,000.
+    - Streaming the bodies keeps CPU far below 10 ms. A 2 MB flag upload is the case to check on the preview.
+    - Past the limit, `/api/*` answers 429 until midnight UTC. Pages still load, but members see "Can't reach…", and anyone due a session refresh is signed out (see the rate limits below). Workers Paid costs $5 a month and includes 10 million requests a month, if it's ever needed.
+    - Once `main` exists, a path that matches no file (a scanner trying `/wp-login.php`) also runs the script. The script answers 404, and the request counts toward the limit.
+    - Anyone could use up the daily allowance on purpose. That's unlikely for a private event site. If it happens, Cloudflare's Free plan includes one rate-limiting rule for the custom domain (per IP, over 10 seconds).
+    - Same-origin requests need no CORS preflight, so the browser stops sending an `OPTIONS` request before each new kind of Supabase call.
+  - **Supabase Auth sees Cloudflare's address, not the guest's.**
+    - A Worker's request to another Cloudflare customer's hostname (`supabase.co` is behind Cloudflare) carries `CF-Connecting-IP: 2a06:98c0:3600::103` for every visitor.
+    - Supabase Auth's limits are per IP address: 30 requests per 5 minutes for sign-ins (`/otp` and others), 30 for `/verify`, and 150 for `/token` (session refreshes), each with bursts up to 30. Through the proxy, all of the site's guests share each limit.
+    - The magic-link request (`/otp`), session refreshes (`/token`) and logout go through the proxy. Clicks on magic and invite links go to `https://<ref>.supabase.co/auth/v1/verify` directly, and so does Google's return to Supabase's callback. Those are page visits from the guest's own address.
+    - The risk is refreshes. supabase-js 2.118 treats a 429 from `/token` as final: if the access token has already expired, it deletes the session, and the guest is signed out. On event day, 60 guests opening the site within a few seconds, all due a refresh, could exceed a burst of 30.
+    - That isn't new on event day itself, because guests on the venue's Wi-Fi share one public address anyway.
+    - The guest's address can't be passed on. Supabase honours it only in `Sb-Forwarded-For`, and only with a secret key, once the feature is switched on. The script would then need a secret key and its own rules for which requests may carry it. A request whose token a blocker stripped, sent with a secret key, runs as the service role.
+    - So, before launch: raise prod's per-IP limits for token refreshes and sign-ins (Authentication → Rate Limits), and check in the preview's Auth logs which address Supabase records. Anyone can also use up a shared limit on purpose, and higher limits make that harder.
+  - **Stored flag URLs.**
+    - `getPublicUrl()` builds a URL from the client's address without asking the server. Behind the proxy that's `https://<host>/api/storage/v1/object/public/flags/<id>/<ms>.<ext>`. `flag_url` stores it whole, because the database accepts only `https://` URLs (ADR-012). So each URL keeps the host it was saved on: the custom domain, the `workers.dev` address or a preview's. Flags saved before the switch, and all of dev's, keep `https://<ref>.supabase.co/…`.
+    - The CSP: `img-src 'self'` would block every flag saved on another host.
+    - ISSUE-037's export fetches each `flag_url`. A URL on another host is a cross-origin fetch, and `connect-src 'self'` would block it.
+    - Migrating: prod has no flags until launch, so if this lands first there's nothing to migrate. Dev keeps its direct URLs, which still work there.
+    - `flags.js` already accepts both forms when it works out which old file to delete (ADR-035).
+    - The code phase should show and export flags through the current client. A stored URL whose path holds `/storage/v1/object/public/flags/` is rebuilt with the current client's `getPublicUrl()`, whatever host it names. Every flag then loads from the page's own origin, `img-src` can be `'self'`, and no stored URL ever needs migrating. (Code phase: done for showing, in `util.js`'s `avatarUrl`, which every flag picture goes through. ISSUE-037's export should find the path with `flags.js`'s `flagPathFromUrl` and fetch it through the client too.)
+  - **OAuth.**
+    - `signInWithOAuth` sends the browser to `<site>/api/auth/v1/authorize?provider=google&redirect_to=…`. That's a page visit to the site's own address, so the script forwards it, and Supabase's 302 to Google comes back untouched.
+    - Google returns the browser to Supabase's own callback, `https://<ref>.supabase.co/auth/v1/callback`. On dev on 2026-12-06, the 302 still named it as `redirect_uri`, because the request reaches Supabase at its own hostname. Supabase then redirects to the site with the session in the fragment, as now.
+    - Nothing changes in Google's or Facebook's console, or in Supabase's redirect allow list. Testing sign-in on a preview needs that preview's address on the allow list, as it already would.
+  - **The session cookie's name changes.** supabase-js names its storage key after the first label of the client URL's host: `sb-<ref>-auth-token` today, `sb-boardgameolympics-auth-token` behind the proxy on the custom domain. Anyone signed in before the switch is signed out once, and before launch that's nobody. ADR-021 and `supabase.js`'s header describe the old name.
+  - **Session cookies reach the Worker** on every `/api` request, a few KB each time, and the script drops them. ADR-021's promise that they never reach Supabase still holds.
+  - **Local development and dev Supabase** keep talking to `supabase.co` directly. `python3 -m http.server` can't run a Worker script, and Cloudflare's `wrangler dev` would need npm. A developer with such a blocker allowlists `*.supabase.co`. Dev with AdGuard's option on is also how the new message gets tested.
+  - **Realtime.** The app subscribes to no channels, so supabase-js never opens a websocket. SPEC lists real-time features as a non-goal. A future live feature would need the script to pass websockets on.
+  - **The CSP.** ISSUE-030's CSP (ADR-044) allows the Supabase origin to start with. After this, `connect-src` can be `'self'`. `img-src` can be `'self'` only if flags are shown through the current client (above), and otherwise keeps the Supabase origin. ISSUE-033's deploy test joins the smoke run. (Code phase: both are `'self'`, and the build no longer fills in an origin. Cloudflare doesn't add `_headers` to the script's own answers, which are Supabase's, passed back.)
+  - **One root-absolute address.** ADR-003 keeps site code on relative paths. `/api` in production's `config.js` is the exception, and it's safe because production serves the site at `/`.
+  - **Other blockers.** uBlock Origin, Brave and Pi-hole don't change request headers. A blocker that blocks the site's own `/api/` would still break the site, and the guest would see "Can't reach…" or the new message.
+- **Alternatives considered:**
+  - **A Supabase custom domain** (e.g. `api.<site>`) does the same job with no code. It needs a paid plan (Pro, from $25 a month) plus the Custom Domain add-on ($10 a month), which the Free plan can't have. Google's console would also need the new callback.
+  - **Only the message, no proxy.** There's no server code, but every affected guest has to find and change a blocker setting before the site works. It stays as the fallback, for dev and for anything the proxy doesn't fix.
+  - **Proxy the data paths only, and leave Auth direct.** Auth's sign-in endpoints work without the token, as sign-in under AdGuard showed, so guests would keep their own rate limits. But supabase-js takes one address for everything. It would need a `fetch` wrapper that rewrites addresses, and the CSP would keep `supabase.co`. Raising the limits is simpler.
+  - **Email sign-in only** doesn't help. Every sign-in method ends with the same kind of token, sent the same way.
 
 ---
 
@@ -1122,7 +1203,7 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
 
 ## [ADR-044] Security headers: `_headers` generated at build time with the project's exact Supabase origin
 - **Date:** 2026-12-06
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-07 by ADR-026 (ISSUE-033): every Supabase request and flag picture now goes through the site's own `/api`, so the CSP's `connect-src` and `img-src` are `'self'` only. The template has no `__SUPABASE_ORIGIN__`, and the build copies it as it is. The rest stands.
 - **Context:**
   - ISSUE-030 needs `public/_headers` to set a Content-Security-Policy (self, the pinned CDN, the Supabase origin), `X-Content-Type-Options`, `Referrer-Policy` and `frame-ancestors 'none'`. ADR-020 allows the inline theme script only by its hash. ADR-021 and ADR-035 need the Supabase origin in `connect-src` and `img-src`.
   - The production Supabase project doesn't exist yet, so its `https://<ref>.supabase.co` origin is unknown, and it isn't dev's. Workers Builds can also give preview builds different variables from production (the Builds API keeps them separately), so one committed origin could be wrong for some builds.

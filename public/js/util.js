@@ -17,7 +17,7 @@
  *   applyKeysetPage(query, opts)    Newest-first keyset pagination for a Supabase query.
  *   keysetCursor(row, opts)         The checked (time, id) position of a row.
  *   createInfiniteScroll(opts)      Loads batches as a sentinel element scrolls into view.
- *   avatarUrl(flagUrl)              A member's flag, or the default avatar.
+ *   avatarUrl(flagUrl)              A member's flag, through the current client's address, or the default avatar.
  *
  * DATES AND TIMES (ADR-022)
  *   - The site is in English, so formatting always uses en-US, whatever the
@@ -32,6 +32,8 @@
  *
  * Nothing here runs on import, so the test page can import it freely.
  */
+
+import { configuredSupabaseUrl } from './supabase.js';
 
 /** All display text is English (ADR-022). */
 const LOCALE = 'en-US';
@@ -567,6 +569,12 @@ export function createInfiniteScroll({
 export const DEFAULT_AVATAR_URL = new URL('../assets/images/default-avatar.png', import.meta.url).href;
 
 /**
+ * Where a public flag's path starts in a Storage URL. getPublicUrl() gives
+ * <client URL>/storage/v1/object/public/flags/<member id>/<file>.
+ */
+const PUBLIC_FLAG_PATH = '/storage/v1/object/public/flags/';
+
+/**
  * The image to show for a member: their flag, or the default avatar.
  *
  * The database only accepts https:// flag URLs (ADR-012). Anything else (a
@@ -574,16 +582,38 @@ export const DEFAULT_AVATAR_URL = new URL('../assets/images/default-avatar.png',
  * and replaced with the default avatar. Escape the result with escapeHtml()
  * if it goes into an HTML string, or set img.src directly.
  *
+ * FLAGS COME THROUGH THE CURRENT CLIENT (ISSUE-033, ADR-026)
+ *   flag_url keeps the address it was saved on: https://<ref>.supabase.co/…
+ *   on dev, and the site's own https://<host>/api/… behind the proxy, which
+ *   may be a preview's or the workers.dev host. So a URL whose path holds
+ *   /storage/v1/object/public/flags/ is shown from the address the client
+ *   uses now, whatever host it names. Every flag then loads from the page's
+ *   own origin in production, the CSP's img-src can be 'self', and no stored
+ *   URL ever needs changing. Any other https:// URL is shown as it is.
+ *
  * @param {string|null|undefined} flagUrl  users.flag_url.
+ * @param {object} [options]
+ * @param {string|null} [options.supabaseUrl]  The client's address (default: from config.js;
+ *   null on the test page, which leaves URLs as stored).
  * @returns {string}
  */
-export function avatarUrl(flagUrl) {
+export function avatarUrl(flagUrl, { supabaseUrl = configuredSupabaseUrl() } = {}) {
   if (flagUrl === null || flagUrl === undefined || flagUrl === '') {
     return DEFAULT_AVATAR_URL;
   }
   if (typeof flagUrl === 'string' && URL.canParse(flagUrl) && new URL(flagUrl).protocol === 'https:') {
-    return flagUrl;
+    return throughCurrentClient(flagUrl, supabaseUrl);
   }
   console.warn("avatarUrl: ignored a flag URL that isn't https:// and showed the default avatar instead:", flagUrl);
   return DEFAULT_AVATAR_URL;
+}
+
+/** A public flag's URL rebuilt on the client's address, as getPublicUrl() would give it now. Anything else as it is. */
+function throughCurrentClient(flagUrl, supabaseUrl) {
+  if (!supabaseUrl) {
+    return flagUrl;
+  }
+  const { pathname } = new URL(flagUrl);
+  const flagPathAt = pathname.indexOf(PUBLIC_FLAG_PATH);
+  return flagPathAt === -1 ? flagUrl : `${supabaseUrl}${pathname.slice(flagPathAt)}`;
 }

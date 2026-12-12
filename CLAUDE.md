@@ -9,8 +9,8 @@ Board Game Olympics is a lightweight, invitation-only event registration website
 ## Tech Stack & Architecture
 
 - **Frontend**: Static HTML, CSS, vanilla JavaScript — no frameworks, no build step, no npm
-- **Backend**: Supabase (PostgreSQL, Auth, Storage, Email) — no custom server
-- **Hosting**: Cloudflare Workers static assets: an assets-only Worker with no code, configured by `wrangler.jsonc`, that serves `public/`. It auto-deploys on push to master via Workers Builds. Not Cloudflare Pages, which can no longer be created from the dashboard (ADR-030)
+- **Backend**: Supabase (PostgreSQL, Auth, Storage, Email). No custom server beyond one small Supabase Edge Function (invitations) and the one Worker script below, which only forwards `/api/*` to Supabase (ADR-026)
+- **Hosting**: Cloudflare Workers static assets: a Worker, configured by `wrangler.jsonc`, that serves `public/` and runs one small script, `worker/api-proxy.js`, for `/api/*` only. In production the browser sends every Supabase request there, so ad blockers can't strip the sign-in token (ADR-026). It auto-deploys on push to master via Workers Builds. Not Cloudflare Pages, which can no longer be created from the dashboard (ADR-030)
 - **Supabase JS client**: Loaded via CDN (`@supabase/supabase-js@2`), not npm
 
 ## Development
@@ -33,6 +33,7 @@ One JS file per feature — each module has a clear, single responsibility:
 - `app.js` — Main entry point, routing, auth state
 - `auth.js` — Login, logout, magic link, SSO
 - `supabase.js` — Client initialization
+- `worker/api-proxy.js` — The Worker script, outside `public/`: forwards `/api/*` to Supabase's API paths and nothing else (ADR-026)
 - `feed.js` — Activity feed with infinite scroll
 - `messages.js` — Message board with infinite scroll
 - `profile.js` — Profile editing, country claiming, flag upload

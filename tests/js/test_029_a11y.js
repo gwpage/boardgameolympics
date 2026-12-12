@@ -59,6 +59,10 @@ const LAYOUT_WIDTHS_PX = Object.freeze([320, 375, 768, 1024, 1280]);
 const PHONE_WIDTH_PX = 320;
 const FRAME_HEIGHT_PX = 900;
 
+/** HTTP statuses the fake Supabase client answers with. */
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_SERVER_ERROR = 500;
+
 /** The issue's touch-target minimum (ISSUE-029 § Acceptance Criteria). */
 const MIN_TARGET_PX = 44;
 /** Layout rounding: a 44px box can measure 43.99. */
@@ -447,7 +451,7 @@ function fakeQuery(source) {
 
   const answer = () => {
     if (source && source.error) {
-      return { data: null, error: source.error, status: 500 };
+      return { data: null, error: source.error, status: source.status ?? HTTP_SERVER_ERROR };
     }
     if (!Array.isArray(source)) {
       return { data: source, error: null, status: 200 };
@@ -507,6 +511,9 @@ const CLAIMS = Object.freeze({
   needsRegistration: { outcome: 'created', id: PEOPLE[3].id, name: PEOPLE[3].name, role: 'user', registered: false },
   notInvited: { outcome: 'not_invited', id: null, name: null, role: null, registered: null },
   unavailable: { error: { message: 'Failed to fetch' } },
+  // What PostgREST answers when the sign-in token was stripped on the way
+  // (ISSUE-033): the call arrives as anon, which may not run the function.
+  tokenBlocked: { status: HTTP_UNAUTHORIZED, error: { code: '42501', message: 'permission denied for function claim_membership' } },
 });
 
 function sessionFor(email = ADMIN.email) {
@@ -618,6 +625,12 @@ function memoryStorage() {
 /* ------------------------------------------------------------------------- */
 
 const SITE_URL = 'https://bgo.example/';
+/*
+ * The host the "something is blocking" message names. Dev's is the longer
+ * kind (a 20-letter project ref, unbroken), so it's the one that must fit a
+ * 320px screen; production names the site's own host.
+ */
+const DEV_API_HOST = 'abcdefghijklmnopqrst.supabase.co';
 
 let frame = null; // { iframe, doc, win, clickTargets }
 let app = null; // { kind, instance, win }
@@ -726,6 +739,7 @@ const VISITORS = Object.freeze({
   needsRegistration: () => createFakeClient({ session: sessionFor(PEOPLE[3].email), claim: CLAIMS.needsRegistration }),
   notInvited: () => createFakeClient({ session: sessionFor('stranger@example.com'), claim: CLAIMS.notInvited }),
   unavailable: () => createFakeClient({ session: sessionFor(), claim: CLAIMS.unavailable }),
+  tokenBlocked: () => createFakeClient({ session: sessionFor(), claim: CLAIMS.tokenBlocked }),
   admin: () => createFakeClient({ session: sessionFor(), claim: CLAIMS.admin }),
 });
 
@@ -753,6 +767,14 @@ const VIEWS = Object.freeze([
   { name: 'registration form', visitor: 'needsRegistration', hash: '', ready: ['.registration-form'] },
   { name: '"You\'re not on the guest list"', visitor: 'notInvited', hash: '', ready: ['[data-view="not_invited"]'] },
   { name: '"Can\'t reach Board Game Olympics"', visitor: 'unavailable', hash: '', ready: ['[data-view="unavailable"]'], logs: true },
+  {
+    name: '"Something on this device is blocking Board Game Olympics"',
+    visitor: 'tokenBlocked',
+    hash: '',
+    ready: ['[data-view="token_blocked"]'],
+    logs: true,
+    apiHost: DEV_API_HOST,
+  },
   { name: 'dashboard', visitor: 'admin', hash: '#/', ready: ['.sidebar-date', '.feed-item', '.board-message .meeple-toggle'] },
   {
     name: 'dashboard on a phone, theme opened and likers showing',
@@ -806,6 +828,7 @@ async function show(view) {
         win,
         doc,
         storage: memoryStorage(),
+        apiHost: view.apiHost, // undefined: startApp's default
       });
       app = { kind: view.visitor, instance, win };
     } else {
