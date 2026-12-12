@@ -1817,7 +1817,7 @@ One admin action that archives the past year and resets the site for the next ev
 ## [ISSUE-029] Responsive design & accessibility pass
 
 - **Type:** Enhancement
-- **Status:** In Progress — PR #44 open. Built, and all three suites pass. The Boss's manual checklist (`tests/manual/test_029_responsive_a11y.md`) is what's left.
+- **Status:** Complete (PR #44 merged 2026-12-12: the Boss reviewed it and found it good. No migration. The real-phone check waits for the acceptance test before production.)
 - **Branch:** `issue/029-responsive-a11y`
 - **Spec Reference:** SPEC.md § Responsive Design; COLORS.md
 - **PR:** #44
@@ -1836,7 +1836,7 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 - [x] Every `<img>` in the rendered views has `alt`; every input has an associated label. (And every button and link a name.)
 - [x] No click handlers sit on non-interactive elements (scan of the rendered DOM). (And every `aria-expanded` disclosure is a button.)
 - [x] Added: no sideways scrolling at 320, 375, 768, 1024 and 1280 px; touch targets ≥44 × 44 px at 320 px; the site's focus ring on every control a keyboard reaches. In every view, run for real.
-- [ ] Manual checklist: iPhone SE width, iPad, and desktop, in both themes. (`tests/manual/test_029_responsive_a11y.md`: layout at five sizes in phone mode, keyboard only, VoiceOver, colours. The real-phone check waits for the acceptance test before production.)
+- [x] Manual checklist: iPhone SE width, iPad, and desktop, in both themes. (`tests/manual/test_029_responsive_a11y.md`: layout at five sizes in phone mode, keyboard only, VoiceOver, colours. The real-phone check waits for the acceptance test before production.)
 
 ### Tasks
 - [x] Write tests
