@@ -9,7 +9,7 @@
  *
  * WHAT IT DOES
  *   - Keeps an invite link's token through sign-in. Signing in leaves the site
- *     (for the email app, Google or Facebook) and comes back with
+ *     (for the email app, or Google) and comes back with
  *     ?invite=<token> in the address (auth.js). But if the project's redirect
  *     URLs are wrong, Supabase sends the visitor to the Site URL instead, and
  *     the token is lost on the way. So rememberInviteToken() saves it in

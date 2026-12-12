@@ -4,8 +4,8 @@
  *
  * WHAT IT DOES
  *   - renderLoginOptions() draws the login panel the landing page opens:
- *     "Continue with Google", "Continue with Facebook", and an email form that
- *     sends a magic link. It shows what happened in plain words: link sent,
+ *     a "Continue with …" button per provider in LOGIN_PROVIDERS (Google, for
+ *     now), and an email form that sends a magic link. It shows what happened in plain words: link sent,
  *     address not valid, link expired, too many tries, provider refused.
  *   - sendMagicLink() and startOAuthSignIn() make the two kinds of sign-in
  *     call. Both send the visitor back to this page, carrying the invite
@@ -66,13 +66,19 @@ const INVITE_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
  * (SETUP_SUPABASE.md Step 4). Supabase answers a provider that isn't with a
  * bare error page of its own, not a redirect back here, so take a provider
  * off this list if it can't be switched on.
+ *
+ * Facebook is off for launch (ADR-048): its app can't go Live without a
+ * privacy policy and a data-deletion page. To bring it back, add
+ * { id: 'facebook', label: 'Facebook' } after Google, once SETUP_SUPABASE.md
+ * § Enable Facebook OAuth is done on prod. The messages below that suggest
+ * another way in read their names from this list, so they follow.
  */
 export const LOGIN_PROVIDERS = Object.freeze(
-  [
-    { id: 'google', label: 'Google' },
-    { id: 'facebook', label: 'Facebook' },
-  ].map((provider) => Object.freeze(provider))
+  [{ id: 'google', label: 'Google' }].map((provider) => Object.freeze(provider))
 );
+
+/** The providers' names for a sentence, from LOGIN_PROVIDERS: "Google", or "Google or Facebook". */
+const PROVIDER_NAMES = LOGIN_PROVIDERS.map((provider) => provider.label).join(' or ');
 
 /**
  * Log out of this browser only. supabase-js's default ("global") would also
@@ -109,9 +115,9 @@ export const AUTH_MESSAGE = Object.freeze({
   PROVIDER_ERROR: "Signing in that way didn't work: it was cancelled or refused. Try again, or use another way to sign in.",
   NO_ACCOUNT:
     "There's no account for that email address yet. If you've been invited, open the link in your invitation first. " +
-    "If you're already on the guest list, sign in with Google or Facebook using this address.",
+    `If you're already on the guest list, sign in with ${PROVIDER_NAMES} using this address.`,
   EMAIL_REFUSED: "That email address can't be used. Check it, or try a different one.",
-  CANT_EMAIL: "The site can't send email to that address yet. Sign in with Google or Facebook instead, or ask the host.",
+  CANT_EMAIL: `The site can't send email to that address yet. Sign in with ${PROVIDER_NAMES} instead, or ask the host.`,
   ACCOUNT_BLOCKED: "This account can't sign in right now. Ask the host.",
   NETWORK: "Couldn't reach the sign-in service. Check your internet connection, then try again.",
   GENERIC: 'Something went wrong while signing in. Please try again.',
@@ -130,7 +136,7 @@ const MESSAGE_FOR_CODE = new Map([
   // Too many emails to one address, or too many requests from one IP.
   ['over_email_send_rate_limit', AUTH_MESSAGE.RATE_LIMITED],
   ['over_request_rate_limit', AUTH_MESSAGE.RATE_LIMITED],
-  // The visitor said no at Google or Facebook, or the provider or Supabase refused the hand-off.
+  // The visitor said no at the provider (Google), or the provider or Supabase refused the hand-off.
   ['access_denied', AUTH_MESSAGE.PROVIDER_ERROR],
   ['provider_disabled', AUTH_MESSAGE.PROVIDER_ERROR],
   ['bad_oauth_callback', AUTH_MESSAGE.PROVIDER_ERROR],
@@ -336,8 +342,9 @@ export async function sendMagicLink(client, { email, inviteToken, baseUrl }) {
 }
 
 /**
- * Starts signing in with Google or Facebook. supabase-js sends the browser to
- * the provider (by way of Supabase), which sends it back to the redirect URL.
+ * Starts signing in with a provider from LOGIN_PROVIDERS. supabase-js sends
+ * the browser to the provider (by way of Supabase), which sends it back to
+ * the redirect URL.
  *
  * Never rejects for a failed sign-in. A refusal is logged as a warning, and
  * anything thrown as an error. Either way the visitor gets a message.
