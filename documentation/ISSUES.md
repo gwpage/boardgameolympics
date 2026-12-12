@@ -2518,10 +2518,10 @@ A related trap: `tests/js/test_020_admin_shell.js` checks that a panel name is s
 ## [ISSUE-040] Fill in the placeholder content
 
 - **Type:** Enhancement
-- **Status:** In Progress
+- **Status:** In Progress (PR #46 open, 2026-12-12)
 - **Branch:** `issue/040-placeholder-content`
 - **Spec Reference:** SPEC.md § Logged-Out View (Public Landing Page), § Page Structure, § Email Actions, § Email (Invitations, Magic Links & Reminders); CONTENT_CHECKLIST.md; DECISIONS.md ADR-024, ADR-049
-- **PR:** —
+- **PR:** #46
 
 ### Description
 Replace every piece of placeholder copy with the Boss's own words, so ISSUE-030's Phase 2 can go ahead (row A14). The Boss writes the text. Claude proofreads it and doesn't suggest copy of its own (the Boss, 2026-12-12).
