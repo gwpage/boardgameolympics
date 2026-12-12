@@ -68,7 +68,7 @@ Six tables: Users, Invitations, Messages, Message Likes ("Meeples"), Event Setti
 ## Auth Model
 
 - Invitation-only: users must have an invitation (email or shareable link) to register
-- SSO via Google/Facebook OAuth + magic link (passwordless email)
+- SSO via Google OAuth + magic link (passwordless email). Facebook is off until its app is live (ADR-048)
 - Session persistence via cookies (survives browser restart)
 - Default admin: Wiley Page (gwpage@gmail.com)
 

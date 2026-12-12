@@ -17,7 +17,7 @@ Board Game Olympics is a lightweight, invitation-only event registration website
 
 ### Methods
 
-- **SSO**: Sign in with Google, Facebook, or other major OAuth providers.
+- **SSO**: Sign in with Google, Facebook, or other major OAuth providers. At launch only Google is offered; Facebook waits until its app is live ([ADR-048](./DECISIONS.md)).
 - **Magic link**: Users receive a one-time login link via email. No password required.
 
 ### Invitation-Only Access

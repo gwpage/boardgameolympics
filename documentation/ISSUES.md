@@ -1885,10 +1885,10 @@ Make the whole site work well on phones and tablets, and be usable with a keyboa
 ## [ISSUE-030] Production deployment
 
 - **Type:** Feature
-- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
+- **Status:** In Progress (part 1, the build script, the security headers and their tests, merged in PR #38 on 2026-12-07. Part 2 started 2026-12-12: Facebook off for launch (ADR-048) and the launch checklist in two phases. Its PR also carries `wrangler.jsonc`'s switch to prod, and merges at `test_030_launch.md` row A10d. Provisioning prod, the Worker's build settings and the domain wait for the Boss.)
 - **Branch:** `issue/030-production-deployment`
 - **Spec Reference:** SPEC.md § Tech Stack, § Configuration; SETUP_CLOUDFLARE.md; SETUP_SUPABASE.md; DECISIONS.md ADR-003
-- **PR:** #38 (part 1)
+- **PR:** #38 (part 1); #45 (part 2)
 
 ### Description
 Stand up the production Supabase project and put the Cloudflare site on the custom domain. The site is an assets-only Worker that serves `public/` (ISSUE-034, ADR-030), with `config.js` generated at deploy time (ADR-003).
@@ -1897,7 +1897,7 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
 - [ ] The prod Supabase project has:
   - migrations and storage
   - the admin seed only, with **no test data**
-  - Google and Facebook auth
+  - Google auth (Facebook is off for launch, ADR-048)
   - Site URL and redirect URLs
   - Gmail SMTP
   - the email templates
@@ -1920,17 +1920,29 @@ Stand up the production Supabase project and put the Cloudflare site on the cust
   - magic link and Google sign-in
   - post and like
   - each admin panel
+  - on a real phone: the layout (ISSUE-029) and a flag upload from the photo library (ISSUE-036), rows B10–B11
 
 ### Tasks
 - [x] Write tests (test_030's local and URL modes, and `tests/manual/test_030_launch.md`)
 - [x] `scripts/write-config.sh` and `public/_headers` (as built, `_headers` is generated from `scripts/_headers.template` at build time, ADR-044)
-- [ ] Provision prod Supabase
-- [ ] Set the Worker's build command and build variables, and attach the domain. ISSUE-034 made the GitHub connection.
-- [ ] Update setup docs
+- [x] Take Facebook out of `LOGIN_PROVIDERS` for launch, test first (ADR-048, the Boss, 2026-12-12)
+- [x] Launch checklist: two phases, ISSUE-033 folded in, real-phone rows
+- [x] Phase 1 (Boss): provision prod Supabase (rows A1–A9; done 2026-12-12, prod is `sogtspuqtxhhoqslbcou`)
+- [ ] Phase 1: `wrangler.jsonc`'s two `SUPABASE_URL` lines to prod (Claude, done 2026-12-12, A10a), and the Worker's build variables (Boss, done 2026-12-12, A10b), then the preview checks (A10c) and merging part 2 (A10d)
+  - A10c passed 2026-12-12 on `https://38fe437d-boardgameolympics.gwpage.workers.dev` (commit `01ddeee`). test_030 URL mode passed 23/23, warning only about placeholder copy, and test_033 passed 15/15. Through the preview's `/api` with its `config.js` key, prod has Google on, Facebook off, email on, sign-ups allowed and email confirmation on. `get_public_event_info()` returns no event, so there's no test data. Anon can't read `users` (42501). The first two preview builds failed with "name different projects": the Build → Variables and secrets list still held dev's values until the Boss fixed it.
+- [ ] Phase 1 (Boss): rows A11–A13 on the `workers.dev` address
+- [ ] Phase 2: content done, domain attached, event set (rows A14–A18), then Part B
+- [ ] Update setup docs to match what the dashboards really showed
 
 ### Notes
 - Depends on: 001–029, 032.
 - The Boss performs the dashboard and DNS steps. Claude prepares the files, checklists, and doc updates.
+- **Decided 2026-12-12 (the Boss), at the start of part 2:**
+  - **Prod now, content after.** Set prod up behind the `workers.dev` address now (Phase 1). Attach the domain, set the event and send invitations only once nothing is a placeholder (Phase 2). In Phase 1, prod's Redirect URLs also list `https://<worker>/**`, so the admin can sign in there; row A17 removes it.
+  - **Facebook off for launch** (ADR-048). It was never set up, even on dev, and its app can't go Live without the legal pages. Google and the magic link remain.
+  - Still open, at row A17: `workers_dev` for launch. Recommended off, once the domain survives a deploy.
+- **Moving the keep-alive to prod (row A12) leaves dev unpinged.** It pauses after about a week without use; Restore in its dashboard brings it back. Pinging both would need a new issue.
+- **Intermittent test_030 failure (2026-12-12), twice in about ten local runs on the part 2 branch.** The second time it was caught: section 4, "index.html reaches the landing page under the CSP", with "no request for /assets/images/logo-landing.png within 30s. Offline? jsDelivr must be reachable." The other 158 checks passed, including no CSP violations. That check loads supabase-js from jsDelivr, and `headers_server.py` already has ISSUE-035's longer listen queue, so the cause isn't known yet: a slow CDN fetch, or something else in Chrome. This branch doesn't touch that check, the server or anything it loads. Worth a bug issue of its own.
 - As built in part 1 (ADR-044, 2026-12-06):
   - `scripts/write-config.sh` writes `public/config.js` **and** `public/_headers` (both gitignored) from the build variables. `_headers` comes from `scripts/_headers.template`, with the exact Supabase origin filled in, so the CSP always matches the project that build's `config.js` names. It also refuses a legacy JWT key, a URL with anything after the host, whitespace and the example placeholders, and never prints the key. An optional argument sets the output folder; the tests always use a temp folder.
   - The CSP allows supabase-js by its exact jsDelivr URL. Upgrading supabase-js, or editing the inline theme script in `index.html`, now also means editing the template. test_030 fails and prints the new value until then (README § Upgrading the Supabase JS client).

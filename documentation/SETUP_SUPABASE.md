@@ -69,7 +69,7 @@ Creating new keys does **not** turn off the old ones. This project never uses th
 
 ## Step 4: Set Up Authentication
 
-People sign in with Google, Facebook, or a magic link (a one-time link by email). Signing in only proves who someone is. Whether they get in is decided afterwards by the site's database: the `claim_membership` check (ISSUE-012) and Row Level Security. So Supabase itself must let new people sign up, and the site does the turning away. How the site uses all this is in ADR-025 and `public/js/auth.js`.
+People sign in with Google or a magic link (a one-time link by email). Facebook is off for launch, until its app can go live ([ADR-048](./DECISIONS.md)); its steps are below for later. Signing in only proves who someone is. Whether they get in is decided afterwards by the site's database: the `claim_membership` check (ISSUE-012) and Row Level Security. So Supabase itself must let new people sign up, and the site does the turning away. How the site uses all this is in ADR-025 and `public/js/auth.js`.
 
 The dashboard gets rearranged from time to time. If a menu below has moved, search the dashboard for the setting's name.
 
@@ -85,7 +85,7 @@ An invited guest's first sign-in creates their Supabase account. With sign-ups o
 2. **Email OTP Expiration**: leave it at 3600 seconds (1 hour). A link used after that, or used twice, brings the visitor back to the site with "That sign-in link has expired or has already been used".
 3. Nothing else to set. The site decides who may get a *new* account by magic link. It asks Supabase to create one only when the visitor arrived with an invite token (`?invite=…`). Without one, an unknown address is refused (`otp_disabled`), and the site says there's no account yet.
 
-Seeded and admin-created guests have a profile but no Supabase account yet. Their first sign-in must be with Google or Facebook, or through an invite link. Whichever they use, `claim_membership` then links the new account to their profile by address (ISSUE-012, ADR-031).
+Seeded and admin-created guests have a profile but no Supabase account yet. Their first sign-in must be with Google, or through an invite link. Whichever they use, `claim_membership` then links the new account to their profile by address (ISSUE-012, ADR-031).
 
 ### Email templates
 
@@ -146,6 +146,8 @@ Google's sign-in screen says you're continuing to `<project-ref>.supabase.co`, n
 
 ### Enable Facebook OAuth
 
+**Skip this at launch.** The site doesn't offer Facebook yet ([ADR-048](./DECISIONS.md)): `LOGIN_PROVIDERS` in `public/js/auth.js` holds Google only. These steps are for when it's added back, which also needs `{ id: 'facebook', label: 'Facebook' }` back in that list.
+
 1. In [developers.facebook.com](https://developers.facebook.com), **Create app**. Choose the use case **Authenticate and request data from users with Facebook Login** (older dashboards ask for an app type instead: choose **Consumer**). Meta changes this flow often; the goal is an app with Facebook Login.
 2. In the Facebook Login use case, add the **email** permission next to **public_profile**. Without `email`, Supabase can't learn the guest's address, and the sign-in fails.
 3. **Facebook Login → Settings → Valid OAuth Redirect URIs**: `https://<project-ref>.supabase.co/auth/v1/callback`.
@@ -153,7 +155,7 @@ Google's sign-in screen says you're continuing to `<project-ref>.supabase.co`, n
 5. **Publish** the app (switch it to **Live**). In development mode, only people with a role on the app can sign in.
 6. In Supabase, **Authentication → Sign In / Providers → Facebook**: turn it on, and paste the **App ID** and **App Secret**. Click **Save**.
 
-**Until Facebook is switched on in Supabase**, the "Continue with Facebook" button leads to a bare Supabase error page (`Unsupported provider: provider is not enabled`), not back to the site. If Facebook won't be set up, remove it from `LOGIN_PROVIDERS` in `public/js/auth.js`.
+**Until Facebook is switched on in Supabase**, the "Continue with Facebook" button leads to a bare Supabase error page (`Unsupported provider: provider is not enabled`), not back to the site. That's why it's out of `LOGIN_PROVIDERS` for now: add it back only after step 6.
 
 ### Configure Redirect URLs
 

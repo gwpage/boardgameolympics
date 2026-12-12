@@ -80,7 +80,7 @@
     // previews included, uses this project: change the copy in `previews`
     // below with it. Keep it on one line: write-config.sh reads it without a
     // JSON parser.
-    "SUPABASE_URL": "https://jwusjlvxzppdabfpicwk.supabase.co"
+    "SUPABASE_URL": "https://sogtspuqtxhhoqslbcou.supabase.co"
   },
 
   // Worker Previews: builds of branches other than master, each at its own
@@ -95,7 +95,7 @@
   // production's, and would record OAuth's URL with the invite token.
   "previews": {
     "vars": {
-      "SUPABASE_URL": "https://jwusjlvxzppdabfpicwk.supabase.co"
+      "SUPABASE_URL": "https://sogtspuqtxhhoqslbcou.supabase.co"
     },
     "observability": {
       "enabled": false
