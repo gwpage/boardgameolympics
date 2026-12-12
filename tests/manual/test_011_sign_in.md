@@ -27,7 +27,7 @@ Record the date, browser, and a ✓ or what happened instead.
 | 3 | Close the window's tab, open the site again (same private window). | Still signed in. |
 | 4 | **Log out.** | The landing page. No `sb-` cookies left. |
 | 5 | **Continue with Google**, then cancel or go back on Google's screen. | Back on the landing page with the login panel open and "Signing in that way didn't work…". If Google offers no way to cancel, write "n/a". |
-| 6 | Steps 1–4 with **Continue with Facebook** (once Facebook is switched on: SETUP_SUPABASE.md § Enable Facebook OAuth). | The same as for Google. Before it's switched on, the button shows a bare Supabase error page; write "Facebook not enabled". |
+| 6 | Steps 1–4 with **Continue with Facebook**, if it's offered. It's off for now (ADR-048): there's no button, so write "n/a". Once it's back (SETUP_SUPABASE.md § Enable Facebook OAuth), run this row. | The same as for Google. |
 | 7 | Without the token (`http://localhost:8000/public/`): enter `alex@` and press **Email me a sign-in link**. | "That doesn't look like an email address…" under the field. The Network tab shows no request to `/auth/v1/otp`. |
 | 8 | Without the token: enter an address that has never signed in to dev. | "There's no account for that email address yet…". No email is sent. |
 | 9 | Without the token: enter **your own** address (it has an account after step 1). | "Check your email…". The email arrives; note which template it is (**Magic Link** expected). Open the link: you're signed in. |

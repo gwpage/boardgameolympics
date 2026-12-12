@@ -290,9 +290,9 @@ What only a person can check (how it looks on each size, a keyboard-only visit, 
 
 `public/js/auth.js` draws the login panel the landing page opens, and makes the sign-in calls (ADR-025). Supabase setup for all of it is [SETUP_SUPABASE.md Step 4](./SETUP_SUPABASE.md#step-4-set-up-authentication).
 
-- **Three ways in:** Continue with Google, Continue with Facebook, or an emailed magic link. Each leaves the site and comes back to the page it started on, at `/` in production or `/public/` locally.
+- **Two ways in:** Continue with Google, or an emailed magic link. Facebook is off until its app is live (ADR-048); bringing it back is one line in `LOGIN_PROVIDERS`. Each way leaves the site and comes back to the page it started on, at `/` in production or `/public/` locally.
 - **The invite token rides along.** If the visitor arrived with `?invite=<token>`, the address they come back to carries it too, for the claim (see [Joining](#joining-invitations-and-registration)). Only a well-formed token counts: 64 lowercase hex characters.
-- **New accounts by magic link need a token.** Without one, an address Supabase doesn't know is refused, and the visitor reads "There's no account for that email address yet". Google and Facebook always create the account. Neither is the real gate: an account without an invitation behind it gets no profile and no access.
+- **New accounts by magic link need a token.** Without one, an address Supabase doesn't know is refused, and the visitor reads "There's no account for that email address yet". Google always creates the account (and so would Facebook). It isn't the real gate either: an account without an invitation behind it gets no profile and no access.
 - **Messages are the site's own.** Supabase's error codes become plain sentences (`AUTH_MESSAGE` in `auth.js`). Text in the URL's `#error_description` is never shown, because anyone can put words there.
 - **Log out** signs out of this browser only. supabase-js deletes the session, and with it every `sb-` cookie.
 
@@ -305,11 +305,11 @@ What only a person can check (how it looks on each size, a keyboard-only visit, 
 | Back on the site, but `?invite=` is gone, or you land on a different address | The redirect URLs above aren't set for this project. |
 | A bare page saying `Unsupported provider: provider is not enabled` | That provider is switched off in Supabase. Switch it on, or take it out of `LOGIN_PROVIDERS` in `auth.js`. |
 | Google says the app is in testing, or only lets some people in | Google consent screen's publishing status is **Testing**. Set it to **In production**. |
-| Facebook only works for you | The Facebook app is in development mode. Publish it (it needs a privacy policy URL). |
+| Facebook only works for you (once it's back on the list) | The Facebook app is in development mode. Publish it (it needs a privacy policy URL). |
 | "The site can't send email to that address yet" | Supabase's built-in email only reaches your Supabase organization. Set up custom SMTP. |
 | "Too many sign-in attempts…" | Supabase's email rate limit. Wait, or raise it under **Authentication → Rate Limits**. |
 
-The round trips through Google, Facebook and the mail app can only be checked by hand: [`tests/manual/test_011_sign_in.md`](../tests/manual/test_011_sign_in.md). Run it after any change to sign-in or to the auth settings.
+The round trips through Google and the mail app can only be checked by hand: [`tests/manual/test_011_sign_in.md`](../tests/manual/test_011_sign_in.md). Run it after any change to sign-in or to the auth settings.
 
 ---
 

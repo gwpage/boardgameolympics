@@ -1363,3 +1363,20 @@ Format: `~/.claude/rules/quality.md`. Open work that implements these lives in [
   - What a person must judge (how it looks at each size, a whole keyboard-only visit, what VoiceOver says) is in `tests/manual/test_029_responsive_a11y.md`. For now phones are checked in the browser's phone mode; the real-phone check waits for the acceptance test before production.
   - The dark `--text-link` no longer matches the dark `--btn-primary` (`#3A7DDE`), which COLORS.md first had as the same blue. The landing page's filled button keeps the darker blue: its large label needs 3:1, which it has.
   - ISSUE-009's Log out and Try again stay outlined: `--btn-primary` didn't change, so a filled button with normal-size text still wouldn't reach 4.5:1 in the dark theme.
+
+## [ADR-048] Launch with Google and the magic link; Facebook off until its app is live
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:**
+  - SPEC § Authentication offers Google, Facebook "or other major OAuth providers", plus the magic link. ISSUE-011 built the login panel with Google and Facebook buttons, read from `LOGIN_PROVIDERS` in `public/js/auth.js`.
+  - Facebook was never switched on, not even on dev. Its app can't go Live without a public privacy policy and a data-deletion page (CONTENT_CHECKLIST § Legal Pages), and neither exists yet.
+  - Supabase answers a provider that isn't switched on with a bare error page of its own, not a redirect back to the site. A Facebook button on prod would strand guests there.
+  - Everyone can still get in without it: Google covers most guests, and the magic link covers any email address.
+- **Decision:**
+  - The Boss chose (2026-12-12, ISSUE-030) to launch with **Google and the magic link only**. `LOGIN_PROVIDERS` holds Google alone.
+  - The two messages that suggest another way in (`NO_ACCOUNT`, `CANT_EMAIL`) build the providers' names from `LOGIN_PROVIDERS`, so they never name a way in the site doesn't offer. test_011 checks both.
+  - Nothing else changes. `startOAuthSignIn` already refuses any provider not on the list, and the Supabase side of Facebook (SETUP_SUPABASE.md § Enable Facebook OAuth) stays documented for later.
+- **Consequences:**
+  - To add Facebook later: write the legal pages, set up the Facebook app and switch it to Live, switch the provider on in prod's Supabase, then add `{ id: 'facebook', label: 'Facebook' }` back to `LOGIN_PROVIDERS` and update test_011's provider tests. The messages follow by themselves.
+  - Guests who only use Facebook sign in with the magic link instead.
+  - `tests/manual/test_011_sign_in.md` row 6 (Facebook) is "n/a" until then.
