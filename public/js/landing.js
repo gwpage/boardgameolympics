@@ -72,7 +72,7 @@ export const LANDING_COPY = deepFreeze({
   eventName: { text: 'Board Game Olympics', placeholder: false },
   location: { text: "Wiley and Kim's house in Auburn", placeholder: false },
   description: {
-    text: 'The Board Game Olympics is a 10-hour board gaming party. Participants will be scored based on their prowess across a variety of games, and awards will be given to the overall points winner as well as for best costume.',
+    text: 'The Board Game Olympics is a 10-hour board gaming party. Participants will be scored based on their prowess across a variety of games, and awards will be given to the overall points winner as well as for best costume. Alcoholic beverages will be available, so all participants must be 21 or older.',
     placeholder: false,
   },
 });

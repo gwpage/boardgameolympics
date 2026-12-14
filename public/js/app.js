@@ -715,7 +715,7 @@ const VIEWS = Object.freeze({
   [VIEW.TOKEN_BLOCKED]: { title: 'Sign-in blocked', memberLayout: false, render: renderTokenBlocked },
   [VIEW.HOME]: { title: null, memberLayout: true, render: renderHome },
   [VIEW.RULES]: { title: 'Rules', memberLayout: true, render: renderRules }, // rules.js (ISSUE-019)
-  [VIEW.PROFILE]: { title: 'Profile', memberLayout: true, render: renderProfile }, // profile.js (ISSUE-014; the flag upload is ISSUE-015)
+  [VIEW.PROFILE]: { title: 'My Info', memberLayout: true, render: renderProfile }, // profile.js (ISSUE-014; the flag upload is ISSUE-015)
   [VIEW.ADMIN]: {
     title: 'Admin',
     memberLayout: true,

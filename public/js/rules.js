@@ -73,6 +73,16 @@ export const RULES_SECTIONS = Object.freeze([
       'The Games will last from 11am to 9pm. Last call to start a game will be 8pm, and the awards ceremony will occur immediately following the conclusion of the final game.',
     ],
   },
+  {
+    id: 'foodandalcohol',
+    heading: 'Food and Alcohol',
+    placeholder: false,
+    paragraphs: [
+        'Alcohol is BYOB. As such, everyone in attendance must be 21 or over.',
+        'There will be a late afternoon meal served, usually chili.',
+        'Anyone is welcome to bring any other snacks or food.',
+    ],
+  },
 ]);
 
 /**
